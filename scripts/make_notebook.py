@@ -458,6 +458,49 @@ assert base.MAE_other_child.mean() > 2 * base.MAE_own_history.mean(), "keep_z di
 print("CHECK negative control (keep_z): PASS")
 """)
 
+md("""
+## 12b. Supplementary experiment: adult height at 18 years
+
+The main question is about 6 and 12 months ahead. Parents often ask a longer question: *how tall will my child be as an
+adult?* Here each method sees the history up to a cutoff age (2, 4, ..., 14 years) and forecasts height at the 18-year
+visit. This is reported **separately** and is not part of the main result.
+
+Expect much larger errors than in the main experiment: the timing of puberty differs by years between children, and
+none of these methods knows it. Hit rates use wider windows (3 cm, 5 cm). Only the keep-percentile baselines are
+sensible over such long horizons; the z-trend baseline is shown to illustrate how extrapolating a short trend over many
+years fails.
+""")
+code("""
+from evaluation.tasks import build_adult_tasks
+adult_tasks = [t for t in build_adult_tasks() if t.split == SPLIT and t.child_id in children]
+PRED_A = OUT / "adult.jsonl"
+run_baselines(adult_tasks, PRED_A)
+if RUN_LLM:
+    for tier in [0, 2]:
+        run_agent(adult_tasks, PRED_A, tier=tier, reps=1, workers=WORKERS)
+dfa = M.load_predictions(PRED_A)
+dfa = dfa[dfa.measure == "height"].copy()
+dfa["cutoff_y"] = dfa.cutoff_months / 12
+v = dfa[dfa.valid]
+adult = (v.groupby(["method", "cutoff_y"])
+          .agg(n=("abs_err", "size"), MAE_cm=("abs_err", "mean"), bias_cm=("err", "mean"),
+               within_3cm=("abs_err", lambda e: (e <= 3).mean()), within_5cm=("abs_err", lambda e: (e <= 5).mean()))
+          .reset_index())
+adult["invalid_rate"] = adult.apply(lambda r: 1 - dfa[(dfa.method == r.method) & (dfa.cutoff_y == r.cutoff_y)].valid.mean(), axis=1)
+adult.to_csv(OUT / "adult_height.csv", index=False)
+display(adult.pivot(index="cutoff_y", columns="method", values="MAE_cm").round(2))
+if "agent_tier2" in set(dfa.method):
+    display(M.paired_compare(dfa.assign(horizon=dfa.cutoff_months), "agent_tier2", "keep_z")
+            .rename(columns={"horizon_m": "cutoff_months"}))
+
+fig, ax = plt.subplots(figsize=(7, 4))
+for m, g in adult.groupby("method"):
+    ax.plot(g.cutoff_y, g.MAE_cm, marker="o", label=m)
+ax.set_xlabel("age at last measurement (years)"); ax.set_ylabel("MAE of height at 18 y (cm)")
+ax.set_ylim(0, min(15, ax.get_ylim()[1])); ax.set_title("Supplementary: adult height forecast"); ax.legend()
+plt.tight_layout(); plt.savefig(FIG / "adult_height_mae.png", dpi=150); plt.show()
+""")
+
 md("## 13. Export results for the app's accuracy page")
 code("""
 export = {
