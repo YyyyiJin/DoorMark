@@ -100,18 +100,119 @@ pd.set_option("display.width", 200); pd.set_option("display.max_columns", 40); p
 """)
 
 md("""
-## 1. Configuration
+## Data sources
 
-Use `SPLIT = "dev"` while you change prompts or tools, and run `"test"` once at the end (children are split 30/70 by id).
-`MAX_CHILDREN` limits cost; `None` uses every child in the split. The cell prints how many agent calls the run needs.
+The test data are the **Berkeley Growth Study** (the children whose future we forecast) and the **WHO / CDC growth
+references** (the yardstick the tools and baselines use to turn cm and kg into percentiles and z-scores).
+
+### 1) Berkeley Growth Study: forecasting tasks and ground truth
+
+| | |
+|---|---|
+| Origin | Institute of Child Welfare, University of California, Berkeley. Children born 1928-29 in Berkeley, California, measured from birth into adulthood. |
+| Reference | Tuddenham RD, Snyder MM (1954). *Physical growth of California boys and girls from birth to eighteen years.* University of California Publications in Child Development 1: 183-364. |
+| Distribution | Dataset `berkeley` in the R package **sitar** (T. J. Cole, CRAN). We read `data/berkeley.rda` from CRAN's GitHub mirror (`github.com/cran/sitar`). |
+| Size | 136 children (66 boys, 70 girls), 4,884 visits, 30-40 visits per child; ages 0 to 21 years. |
+| Schedule | Every 3 months to age 2, yearly from 2 to 8, every 6 months from 8 to 21 (plus a 1-month visit). |
+| Variables we keep | `id`, `sex`, `age` (years), `height` (cm, recumbent length before 2 y), `weight` (kg). The original also has stem length, shoulder and hip widths, leg circumference and strength. |
+| Missing values | Height is missing for most visits under about 1.75 years (4,666 heights, 4,875 weights). |
+| Why this dataset | Real longitudinal measurements of the same children over many years, so hiding the visits after a cutoff gives an honest test of forecasting. |
+| Limitations | Small, single-site, almost entirely white, middle-class cohort born about 100 years ago. Children today are taller (secular trend), so absolute percentiles are shifted; this matters less for forecasting a child from their own history. The "truth" is itself a measurement with error (about 0.5 cm for height). |
+
+### 2) WHO Child Growth Standards (2006): reference for 0-24 months
+
+| | |
+|---|---|
+| Origin | WHO Multicentre Growth Reference Study, 1997-2003: healthy, breastfed children in Brazil, Ghana, India, Norway, Oman and the USA, in conditions favourable to growth. |
+| Type | A **standard** (how children should grow), recommended by CDC for US children under 2 years. |
+| Used here | LMS parameters (L = skewness, M = median, S = coefficient of variation) for length/height-for-age, weight-for-age and BMI-for-age, by day of age, boys and girls. |
+
+### 3) CDC 2000 Growth Charts: reference for 24-240 months
+
+| | |
+|---|---|
+| Origin | US National Center for Health Statistics, built from national surveys 1963-1994 (NHES II-III, NHANES I-III). |
+| Reference | Kuczmarski RJ et al. (2002). *2000 CDC Growth Charts for the United States: methods and development.* Vital Health Stat 11(246). |
+| Type | A **reference** (how US children did grow), used in the US from age 2 to 20. |
+| Used here | LMS parameters for stature-for-age, weight-for-age and BMI-for-age, by half month of age, boys and girls. |
+
+**Where our copy comes from.** Both reference tables are read from the data files shipped with the open-source Python
+package `rcpchgrowth` (Royal College of Paediatrics and Child Health), pinned in `requirements.txt`, and saved as
+`backend/data/lms_tables.json`. Section 2 checks the result against published WHO/CDC medians.
+
+**Switching at 24 months.** WHO before 24 months, CDC from 24 months (CDC's own recommendation). Because the population
+and the way of measuring (lying vs standing) change at the switch, a child's percentile can jump at 2 years without any
+real change in growth. Forecasts that cross 24 months are therefore kept out of the main results and reported as a
+separate hard subset (section 10).
+
+### Download and prepare the data
+
+The next cell rebuilds both files from these sources and checks that they match the copies committed in the repo.
+Set `REBUILD_DATA = False` to skip the download and use the committed files.
+""")
+code("""
+REBUILD_DATA = True
+import data_prep, hashlib, tempfile, shutil
+DATA_DIR = ROOT / "backend" / "data"
+
+if REBUILD_DATA:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        try:
+            data_prep.download_berkeley(tmp / "berkeley.csv")
+            data_prep.build_lms_tables(tmp / "lms_tables.json")
+            for name in ("berkeley.csv", "lms_tables.json"):
+                new, old = (tmp / name).read_bytes(), (DATA_DIR / name).read_bytes() if (DATA_DIR / name).exists() else b""
+                same = hashlib.sha256(new).hexdigest() == hashlib.sha256(old).hexdigest()
+                print(f"{name}: {'identical to the committed copy' if same else 'DIFFERENT from the committed copy (replacing it)'}")
+                if not same:
+                    shutil.copy(tmp / name, DATA_DIR / name)
+        except Exception as e:
+            print("download failed, using the committed files:", e)
+
+berkeley = pd.read_csv(DATA_DIR / "berkeley.csv")
+print(f"Berkeley: {berkeley.id.nunique()} children ({berkeley.groupby('sex').id.nunique().to_dict()}), "
+      f"{len(berkeley)} visits, ages {berkeley.age.min():g}-{berkeley.age.max():g} y, "
+      f"{berkeley.height.notna().sum()} heights, {berkeley.weight.notna().sum()} weights")
+lms = json.loads((DATA_DIR / "lms_tables.json").read_text())
+for ref in ("who", "cdc"):
+    t = lms[ref]["height"]["male"]
+    print(f"{ref.upper()} LMS: {len(t)} ages per sex and measure, {t[0][0]:g}-{t[-1][0]:g} months")
+berkeley.head(10)
 """)
 
 code("""
-RUN_NAME     = f"{PROVIDER}_run1"
-SPLIT        = "dev"          # "dev" while iterating; switch to "test" once for the final numbers
-MAX_CHILDREN = 10             # small first run to check cost; None = all children in the split
+# Every child's measurements against the reference median: a quick look at the raw data
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+for ax, m, unit in zip(axes, ["height", "weight"], ["cm", "kg"]):
+    for cid, g in berkeley.dropna(subset=[m]).groupby("id"):
+        ax.plot(g.age, g[m], lw=0.5, alpha=0.35, color="tab:blue" if g.sex.iloc[0] == "male" else "tab:red")
+    ages = np.arange(0, 240.1, 3)
+    for sex, color in (("male", "navy"), ("female", "darkred")):
+        ax.plot(ages / 12, [gr.lms(sex, m, a)[1] for a in ages], color=color, lw=2, label=f"reference median, {sex}")
+    ax.axvline(2, color="gray", ls=":", lw=1); ax.text(2.2, ax.get_ylim()[1] * 0.95, "WHO | CDC", color="gray")
+    ax.set_xlabel("age (years)"); ax.set_ylabel(f"{m} ({unit})"); ax.set_title(f"Berkeley {m} (blue boys, red girls)"); ax.legend()
+plt.tight_layout(); plt.show()
+""")
+
+md("""
+## 1. Configuration
+
+The defaults are a small, cheap **dev** run for checking that everything works.
+
+**For the numbers in the final paper, use:**
+`SPLIT = "test"`, `MAX_CHILDREN = None`, `REPS = 3`, and a new `RUN_NAME` such as `"anthropic_final"`.
+Run it once, after all prompt and tool changes are done on the dev split (children are split 30/70 by id).
+The paper scripts read `results/<RUN_NAME>/main.jsonl`, `crossing.jsonl`, `noise.jsonl`, `shuffled.jsonl` and
+`main_agent_log.jsonl`. The cell prints how many agent calls the run needs.
+""")
+
+code("""
+RUN_NAME     = f"{PROVIDER}_run1"   # final paper run: e.g. f"{PROVIDER}_final"
+SPLIT        = "dev"          # final paper run: "test"
+MAX_CHILDREN = 10             # final paper run: None (all children in the split)
 TIERS        = [0, 1, 2, 3]
-REPS         = 1              # LLM repetitions per task; use 3 for the final test run
+REPS         = 1              # final paper run: 3
 WORKERS      = 4 if PROVIDER == "anthropic" else 1   # parallel calls (Ollama answers one at a time by default)
 RUN_LLM      = has_credentials()   # Claude: API key set; Ollama: server reachable
 RUN_LLM_CONTROLS = False      # also run the noise / shuffled-history controls with the agent (more calls)

@@ -30,6 +30,7 @@ backend/
     runner.py          runs baselines / agent tiers, appends rows to JSONL (resumable)
     metrics.py         MAE, z-score MAE, bias, hit rates, invalid rate, paired child-bootstrap CIs,
                        classification accuracy, tool-usage stats
+  data_prep.py         downloads Berkeley (sitar) and builds the WHO/CDC LMS tables; reproduces data/ byte for byte
   data/
     berkeley.csv       Berkeley Growth Study (sitar::berkeley): 136 children, 0-21 y, height and weight
     lms_tables.json    WHO 2006 and CDC 2000 LMS tables (height, weight, BMI; male/female)
