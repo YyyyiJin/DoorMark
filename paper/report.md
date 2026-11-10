@@ -8,7 +8,7 @@ date: "December 2026"
 <!--
 DRAFT STATUS. Baseline and control numbers below are real (held-out test split, all 102 test children).
 Every number for the LLM agent is a placeholder written as [[TBD: ...]]. To fill them in:
-  1. run notebooks/evaluation.ipynb with SPLIT="test", MAX_CHILDREN=None, REPS=3 (writes results/<RUN_NAME>/)
+  1. run notebooks/evaluation.ipynb with SPLIT="test", MAX_CHILDREN=None, REPS=3, RUN_NAME=f"{PROVIDER}_final"
   2. python scripts/paper_results.py --run <RUN_NAME>      (regenerates paper/tables.md, numbers.json, figures)
   3. replace each [[TBD]] with the value from paper/tables.md / paper/numbers.json, and pick the matching
      sentence in Results and Discussion (both outcomes are pre-written; delete the one that did not happen).
@@ -64,7 +64,7 @@ Tool use: tier 1/2 made on average [[TBD]] tool calls per task, [[TBD]] % of whi
 
 **Next steps.** Evaluate the agent on the 24-month switch subset and on puberty-age cutoffs, where the baseline is weakest; test a tool that gives *velocity* centiles rather than distance centiles; and score the faithfulness of the parent-facing explanation against the tool outputs.
 
-**Reproducibility.** Code, tests and the notebook are at github.com/YyyyiJin/tinytrend. Every random step is seeded (split hash, bootstrap seed 0, noise seed 1, shuffle seed 2). `notebooks/evaluation.ipynb` produces the agent runs; `scripts/paper_results.py` produces every number, table and figure in this report from those runs. Figures 1–4 correspond one-to-one to that script.
+**Reproducibility.** Code, tests and the notebook are at github.com/YyyyiJin/tinytrend; dependencies are pinned in `requirements.txt`, and `backend/data_prep.py` re-downloads both data files and reproduces them byte for byte. Every random step is seeded (split hash, bootstrap seed 0, noise seed 1, shuffle seed 2). `notebooks/evaluation.ipynb` produces the agent runs; `scripts/paper_results.py` produces every number, table and figure in this report from those runs. Figures 1–4 correspond one-to-one to that script.
 
 ## References
 
