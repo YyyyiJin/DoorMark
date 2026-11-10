@@ -19,9 +19,22 @@ Z_HIT = 0.25
 N_BOOT = 1000
 
 
+INFRA_ERROR_PREFIXES = ("api error", "connection error", "ollama error")
+
+
+def _is_infra(err) -> bool:
+    return isinstance(err, str) and err.startswith(INFRA_ERROR_PREFIXES)
+
+
 def load_predictions(path: Path | str) -> pd.DataFrame:
+    """Rows from runs that failed for server/API reasons (older versions wrote them) are dropped:
+    they say nothing about the model. Retried runs of the same task are kept."""
     with open(path) as f:
         df = pd.DataFrame([json.loads(l) for l in f])
+    infra = df["error"].map(_is_infra)
+    if infra.any():
+        print(f"{path}: ignoring {int(infra.sum())} rows from API/server failures")
+        df = df[~infra].reset_index(drop=True)
     df["err"] = df["pred"] - df["true"]
     df["abs_err"] = df["err"].abs()
     df["abs_z_err"] = (df["pred_z"] - df["true_z"]).abs()
@@ -125,6 +138,7 @@ def tool_usage(log_path: Path | str) -> pd.DataFrame:
     """From the agent log: tool calls per run, tool error rate, turns, tokens."""
     with open(log_path) as f:
         logs = [json.loads(l) for l in f]
+    logs = [r for r in logs if not (r.get("infra_error") or _is_infra(r.get("error")))]
     rows = []
     for r in logs:
         calls = r.get("tool_calls") or []

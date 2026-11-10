@@ -103,3 +103,33 @@ def test_provider_switch(monkeypatch):
     monkeypatch.setenv("TINYTREND_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert isinstance(agent.make_agent(tier=0), agent.GrowthAgent)
+
+
+def test_infra_errors_are_retried_not_scored():
+    from evaluation.tasks import build_tasks
+    from evaluation.runner import run_agent
+    from evaluation import metrics as M
+
+    class Down:
+        def __init__(self):
+            self.beta = self
+            self.messages = self
+
+        def create(self, **kw):
+            import anthropic, httpx2
+            raise anthropic.APIConnectionError(request=httpx2.Request("POST", "https://x"))
+
+    tasks = [t for t in build_tasks() if t.split == "dev"][:8]
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "pred.jsonl"
+        try:
+            run_agent(tasks, p, tier=1, workers=1, progress=False,
+                      agent_factory=lambda t: GrowthAgent(tier=t, client=Down()))
+            raise AssertionError("should stop after repeated connection errors")
+        except RuntimeError as e:
+            assert "in a row" in str(e)
+        assert not p.exists() or p.read_text() == ""
+        st = run_agent(tasks, p, tier=1, workers=2, progress=False,
+                       agent_factory=lambda t: GrowthAgent(tier=t, client=FakeClient()))
+        assert st["calls"] == len(tasks)
+        assert M.load_predictions(p).valid.all()

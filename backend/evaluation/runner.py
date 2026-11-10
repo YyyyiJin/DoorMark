@@ -60,6 +60,15 @@ def score_rows(task: Task, method: str, rep: int, forecast: dict) -> list[dict]:
     return rows
 
 
+# Errors from the API / server, not from the model. These runs are not scored and are retried on the next run.
+INFRA_ERROR_PREFIXES = ("api error", "connection error", "ollama error")
+MAX_CONSECUTIVE_INFRA_ERRORS = 5
+
+
+def is_infra_error(err) -> bool:
+    return isinstance(err, str) and err.startswith(INFRA_ERROR_PREFIXES)
+
+
 def _done_keys(path: Path) -> set[tuple]:
     if not path.exists():
         return set()
@@ -67,6 +76,8 @@ def _done_keys(path: Path) -> set[tuple]:
     with open(path) as f:
         for line in f:
             r = json.loads(line)
+            if is_infra_error(r.get("error")):
+                continue  # written by an older version: retry it
             keys.add((r["method"], r["rep"], r["task_id"]))
     return keys
 
@@ -101,7 +112,8 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
     done = _done_keys(out_path)
     jobs = [(task, rep) for rep in range(reps) for task in tasks if (method, rep, task.task_id) not in done]
     lock = threading.Lock()
-    stats = {"calls": 0, "invalid": 0, "input_tokens": 0, "output_tokens": 0}
+    stats = {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0}
+    consecutive_infra = 0
 
     def work(task: Task, rep: int):
         res = agent.forecast(task.sex, task.history, task.target_ages, language="English")
@@ -113,13 +125,27 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
         for i, fut in enumerate(as_completed(futs), 1):
             task, rep, res, rows = fut.result()
             with lock:
-                for row in rows:
-                    f.write(json.dumps(row) + "\n")
-                lg.write(json.dumps({"method": method, "rep": rep, "task_id": task.task_id,
+                infra = is_infra_error(res.error)
+                if not infra:  # infrastructure failures are not model answers: don't score, retry next run
+                    for row in rows:
+                        f.write(json.dumps(row) + "\n")
+                lg.write(json.dumps({"method": method, "rep": rep, "task_id": task.task_id, "infra_error": infra,
                                      **{k: v for k, v in res.to_dict().items() if k != "predictions"}},
                                     default=str) + "\n")
                 f.flush()
                 lg.flush()
+                if infra:
+                    stats["infra_errors"] += 1
+                    consecutive_infra += 1
+                    if consecutive_infra >= MAX_CONSECUTIVE_INFRA_ERRORS:
+                        for other in futs:
+                            other.cancel()
+                        raise RuntimeError(
+                            f"{consecutive_infra} API/server errors in a row (last: {res.error}). Stopped; finished "
+                            f"work is saved. Fix the connection (is Ollama running? is the API key valid?) and "
+                            f"re-run this cell to continue.")
+                    continue
+                consecutive_infra = 0
                 stats["calls"] += 1
                 stats["invalid"] += int(not res.valid)
                 stats["input_tokens"] += res.input_tokens
