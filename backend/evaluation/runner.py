@@ -91,10 +91,10 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
               method_name: str | None = None, agent_factory=None, log_path: Path | None = None,
               progress: bool = True) -> dict:
     """Run the LLM agent at one tool tier. `agent_factory(tier)` lets tests inject a fake client."""
-    from agent import GrowthAgent
+    from agent import make_agent
 
     method = method_name or f"agent_tier{tier}"
-    factory = agent_factory or (lambda t: GrowthAgent(tier=t))
+    factory = agent_factory or (lambda t: make_agent(tier=t))
     agent = factory(tier)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     log_path = log_path or out_path.with_name(out_path.stem + "_agent_log.jsonl")

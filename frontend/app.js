@@ -196,6 +196,7 @@ function renderForecast() {
         <div class="muted">身高：${CAT[p.height_category] ?? "–"} · BMI：${CAT[p.bmi_category] ?? "–"}</div></div>`).join("")}
     </div>
     ${f.explanation ? `<p class="expl"></p>` : ""}
+    ${f.served_model ? `<p class="tools">模型：${f.served_model}</p>` : ""}
     ${f.tool_calls?.length ? `<p class="tools">Agent 调用了 ${f.tool_calls.length} 次工具：${[...new Set(f.tool_calls.map((t) => t.name))].join("、")}</p>` : ""}
     <p class="tools">预测仅供参考，不能代替医生的判断。</p>`;
   if (f.notice) box.querySelector(".notice").textContent = f.notice;
@@ -253,7 +254,7 @@ document.querySelectorAll(".tab").forEach((t) => {
   if (!s.llm_available) {
     const sel = $("#method");
     sel.value = "keep_z:0";
-    [...sel.options].forEach((o) => { if (o.value.startsWith("agent")) o.text += "（需 API key）"; });
+    [...sel.options].forEach((o) => { if (o.value.startsWith("agent")) o.text += "（需 API key 或 Ollama）"; });
   }
   await loadKids();
 })();

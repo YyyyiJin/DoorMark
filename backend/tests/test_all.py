@@ -79,3 +79,27 @@ def test_pipeline_end_to_end():
         c = M.paired_compare(df, "agent_tier1", "keep_z")
         assert (c.mean_diff.abs() < 1e-3).all()  # tool outputs are rounded
         assert len(M.tool_usage(Path(d) / "pred_agent_log.jsonl")) == 2
+
+
+def test_ollama_agent_with_tools_equals_keep_z():
+    from agent import OllamaGrowthAgent
+    from fake_client import FakeOllamaHttp
+    r = OllamaGrowthAgent(tier=1, http=FakeOllamaHttp()).forecast("female", HIST, [54, 60])
+    assert r.valid, r.error
+    assert [c["name"] for c in r.tool_calls][:2] == ["compute_zscore", "compute_zscore"]
+    b = baseline_forecast("keep_z", "female", HIST, [54, 60])
+    for p, q in zip(r.predictions, b["predictions"]):
+        assert abs(p["height_cm"] - q["height_cm"]) < 0.01
+    r0 = OllamaGrowthAgent(tier=0, http=FakeOllamaHttp()).forecast("female", HIST, [60])
+    assert r0.valid and not r0.tool_calls
+
+
+def test_provider_switch(monkeypatch):
+    import agent
+    monkeypatch.setenv("TINYTREND_PROVIDER", "ollama")
+    monkeypatch.setenv("TINYTREND_OLLAMA_MODEL", "llama3.1:8b")
+    assert agent.current_model() == "llama3.1:8b"
+    assert isinstance(agent.make_agent(tier=0), agent.OllamaGrowthAgent)
+    monkeypatch.setenv("TINYTREND_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    assert isinstance(agent.make_agent(tier=0), agent.GrowthAgent)

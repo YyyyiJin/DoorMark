@@ -50,6 +50,18 @@ export ANTHROPIC_API_KEY=sk-ant-...      # needed for the agent; baselines run w
 The agent uses `claude-opus-5-5` with adaptive thinking at effort `medium`. Change with the environment variables
 `TINYTREND_MODEL` and `TINYTREND_EFFORT`.
 
+### Free alternative: a local model through Ollama
+
+```bash
+ollama pull qwen2.5:7b                 # ~5 GB; any Ollama model with tool calling works
+export TINYTREND_PROVIDER=ollama       # app; in the notebook set PROVIDER = "ollama" in section 0
+export TINYTREND_OLLAMA_MODEL=qwen2.5:7b
+```
+
+Same prompts, tools, tiers and output validation as the Claude agent; only the model changes. Keep the Ollama app
+running (it listens on localhost:11434; override with `OLLAMA_HOST`). Local 7B models are slower and less reliable at
+tool calling, so report the invalid output rate next to MAE, and name the model in any result.
+
 ### Run the app
 
 ```bash
@@ -63,7 +75,12 @@ start with `--host 0.0.0.0` and open the computer's IP address; "Add to Home Scr
 
 ### Run the evaluation
 
-Open `notebooks/evaluation.ipynb` in Jupyter and run all cells. Configuration is in section 1:
+Open `notebooks/evaluation.ipynb` in Jupyter (or
+[Google Colab](https://colab.research.google.com/github/YyyyiJin/tinytrend/blob/main/notebooks/evaluation.ipynb), which
+works when the repository is public) and run all cells. Section 0 picks the provider (`anthropic` or `ollama`) and asks
+for the API key if needed. Cells marked **CHECK** print `PASS` or stop. Section 3b runs the agent on one task, shows each
+tool call next to the hidden truth, and estimates the cost (Claude) or running time (Ollama) before the full run.
+Configuration is in section 1:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -81,6 +98,9 @@ already saved in `results/<RUN_NAME>/`.
 ```bash
 cd backend && python -m pytest -q tests
 ```
+
+The tests need no API key: a scripted fake client stands in for Claude and Ollama, and `test_notebook.py` executes the
+whole notebook with it.
 
 ## Evaluation design
 

@@ -35,6 +35,55 @@ The agent code in `backend/` is the same code the app runs. Only the tool list c
 bootstrap that resamples children. LLM tiers run `REPS` times; errors are averaged over valid reps per target.
 """)
 
+md("""
+### How to verify this notebook
+
+1. Run section 0 (environment). In Google Colab it clones the repo and installs packages; locally it only checks paths.
+2. Without an API key every cell still runs: you get the three baselines, the checks, and the figures.
+   Cells marked **CHECK** print `PASS` or stop with an error.
+3. With a key, section 3b runs the agent on **one** task, prints every tool call next to the true value, and
+   estimates the cost of the full run before you start it.
+4. Expected baseline numbers (dev split, 10 children) are in the README; `keep_z` height MAE at 12 months should be
+   about 1 cm, and the shuffled-history control should be several times worse.
+""")
+
+md("""
+## 0. Environment (Colab or local) and model provider
+
+`PROVIDER = "anthropic"` uses Claude (`claude-opus-5-5`, needs `ANTHROPIC_API_KEY`, paid per use).
+`PROVIDER = "ollama"` uses a free local model through Ollama (default `qwen2.5:7b`; install Ollama, run
+`ollama pull qwen2.5:7b`, keep the Ollama app running). Local models are slower and weaker at tool calling, so expect
+a higher invalid output rate. Use a different `RUN_NAME` per model so results do not mix.
+""")
+code("""
+import os, sys, subprocess
+from pathlib import Path
+
+PROVIDER     = "anthropic"         # "anthropic" (Claude) or "ollama" (free, local)
+OLLAMA_MODEL = "qwen2.5:7b"        # any Ollama model that supports tool calling, e.g. "llama3.1:8b", "qwen2.5:14b"
+os.environ["TINYTREND_PROVIDER"] = PROVIDER
+os.environ["TINYTREND_OLLAMA_MODEL"] = OLLAMA_MODEL
+
+REPO_URL = "https://github.com/YyyyiJin/tinytrend"
+IN_COLAB = "google.colab" in sys.modules
+if IN_COLAB:
+    if not Path("tinytrend").exists():
+        subprocess.run(["git", "clone", "--depth", "1", REPO_URL], check=True)   # private repo: upload a zip instead
+    os.chdir("tinytrend")
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"], check=True)
+
+# API key (Claude only): read from the environment, otherwise ask (press Enter to skip and run baselines only)
+if PROVIDER == "anthropic" and not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+    try:
+        from getpass import getpass
+        k = getpass("ANTHROPIC_API_KEY (Enter to skip): ").strip()
+        if k:
+            os.environ["ANTHROPIC_API_KEY"] = k
+    except Exception:
+        pass   # non-interactive run
+print("provider:", PROVIDER)
+""")
+
 code("""
 import os, sys, json
 from pathlib import Path
@@ -43,7 +92,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 import numpy as np, pandas as pd, matplotlib.pyplot as plt
 import growth_ref as gr
-from agent import GrowthAgent, has_credentials, DEFAULT_MODEL, DEFAULT_EFFORT
+from agent import make_agent, has_credentials, current_model, provider, DEFAULT_EFFORT
 from evaluation.tasks import build_tasks, add_noise, shuffle_histories
 from evaluation.runner import run_baselines, run_agent
 from evaluation import metrics as M
@@ -58,22 +107,26 @@ Use `SPLIT = "dev"` while you change prompts or tools, and run `"test"` once at 
 """)
 
 code("""
-RUN_NAME     = "run1"
+RUN_NAME     = f"{PROVIDER}_run1"
 SPLIT        = "dev"          # "dev" while iterating; switch to "test" once for the final numbers
 MAX_CHILDREN = 10             # small first run to check cost; None = all children in the split
 TIERS        = [0, 1, 2, 3]
 REPS         = 1              # LLM repetitions per task; use 3 for the final test run
-WORKERS      = 4              # parallel API calls
-RUN_LLM      = has_credentials()   # set ANTHROPIC_API_KEY to run the agent tiers
+WORKERS      = 4 if PROVIDER == "anthropic" else 1   # parallel calls (Ollama answers one at a time by default)
+RUN_LLM      = has_credentials()   # Claude: API key set; Ollama: server reachable
 RUN_LLM_CONTROLS = False      # also run the noise / shuffled-history controls with the agent (more calls)
 
 OUT = ROOT / "results" / RUN_NAME
 OUT.mkdir(parents=True, exist_ok=True)
 FIG = OUT / "figures"; FIG.mkdir(exist_ok=True)
-print("model:", DEFAULT_MODEL, "| effort:", DEFAULT_EFFORT, "| LLM tiers will run:", RUN_LLM)
+print("provider:", provider(), "| model:", current_model(), "| effort:", DEFAULT_EFFORT if provider() == "anthropic" else "-",
+      "| LLM tiers will run:", RUN_LLM)
+if not RUN_LLM:
+    print("Agent tiers will be skipped:", "set ANTHROPIC_API_KEY" if provider() == "anthropic" else
+          "Ollama is not reachable at localhost:11434 (start the Ollama app)")
 """)
 
-md("## 2. Positive control: the tools reproduce the published references")
+md("## 2. CHECK: positive control, the tools reproduce the published references")
 code("""
 checks = pd.DataFrame([
     # WHO boys length-for-age median at 12 months = 75.7 cm -> z should be 0
@@ -83,7 +136,9 @@ checks = pd.DataFrame([
     {"case": "97th centile -> z", "z": gr.percentile_to_z(97), "expected": 1.881},
 ])
 checks["ok"] = (checks.z - checks.expected).abs() < 0.01
-checks
+display(checks)
+assert checks.ok.all(), "tool calculations do not match the reference"
+print("CHECK positive control: PASS")
 """)
 
 md("## 3. Build forecasting tasks")
@@ -102,6 +157,39 @@ print(f"targets in main set: {sum(len(t.targets) for t in main_tasks)}")
 n_calls = len(main_tasks) * len([t for t in TIERS]) * REPS
 print(f"agent calls for the main experiment: {n_calls} ({len(main_tasks)} tasks x {len(TIERS)} tiers x {REPS} reps)")
 pd.Series([t.cutoff_months / 12 for t in main_tasks]).value_counts().sort_index().rename("tasks per cutoff age (y)")
+""")
+
+md("""
+## 3b. Try the agent on one task (1 API call chain)
+
+Shows exactly what the agent sees, which tools it calls, and its answer next to the hidden truth. The token count is
+used to estimate the cost (Claude Opus 5.5 list price: $4 per million input tokens, $20 per million output tokens) or,
+for Ollama, the running time of the full run. Tier 0 uses fewer tokens, so this is an upper-side estimate.
+""")
+code("""
+PRICE_IN, PRICE_OUT = 4 / 1e6, 20 / 1e6
+if RUN_LLM:
+    from agent import format_user_prompt
+    demo_task = main_tasks[len(main_tasks) // 2]
+    print(format_user_prompt(demo_task.sex, demo_task.history, demo_task.target_ages)); print()
+    r = make_agent(tier=2).forecast(demo_task.sex, demo_task.history, demo_task.target_ages)
+    print("valid:", r.valid, "| error:", r.error, "| turns:", r.turns, "| model:", r.served_model)
+    for c in r.tool_calls:
+        print("  tool:", c["name"], json.dumps(c["input"]), "ERROR " + c["error"] if c["error"] else "")
+    truth = {t["age_months"]: t for t in demo_task.targets}
+    display(pd.DataFrame([{**{k: p[k] for k in ("target_age_months", "height_cm", "weight_kg")},
+                           "true_height": truth[p["target_age_months"]]["height_cm"],
+                           "true_weight": truth[p["target_age_months"]]["weight_kg"]} for p in r.predictions]))
+    print("explanation:", r.explanation)
+    print(f"tokens in/out: {r.input_tokens}/{r.output_tokens} | {r.seconds:.0f} s")
+    if provider() == "anthropic":
+        cost_one = r.input_tokens * PRICE_IN + r.output_tokens * PRICE_OUT
+        print(f"estimated cost of section 4: ~${cost_one * n_calls:.0f} for {n_calls} agent calls (~${cost_one:.3f} each)")
+    else:
+        hours = r.seconds * n_calls / max(1, WORKERS) / 3600
+        print(f"free, but section 4 will take roughly {hours:.1f} hours for {n_calls} agent calls")
+else:
+    print("skipped: no API key")
 """)
 
 md("## 4. Run baselines and agent tiers")
@@ -244,7 +332,7 @@ pd.DataFrame({"MAE_clean_rep0": clean, "MAE_noisy": noise}).dropna().assign(incr
 """)
 
 md("""
-## 12. Negative control: another child's history
+## 12. CHECK: negative control, another child's history
 
 Each task gets the history of a different child of the same sex at the same cutoff. A method that really uses the
 child's own history must get clearly worse. If it does not, the evaluation is not measuring what we think.
@@ -258,14 +346,22 @@ if RUN_LLM and RUN_LLM_CONTROLS:
         run_agent(shuffled, PRED_S, tier=tier, reps=1, workers=WORKERS)
 dfs = M.load_predictions(PRED_S)
 sh = M.summary_table(dfs).set_index(["method", "measure", "horizon_m"]).MAE
-pd.DataFrame({"MAE_own_history": clean, "MAE_other_child": sh}).dropna()
+neg = pd.DataFrame({"MAE_own_history": clean, "MAE_other_child": sh}).dropna()
+display(neg)
+for m in neg.index.get_level_values(0).unique():
+    ratio = neg.loc[m].MAE_other_child.mean() / neg.loc[m].MAE_own_history.mean()
+    print(f"{m}: error with another child's history is {ratio:.1f}x higher on average",
+          "(PASS)" if ratio > 2 else "(WARNING: this method may ignore the child's own history)")
+base = neg.loc["keep_z"]
+assert base.MAE_other_child.mean() > 2 * base.MAE_own_history.mean(), "keep_z did not get worse with another child's history"
+print("CHECK negative control (keep_z): PASS")
 """)
 
 md("## 13. Export results for the app's accuracy page")
 code("""
 export = {
     "run": RUN_NAME, "split": SPLIT, "n_children": len(children), "n_tasks": len(main_tasks), "reps": REPS,
-    "model": DEFAULT_MODEL if RUN_LLM else None,
+    "model": current_model() if RUN_LLM else None,
     "summary": summary.replace({np.nan: None}).to_dict(orient="records"),
     "paired": paired.replace({np.nan: None}).to_dict(orient="records"),
     "classification": cls.replace({np.nan: None}).to_dict(orient="records"),

@@ -122,12 +122,13 @@ def shuffle_histories(tasks: list[Task], seed: int = 0) -> list[Task]:
         groups.setdefault((t.sex, t.cutoff_months), []).append(t)
     out = []
     for g in groups.values():
-        donors = g[:]
-        rng.shuffle(donors)
-        if len(g) > 1:  # rotate so no task keeps its own history
-            donors = [d if d.child_id != t.child_id else donors[(i + 1) % len(donors)] for i, (t, d) in enumerate(zip(g, donors))]
-        for t, d in zip(g, donors):
-            out.append(Task(**{**t.__dict__, "history": d.history}))
+        if len(g) < 2:
+            continue  # no other child to borrow from; leave the task out of the control
+        order = g[:]
+        rng.shuffle(order)
+        # one cycle through the shuffled group: every task gets the next child's history, never its own
+        for k, t in enumerate(order):
+            out.append(Task(**{**t.__dict__, "history": order[(k + 1) % len(order)].history}))
     return out
 
 

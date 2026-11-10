@@ -58,3 +58,47 @@ class FakeMessages:
 class FakeClient:
     def __init__(self, mode="good"):
         self.beta = NS(messages=FakeMessages(mode))
+
+
+class _Resp:
+    def __init__(self, data):
+        self._d = data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._d
+
+
+class FakeOllamaHttp:
+    """Scripted stand-in for Ollama's /api/chat, same behaviour as FakeMessages (keep z with tools)."""
+    def post(self, url, json=None):
+        import json as js
+        tools = {t["function"]["name"] for t in json["tools"]}
+        msgs = json["messages"]
+        prompt = msgs[1]["content"]
+        sex = re.search(r"Sex: (\w+)", prompt).group(1)
+        rows = re.findall(r"^([\d.]+) \| ([\d.]*) \| ([\d.]*)$", prompt, re.M)
+        targets = [float(x) for x in re.search(r"ages \(months\): ([\d., ]+)\.", prompt).group(1).split(", ")]
+        last = rows[-1]
+        n_asst = sum(1 for m in msgs if m["role"] == "assistant")
+        tool_msgs = [m for m in msgs if m["role"] == "tool"]
+        call = lambda name, args, as_str=False: {"function": {"name": name, "arguments": js.dumps(args) if as_str else args}}
+        out = lambda calls: _Resp({"message": {"role": "assistant", "content": "", "tool_calls": calls},
+                                   "prompt_eval_count": 200, "eval_count": 40})
+        if "compute_zscore" in tools and n_asst == 0:
+            return out([call("compute_zscore", {"sex": sex, "age_months": float(last[0]), "measure": "height", "value": float(last[1])}),
+                        call("compute_zscore", {"sex": sex, "age_months": float(last[0]), "measure": "weight", "value": float(last[2])}, True)])
+        if "compute_zscore" in tools and n_asst == 1:
+            zs = [js.loads(m["content"])["z"] for m in tool_msgs[-2:]]
+            return out([call("value_from_zscore", {"sex": sex, "age_months": t, "measure": m, "z": z})
+                        for t in targets for m, z in zip(("height", "weight"), zs)])
+        if "compute_zscore" in tools:
+            vals = [js.loads(m["content"])["value"] for m in tool_msgs[-2 * len(targets):]]
+            preds = [{"target_age_months": t, "height_cm": vals[2*i], "weight_kg": vals[2*i+1],
+                      "height_category": "normal", "bmi_category": "healthy"} for i, t in enumerate(targets)]
+        else:
+            preds = [{"target_age_months": t, "height_cm": float(last[1]) + 3, "weight_kg": float(last[2]) + 1,
+                      "height_category": "normal", "bmi_category": "unknown"} for t in targets]
+        return out([call("submit_forecast", {"predictions": preds, "explanation": "test"})])

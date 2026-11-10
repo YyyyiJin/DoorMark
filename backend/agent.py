@@ -1,4 +1,4 @@
-"""LLM growth-forecast agent (Claude, manual tool-use loop).
+"""LLM growth-forecast agent (Claude by default, local Ollama models optional; manual tool-use loop).
 
 The same agent runs at every ablation tier. Only the tool list changes:
 model, system prompt, user prompt format, and output channel (`submit_forecast`) stay fixed.
@@ -165,12 +165,154 @@ class GrowthAgent:
         return res
 
 
+# ---------------------------------------------------------------- Ollama backend (free, local)
+OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+OLLAMA_MODEL = os.environ.get("TINYTREND_OLLAMA_MODEL", "qwen2.5:7b")
+
+
+class _Http:
+    """Minimal JSON-over-HTTP client on the standard library (no extra dependency)."""
+
+    class _R:
+        def __init__(self, status, body):
+            self.status_code, self._body = status, body
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise OSError(f"HTTP {self.status_code}: {self._body[:200]}")
+
+        def json(self):
+            return json.loads(self._body)
+
+    def __init__(self, timeout: float = 600):
+        self.timeout = timeout
+
+    def _do(self, req):
+        import urllib.error
+        import urllib.request
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return self._R(r.status, r.read().decode())
+        except urllib.error.HTTPError as e:
+            return self._R(e.code, e.read().decode(errors="replace"))
+
+    def post(self, url: str, json: dict):
+        import json as js
+        import urllib.request
+        return self._do(urllib.request.Request(url, data=js.dumps(json).encode(),
+                                               headers={"Content-Type": "application/json"}, method="POST"))
+
+    def get(self, url: str):
+        import urllib.request
+        return self._do(urllib.request.Request(url, method="GET"))
+
+
+class OllamaGrowthAgent:
+    """Same prompts, tools, tiers, output channel and validation as GrowthAgent, through Ollama's /api/chat."""
+
+    def __init__(self, tier: int = 2, model: str | None = None, host: str | None = None, http=None, **_ignored):
+        if tier not in TIERS:
+            raise ValueError(f"tier must be one of {list(TIERS)}")
+        self.tier = tier
+        self.model = model or os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)
+        self.host = (host or os.environ.get("OLLAMA_HOST", OLLAMA_HOST)).rstrip("/")
+        if not self.host.startswith("http"):
+            self.host = "http://" + self.host
+        self.http = http or _Http(timeout=600)
+        self.tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                                         "parameters": t["input_schema"]}} for t in tools_for_tier(tier)]
+
+    def forecast(self, sex: str, records: list[dict], target_ages: list[float], language: str = "English") -> AgentResult:
+        t0 = time.time()
+        res = AgentResult(valid=False, served_model=self.model)
+        messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": format_user_prompt(sex, records, target_ages, language)}]
+        try:
+            for _ in range(MAX_TURNS):
+                r = self.http.post(f"{self.host}/api/chat", json={
+                    "model": self.model, "messages": messages, "tools": self.tools, "stream": False,
+                    "options": {"num_ctx": 16384}})
+                r.raise_for_status()
+                data = r.json()
+                res.turns += 1
+                res.input_tokens += data.get("prompt_eval_count", 0) or 0
+                res.output_tokens += data.get("eval_count", 0) or 0
+                msg = data.get("message") or {}
+                messages.append(msg)
+                calls = []
+                for c in msg.get("tool_calls") or []:
+                    fn = c.get("function") or {}
+                    args = fn.get("arguments") or {}
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args)
+                        except json.JSONDecodeError:
+                            args = {}
+                    calls.append((fn.get("name"), args if isinstance(args, dict) else {}))
+                submit = next((a for n, a in calls if n == "submit_forecast"), None)
+                if submit is not None:
+                    preds, err = _validate(submit, target_ages)
+                    if err:
+                        res.error = f"invalid forecast: {err}"
+                    else:
+                        res.valid, res.predictions, res.explanation = True, preds, submit.get("explanation")
+                    break
+                if not calls:
+                    if res.nudged:
+                        res.error = "no submit_forecast call"
+                        break
+                    res.nudged = True
+                    messages.append({"role": "user", "content": "Please call submit_forecast now with your forecast."})
+                    continue
+                for name, args in calls:
+                    text, is_err = run_tool(name, args, self.tier)
+                    res.tool_calls.append({"name": name, "input": args, "error": text if is_err else None})
+                    messages.append({"role": "tool", "tool_name": name, "content": text})
+            else:
+                res.error = "too many turns"
+        except (OSError, ValueError) as e:  # connection problems, HTTP errors, bad JSON
+            res.error = f"ollama error: {e}"
+        res.seconds = round(time.time() - t0, 2)
+        return res
+
+
+def ollama_available(timeout: float = 1.5) -> bool:
+    host = os.environ.get("OLLAMA_HOST", OLLAMA_HOST).rstrip("/")
+    host = host if host.startswith("http") else "http://" + host
+    try:
+        return _Http(timeout=timeout).get(f"{host}/api/tags").status_code == 200
+    except OSError:
+        return False
+
+
+# ---------------------------------------------------------------- provider selection
+def provider() -> str:
+    """TINYTREND_PROVIDER = 'anthropic' (default) or 'ollama'."""
+    p = os.environ.get("TINYTREND_PROVIDER", "anthropic").lower()
+    return p if p in ("anthropic", "ollama") else "anthropic"
+
+
 def has_credentials() -> bool:
+    """True when the selected provider can be called (API key set, or Ollama server reachable)."""
+    if provider() == "ollama":
+        return ollama_available()
     return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+
+
+def current_model() -> str:
+    if provider() == "ollama":
+        return os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)
+    return DEFAULT_MODEL
+
+
+def make_agent(tier: int = 2, use_fallbacks: bool = False):
+    if provider() == "ollama":
+        return OllamaGrowthAgent(tier=tier)
+    return GrowthAgent(tier=tier, use_fallbacks=use_fallbacks)
 
 
 if __name__ == "__main__":  # quick manual check
     demo = [{"age_months": 36, "height_cm": 96.0, "weight_kg": 14.5},
             {"age_months": 48, "height_cm": 103.5, "weight_kg": 16.4}]
-    r = GrowthAgent(tier=2).forecast("female", demo, [54, 60], "Chinese")
+    r = make_agent(tier=2).forecast("female", demo, [54, 60], "Chinese")
     print(json.dumps(r.to_dict(), ensure_ascii=False, indent=2, default=str))
