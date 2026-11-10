@@ -1,0 +1,9 @@
+{
+  "name": "tinyTrend 成长预测",
+  "short_name": "tinyTrend",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f4ef",
+  "theme_color": "#2f6f62",
+  "icons": [{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"}]
+}

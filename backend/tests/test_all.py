@@ -1,0 +1,81 @@
+import sys, json, math, tempfile
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import growth_ref as gr
+from agent import GrowthAgent
+from baselines import baseline_forecast
+from tools import run_tool
+from fake_client import FakeClient
+
+
+def test_who_median_is_zero():
+    # WHO boys, 12 months, length median 75.7 cm (WHO length-for-age table)
+    assert abs(gr.compute_zscore("male", 12, "height", 75.7488)["z"]) < 1e-3
+
+
+def test_roundtrip():
+    for sex in ("male", "female"):
+        for age in (1, 11.5, 23.9, 24, 60.25, 150, 239):
+            for m in ("height", "weight"):
+                v = gr.lms(sex, m, age)[1] * 1.05
+                z = gr.compute_zscore(sex, age, m, v)["z"]
+                assert abs(gr.value_from_zscore(sex, age, m, z)["value"] - v) < 1e-6
+
+
+def test_matches_rcpchgrowth_if_installed():
+    try:
+        from rcpchgrowth.global_functions import sds_for_measurement
+    except ImportError:
+        return
+    for sex, age_y, v in (("male", 5.0, 108.0), ("female", 10.5, 140.0), ("male", 15.0, 170.0)):
+        ours = gr.compute_zscore(sex, age_y * 12, "height", v)["z"]
+        theirs = sds_for_measurement("cdc", age_y, "height", v, sex)
+        assert abs(ours - theirs) < 0.02, (ours, theirs)
+
+
+def test_tier_gating():
+    txt, err = run_tool("get_reference_curve", {"sex": "male", "measure": "height", "start_month": 24, "end_month": 36}, tier=1)
+    assert err
+    txt, err = run_tool("compute_zscore", {"sex": "dog", "age_months": 24, "measure": "height", "value": 90}, tier=1)
+    assert err and "sex" in json.loads(txt)["error"]
+
+
+HIST = [{"age_months": 36, "height_cm": 96.0, "weight_kg": 14.5}, {"age_months": 48, "height_cm": 103.5, "weight_kg": 16.4}]
+
+
+def test_agent_with_tools_equals_keep_z():
+    r = GrowthAgent(tier=1, client=FakeClient()).forecast("female", HIST, [54, 60])
+    assert r.valid, r.error
+    b = baseline_forecast("keep_z", "female", HIST, [54, 60])
+    for p, q in zip(r.predictions, b["predictions"]):
+        assert abs(p["height_cm"] - q["height_cm"]) < 0.01
+
+
+def test_agent_invalid_outputs():
+    r = GrowthAgent(tier=0, client=FakeClient("no_submit")).forecast("female", HIST, [60])
+    assert not r.valid and r.nudged and r.error == "no submit_forecast call"
+    r = GrowthAgent(tier=0, client=FakeClient("bad")).forecast("female", HIST, [60])
+    assert not r.valid and "invalid forecast" in r.error
+
+
+def test_pipeline_end_to_end():
+    from evaluation.tasks import build_tasks
+    from evaluation.runner import run_agent, run_baselines
+    from evaluation import metrics as M
+    tasks = [t for t in build_tasks() if t.split == "dev"][:20]
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "pred.jsonl"
+        run_baselines(tasks, p)
+        for tier in (0, 1):
+            run_agent(tasks, p, tier=tier, reps=2, workers=2, progress=False,
+                      agent_factory=lambda t: GrowthAgent(tier=t, client=FakeClient()))
+        # resume: nothing re-run
+        st = run_agent(tasks, p, tier=1, reps=2, progress=False, agent_factory=lambda t: GrowthAgent(tier=t, client=FakeClient()))
+        assert st["calls"] == 0
+        df = M.load_predictions(p)
+        s = M.summary_table(df)
+        assert set(s.method) == {"keep_z", "keep_z_mean3", "z_trend", "agent_tier0", "agent_tier1"}
+        c = M.paired_compare(df, "agent_tier1", "keep_z")
+        assert (c.mean_diff.abs() < 1e-3).all()  # tool outputs are rounded
+        assert len(M.tool_usage(Path(d) / "pred_agent_log.jsonl")) == 2

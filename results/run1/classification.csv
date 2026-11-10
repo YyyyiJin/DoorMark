@@ -1,0 +1,7 @@
+method,category,n,accuracy,balanced_accuracy,n_abnormal_true,recall_abnormal
+keep_z,height_category,125,0.968,0.968,0,
+keep_z,bmi_category,100,0.87,0.8195399259650978,39,0.7692307692307693
+keep_z_mean3,height_category,125,0.952,0.952,0,
+keep_z_mean3,bmi_category,100,0.86,0.8034990304953288,39,0.717948717948718
+z_trend,height_category,125,0.96,0.96,0,
+z_trend,bmi_category,100,0.88,0.8250044068394148,39,0.7692307692307693
