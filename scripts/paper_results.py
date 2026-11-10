@@ -38,7 +38,7 @@ import growth_ref as gr  # noqa: E402
 from baselines import BASELINES  # noqa: E402
 from evaluation import metrics as M  # noqa: E402
 from evaluation.runner import run_baselines  # noqa: E402
-from evaluation.tasks import add_noise, build_tasks, shuffle_histories  # noqa: E402
+from evaluation.tasks import add_noise, build_adult_tasks, build_tasks, shuffle_histories  # noqa: E402
 
 SEED = 0
 BASE = list(BASELINES)
@@ -102,6 +102,19 @@ def main():
     dfs = with_agents(baseline_frame(shuffle_histories(main_tasks, seed=2), work / "shuffled.jsonl"),
                       run_dir / "shuffled.jsonl" if run_dir else None)
 
+    # supplementary: adult height at 18 y (height only; reported separately from the main result)
+    adult_tasks = [t for t in build_adult_tasks() if t.split == args.split]
+    if agent_main and agent_main.exists():
+        adult_tasks = [t for t in adult_tasks if t.child_id in kids]
+    dfa = with_agents(baseline_frame(adult_tasks, work / "adult.jsonl"), run_dir / "adult.jsonl" if run_dir else None)
+    dfa = dfa[dfa.measure == "height"].assign(horizon=0)
+    sa = M.summary_table(dfa, seed=SEED)
+    pa = pd.concat([M.paired_compare(dfa, m, "keep_z", seed=SEED) for m in sorted(set(dfa.method)) if m != "keep_z"],
+                   ignore_index=True)
+    va = dfa[dfa.valid]
+    adult_by_cut = (va.assign(cutoff_y=va.cutoff_months / 12).groupby(["method", "cutoff_y"]).abs_err.mean()
+                    .unstack(0).round(2))
+
     present = [m for m in BASE + AGENTS if m in set(df.method)]
     summary = M.summary_table(df[df.method.isin(present)], seed=SEED)
     pairs = [(m, "keep_z") for m in present if m != "keep_z"]
@@ -141,6 +154,9 @@ def main():
         "classification": cls.to_dict("records"),
         "crossing": sx.to_dict("records"), "noise": sn.to_dict("records"), "shuffled": ss.to_dict("records"),
     }
+    numbers["adult"] = {"n_children": int(dfa.child_id.nunique()), "n_tasks": len(adult_tasks),
+                        "summary": sa.to_dict("records"), "paired_vs_keep_z": pa.to_dict("records"),
+                        "mae_by_cutoff": adult_by_cut.reset_index().to_dict("records")}
     if run_dir and (run_dir / "main_agent_log.jsonl").exists():
         numbers["tool_usage"] = M.tool_usage(run_dir / "main_agent_log.jsonl").to_dict("records")
         numbers["rep_spread"] = M.rep_spread(df[df.method.str.startswith("agent")]).to_dict("records")
@@ -183,6 +199,18 @@ def main():
         xb = srow(sx, m, "height", 6)  # crossing tasks only have the 6-month horizon (yearly visits 2-8 y)
         lines.append(f"| {LABEL[m]} | {two(summary)} | {two(sn)} | {two(ss)} | "
                      f"{'TBD' if xb is None else f'{xb['bias']:+.2f} cm (MAE {xb['MAE']:.2f})'} |")
+    lines += ["", f"**Table 4.** Supplementary: height at 18 years, all cutoffs 2-14 y pooled "
+              f"({numbers['adult']['n_children']} children, {len(adult_tasks)} tasks). MAE and paired difference vs "
+              "keep-percentile, 95% CI by child bootstrap.", "",
+              "| Method | MAE (cm) | Bias (cm) | vs keep-percentile (cm) |", "|---|---|---|---|"]
+    for m in ["keep_z", "keep_z_mean3", "z_trend", "agent_tier0", "agent_tier2"]:
+        r = sa[sa.method == m]
+        q = pa[pa.a == m] if len(pa) else pa
+        mae = "TBD" if r.empty else f"{r.iloc[0].MAE:.2f} [{r.iloc[0].MAE_CI_low:.2f}, {r.iloc[0].MAE_CI_high:.2f}]"
+        bias = "TBD" if r.empty else f"{r.iloc[0].bias:+.2f}"
+        diff = "(baseline)" if m == "keep_z" else ("TBD" if q.empty else
+               f"{q.iloc[0].mean_diff:+.2f} [{q.iloc[0].CI_low:+.2f}, {q.iloc[0].CI_high:+.2f}]")
+        lines.append(f"| {LABEL[m]} | {mae} | {bias} | {diff} |")
     (out / "tables.md").write_text("\n".join(lines) + "\n")
 
     # ---------- figures ----------
@@ -279,6 +307,7 @@ def main():
 
     print((out / "tables.md").read_text())
     print("positive control:", pos)
+    print("adult MAE by cutoff:\n", adult_by_cut)
     print(f"{numbers['n_children']} children, {numbers['n_tasks_main']} main tasks, "
           f"{numbers['n_targets_main']} targets, {numbers['n_tasks_crossing']} crossing tasks")
 
