@@ -41,9 +41,13 @@ def predict_baseline(method: str, sex: str, records: list[dict], measure: str, t
             den = sum((a - ma) ** 2 for a, _ in last)
             slope = sum((a - ma) * (v - mz) for a, v in last) / den if den else 0.0
             z = last[-1][1] + 0.5 * slope * (target_age_months - last[-1][0])
-            z = max(-5.0, min(5.0, z))
+            z = max(-4.0, min(4.0, z))  # long horizons can extrapolate the trend off the chart
     else:
         raise ValueError(method)
+    # With L < 0 the LMS curve has an upper limit on z (1 / (-L*S)); far extrapolations are capped just below it.
+    L, _, S, _ = gr.lms(sex, measure, target_age_months)
+    if L < 0:
+        z = min(z, 0.95 / (-L * S))
     return gr.value_from_zscore(sex, target_age_months, measure, z)["value"]
 
 

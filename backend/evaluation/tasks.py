@@ -96,6 +96,34 @@ def build_tasks(cutoffs_years=DEFAULT_CUTOFFS_YEARS, include_crossing: bool = Fa
     return tasks
 
 
+ADULT_CUTOFFS_YEARS = (2, 4, 6, 8, 10, 12, 14)
+ADULT_AGE_MONTHS = 216  # 18 years
+
+
+def build_adult_tasks(cutoffs_years=ADULT_CUTOFFS_YEARS) -> list[Task]:
+    """Supplementary experiment: forecast height at 18 years from the history up to an earlier cutoff.
+    `horizon` is the forecast distance in months (e.g. 168 for a cutoff at 4 years)."""
+    kids = load_children()
+    tasks = []
+    for cid, kid in kids.items():
+        recs = kid["records"]
+        adult = [r for r in recs if abs(r["age_months"] - ADULT_AGE_MONTHS) <= TOLERANCE_MONTHS and r["height_cm"]]
+        if not adult:
+            continue
+        a = adult[0]
+        for cy in cutoffs_years:
+            cm = cy * 12
+            hist = [r for r in recs if r["age_months"] <= cm + 1e-6]
+            if not hist or abs(hist[-1]["age_months"] - cm) > 0.6 or not any(r["height_cm"] for r in hist):
+                continue
+            tasks.append(Task(task_id=f"{cid}@{cy:g}y->18y", child_id=cid, sex=kid["sex"], cutoff_months=cm,
+                              history=hist, targets=[{"horizon": int(round(a["age_months"] - cm)),
+                                                      "age_months": a["age_months"], "height_cm": a["height_cm"],
+                                                      "weight_kg": a["weight_kg"]}],
+                              crosses_24m=False, split=split_of(cid)))
+    return tasks
+
+
 def add_noise(tasks: list[Task], height_sd_cm: float, weight_sd_kg: float, seed: int = 0) -> list[Task]:
     """Robustness experiment: add Gaussian measurement noise to the visible history only."""
     rng = random.Random(seed)
