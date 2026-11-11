@@ -1,0 +1,100 @@
+# tinyTrend system design
+
+tinyTrend has two front doors that share one backend: a **web app** for parents (enter measurements, see the
+forecast) and an **evaluation notebook** for measuring accuracy. Both import the same `backend/` modules, so the
+notebook measures exactly the agent the app runs.
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI[Web app<br/>frontend/: HTML, CSS, JS, Chart.js]
+  end
+  subgraph Server["backend/app.py (FastAPI)"]
+    AUTH[Accounts<br/>sign-up, log-in, sessions]
+    API[Children / measurements /<br/>forecast / reference / accuracy API]
+  end
+  DB[(SQLite<br/>backend/data/app.db)]
+  AGENT[agent.py<br/>LLM agent, tool-use loop]
+  TOOLS[tools.py + growth_ref.py<br/>WHO / CDC z-score tools]
+  BASE[baselines.py<br/>keep percentile]
+  LLM{{Model provider<br/>Gemini / Claude / Ollama}}
+  NB[notebooks/evaluation.ipynb<br/>+ evaluation/]
+  RES[results/&lt;run&gt;/<br/>latest_summary.json]
+
+  UI -- JSON over HTTP + session cookie --> AUTH
+  UI --> API
+  AUTH --> DB
+  API --> DB
+  API --> AGENT
+  API --> BASE
+  AGENT --> TOOLS
+  AGENT <--> LLM
+  NB --> AGENT
+  NB --> BASE
+  NB --> RES
+  API -- reads --> RES
+```
+
+## Components
+
+| Component | File(s) | Role |
+|---|---|---|
+| Web UI | `frontend/index.html`, `app.js`, `style.css` | Login screen, child list, measurement table, growth chart with forecast, accuracy page. No build step; installable as a PWA. |
+| App server | `backend/app.py` | FastAPI. Serves the UI and a JSON API. Stores accounts, children and measurements in SQLite. |
+| Agent | `backend/agent.py` | One agent class per provider (Claude, Gemini, Ollama) with the same prompts, tools, tiers and output validation. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
+| Growth tools | `backend/tools.py`, `growth_ref.py` | LMS z-score maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables. Tools are grouped into tiers 0-3 for the ablation. |
+| Baselines | `backend/baselines.py` | `keep_z` (stay on the same percentile) and two variants. The app falls back to `keep_z` when no model is available or the agent's answer is invalid, and says so. |
+| Evaluation | `backend/evaluation/`, `notebooks/evaluation.ipynb` | Hidden-future tasks on the Berkeley Growth Study, resumable runs, metrics with child-level bootstrap CIs. Writes `results/<run>/` and `results/latest_summary.json`, which the app's Accuracy page shows. |
+
+## Accounts and data storage
+
+**Storage.** One SQLite file, `backend/data/app.db` (override with `TINYTREND_DB`). It is created on first start and
+is gitignored, so personal data never goes to GitHub.
+
+| Table | Columns | Notes |
+|---|---|---|
+| `users` | id, username (unique, lower-case), pw_salt, pw_hash, created | |
+| `sessions` | token_hash, user_id, expires | Expired sessions are deleted at start-up. |
+| `children` | id, user_id, name, sex, birth_date | Belongs to one account. |
+| `records` | id, child_id, date, height_cm, weight_kg | Deleted with their child (`ON DELETE CASCADE`). |
+
+Age in months and WHO/CDC percentiles are not stored; they are computed from the birth date and measurement date each
+time records are read, so a change to the reference tables applies to old data too.
+
+**Sign-up and log-in.**
+- Usernames: 3-32 characters (letters, digits, `_ . @ -`), case-insensitive. Passwords: at least 8 characters.
+- Passwords are never stored. The server stores a random 16-byte salt and a scrypt hash (n = 2^14, r = 8, p = 1), and
+  compares hashes in constant time at log-in.
+- A successful sign-up or log-in creates a random session token (32 bytes). The browser keeps it in an `HttpOnly`,
+  `SameSite=Lax` cookie valid for 30 days; the database keeps only its SHA-256 hash. Log-out deletes the session.
+
+**Per-account data.** Every children, measurement and forecast endpoint requires a valid session and filters by the
+account's `user_id`. A request for another account's child returns 404, so ids of other accounts' data are not
+revealed. Measurements are written to SQLite immediately, so they stay saved across log-outs and server restarts.
+
+**Migration.** A database created before accounts existed gets a `user_id` column added at start-up; those children
+are assigned to the first account that signs up.
+
+**Scope.** This is designed for a local or small classroom deployment over plain HTTP on a home network. For a
+public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limiting, and password reset.
+
+## API keys and model providers
+
+- Keys live only on the machine that runs the server or notebook: in `.env` in the repository root (gitignored; copy
+  from `.env.example`) or in shell environment variables, which take precedence. They are never sent to the browser
+  and never written to the database, logs or notebook outputs.
+- `TINYTREND_PROVIDER` picks `gemini`, `anthropic` or `ollama`. If it is empty, the first provider with a key is
+  used, otherwise Ollama.
+- Gemini requests are spaced to `TINYTREND_GEMINI_RPM` per minute and retried on HTTP 429/5xx with the server's
+  suggested delay. In the evaluation, failures caused by the API or server are not scored; they are retried on the next
+  run, and a run stops after 5 in a row, keeping finished work.
+
+## Forecast request flow
+
+1. The browser sends `POST /api/children/{id}/forecast` with the method (agent tier or baseline).
+2. The server checks the session and that the child belongs to the account, loads its measurements, and sets the
+   targets at last age + 6 and + 12 months.
+3. The agent receives sex and history, may call the growth tools of its tier, and must answer through
+   `submit_forecast`. The answer is validated: one entry per target age, height 30-230 cm, weight 1-250 kg.
+4. If no model is available or the answer is invalid, the server answers with the keep-percentile baseline and a
+   notice saying so. The UI draws the forecast as a dashed line over the WHO/CDC percentile band.

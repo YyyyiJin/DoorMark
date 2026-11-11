@@ -17,13 +17,16 @@ forecasting a child's height and weight 6 and 12 months ahead change, and does i
 
 ## Layout
 
+Architecture, data storage, accounts and API-key handling: [docs/system_design.md](docs/system_design.md).
+
 ```
 backend/
   growth_ref.py        LMS z-score maths, WHO (0-24 m) / CDC (24-240 m) reference, centile curves, growth flags
   tools.py             tool schemas the agent can call, grouped into ablation tiers 0-3
-  agent.py             Claude agent (manual tool-use loop, outputs through a strict `submit_forecast` tool)
+  agent.py             LLM agent for Gemini, Claude or Ollama (manual tool-use loop, outputs through a strict
+                       `submit_forecast` tool)
   baselines.py         keep_z (main baseline), keep_z_mean3, z_trend
-  app.py               FastAPI server for the app (SQLite storage)
+  app.py               FastAPI server for the app: accounts, per-account children and measurements (SQLite)
   evaluation/
     tasks.py           builds hidden-future forecasting tasks from Berkeley data, dev/test split, noise and
                        shuffled-history controls
