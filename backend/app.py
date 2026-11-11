@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -383,9 +383,21 @@ FRONT = ROOT / "frontend"
 app.mount("/static", StaticFiles(directory=FRONT), name="static")
 
 
+@app.middleware("http")
+async def no_stale_assets(request: Request, call_next):
+    """Browsers must re-check the app's files on each load, so an update is never mixed with a cached old script."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/")
 def index():
-    return FileResponse(FRONT / "index.html")
+    html = (FRONT / "index.html").read_text(encoding="utf-8")
+    for name in ("app.js", "style.css"):   # version each file by its modification time
+        html = html.replace(f"/static/{name}\"", f"/static/{name}?v={int((FRONT / name).stat().st_mtime)}\"")
+    return HTMLResponse(html)
 
 
 @app.get("/manifest.webmanifest")
