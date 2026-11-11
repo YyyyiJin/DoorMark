@@ -20,6 +20,13 @@ function fmtAge(m) {
   const t = Math.round(m), y = Math.floor(t / 12), mm = t - y * 12;
   return mm ? `${y} y ${mm} mo` : `${y} y`;
 }
+const DAYS_PER_MONTH = 30.4375;
+function ageToDate(months) {   // birth date + age, as a calendar date (UTC to avoid time-zone shifts)
+  const d = new Date(`${state.kid.birth_date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + Math.round(months * DAYS_PER_MONTH));
+  return d;
+}
+const fmtDate = (d) => d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // ------------------------------------------------------------ kids
@@ -49,6 +56,7 @@ function showKid(on) {
 async function selectKid(id) {
   state.kid = state.kids.find((k) => k.id === id);
   state.forecast = null;
+  closeEditKid();
   $("#forecast-box").classList.add("hidden");
   document.querySelectorAll("#kid-list li").forEach((li) => li.classList.toggle("active", +li.dataset.id === id));
   $("#kid-name").textContent = state.kid.name;
@@ -68,6 +76,27 @@ $("#kid-form").onsubmit = async (e) => {
     $("#add-kid").open = false;
     await loadKids(k.id);
   } catch (err) { alert(err.message); }
+};
+
+function closeEditKid() { $("#edit-kid-form").classList.add("hidden"); }
+$("#edit-kid").onclick = () => {
+  const f = $("#edit-kid-form");
+  f.name.value = state.kid.name; f.sex.value = state.kid.sex; f.birth_date.value = state.kid.birth_date;
+  $("#edit-kid-error").classList.add("hidden");
+  f.classList.toggle("hidden");
+};
+$("#edit-kid-cancel").onclick = closeEditKid;
+$("#edit-kid-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  try {
+    const k = await api(`/api/children/${state.kid.id}`, { method: "PUT", body: JSON.stringify(f) });
+    closeEditKid();
+    await loadKids(k.id);
+  } catch (err) {
+    $("#edit-kid-error").textContent = err.message;
+    $("#edit-kid-error").classList.remove("hidden");
+  }
 };
 
 $("#del-kid").onclick = async () => {
@@ -92,16 +121,44 @@ function renderRecords() {
     tr.innerHTML = `<td>${r.date}</td><td>${fmtAge(r.age_months)}</td>
       <td class="num">${r.height_cm ?? "–"}</td><td class="num">${p(r.height_percentile)}</td>
       <td class="num">${r.weight_kg ?? "–"}</td><td class="num">${p(r.weight_percentile)}</td>
-      <td><button title="Delete">✕</button></td>`;
-    tr.querySelector("button").onclick = async () => {
+      <td><span class="rec-actions"><button title="Edit" class="rec-edit">✎</button><button title="Delete" class="rec-del">✕</button></span></td>`;
+    tr.querySelector(".rec-del").onclick = async () => {
+      if (!confirm(`Delete the measurement of ${r.date}?`)) return;
       await api(`/api/records/${r.id}`, { method: "DELETE" });
       state.records = await api(`/api/children/${state.kid.id}/records`);
-      state.forecast = null;
-      $("#forecast-box").classList.add("hidden");
-      renderRecords(); renderChart();
+      recordsChanged();
     };
+    tr.querySelector(".rec-edit").onclick = () => editRecordRow(tr, r);
     tb.appendChild(tr);
   }
+}
+
+function recordsChanged() {
+  state.forecast = null;
+  $("#forecast-box").classList.add("hidden");
+  renderRecords(); renderChart();
+}
+
+function editRecordRow(tr, r) {
+  tr.innerHTML = `<td><input type="date" name="date" required></td><td></td>
+    <td><input type="number" name="height_cm" step="0.1" min="30" max="230"></td><td></td>
+    <td><input type="number" name="weight_kg" step="0.01" min="0.5" max="250"></td><td></td>
+    <td><span class="rec-actions"><button title="Save" class="rec-save">✓</button><button title="Cancel" class="rec-cancel">↺</button></span></td>`;
+  const q = (n) => tr.querySelector(`[name=${n}]`);
+  q("date").value = r.date; q("height_cm").value = r.height_cm ?? ""; q("weight_kg").value = r.weight_kg ?? "";
+  tr.querySelector(".rec-cancel").onclick = renderRecords;
+  tr.querySelector(".rec-save").onclick = async () => {
+    const h = q("height_cm").value, w = q("weight_kg").value;
+    const body = { date: q("date").value, height_cm: h ? +h : null, weight_kg: w ? +w : null };
+    $("#rec-error").classList.add("hidden");
+    try {
+      state.records = await api(`/api/records/${r.id}`, { method: "PUT", body: JSON.stringify(body) });
+      recordsChanged();
+    } catch (err) {
+      $("#rec-error").textContent = err.message;
+      $("#rec-error").classList.remove("hidden");
+    }
+  };
 }
 
 $("#rec-form").onsubmit = async (e) => {
@@ -192,7 +249,8 @@ function renderForecast() {
     ${f.notice ? `<p class="notice"></p>` : ""}
     <h2>Forecast <span class="muted" style="font-weight:400">· ${name}</span></h2>
     <div class="pred-cards">${f.predictions.map((p, i) => `
-      <div class="pred-card"><div class="muted">In ${i === 0 ? "6" : "12"} months (${fmtAge(p.target_age_months)})</div>
+      <div class="pred-card"><div class="pred-when">In ${i === 0 ? "6" : "12"} months</div>
+        <div class="pred-date">${fmtDate(ageToDate(p.target_age_months))} <span>· age ${fmtAge(p.target_age_months)}</span></div>
         Height <b>${p.height_cm?.toFixed(1) ?? "–"}</b> cm · Weight <b>${p.weight_kg?.toFixed(1) ?? "–"}</b> kg
         <div class="muted">Height: ${CAT[p.height_category] ?? "–"} · BMI: ${CAT[p.bmi_category] ?? "–"}</div></div>`).join("")}
     </div>
@@ -246,7 +304,9 @@ function showAuth(on, username) {
   $("#view-auth").classList.toggle("hidden", !on);
   $("#app-main").classList.toggle("hidden", on);
   $("#tabs").classList.toggle("hidden", on);
-  $("#who").textContent = username ? `Signed in as ${username}` : "";
+  state.username = username || null;
+  $("#who").textContent = username ? `Account (${username})` : "Account";
+  $("#who").title = username ? `Signed in as ${username}` : "";
 }
 function setMode(isSignup) {
   signup = isSignup;
@@ -276,7 +336,33 @@ $("#logout-btn").onclick = async () => {
   setMode(false);
   showAuth(true);
 };
+function openAccount() {
+  const f = $("#account-form");
+  f.reset();
+  f.username.value = state.username || "";
+  $("#account-msg").classList.add("hidden");
+}
+$("#account-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  const msg = $("#account-msg");
+  const say = (text, ok) => { msg.textContent = text; msg.className = ok ? "ok" : "error"; };
+  if (f.new_password !== f.new_password2) return say("The two new passwords do not match.", false);
+  try {
+    const body = { current_password: f.current_password, username: f.username };
+    if (f.new_password) body.new_password = f.new_password;
+    const u = await api("/api/auth/me", { method: "PATCH", body: JSON.stringify(body) });
+    showAuth(false, u.username);
+    openAccount();
+    say(f.new_password ? "Saved. Your password was changed and other devices were logged out." : "Saved.", true);
+  } catch (err) { say(err.message, false); }
+};
+function showTab(view) {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x.dataset.view === view));
+  for (const v of ["child", "accuracy", "account"]) $(`#view-${v}`).classList.toggle("hidden", v !== view);
+}
 async function enterApp(username) {
+  showTab("child");
   showAuth(false, username);
   state.kid = null;
   showKid(false);
@@ -287,9 +373,9 @@ async function enterApp(username) {
 document.querySelectorAll(".tab").forEach((t) => {
   t.onclick = () => {
     document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
-    $("#view-child").classList.toggle("hidden", t.dataset.view !== "child");
-    $("#view-accuracy").classList.toggle("hidden", t.dataset.view !== "accuracy");
+    for (const v of ["child", "accuracy", "account"]) $(`#view-${v}`).classList.toggle("hidden", t.dataset.view !== v);
     if (t.dataset.view === "accuracy") renderAccuracy();
+    if (t.dataset.view === "account") openAccount();
   };
 });
 

@@ -61,3 +61,35 @@ def test_old_database_is_migrated():
         c = TestClient(_fresh_app(tmp).app)
         c.post("/api/auth/signup", json={"username": "first", "password": "first-pass"})
         assert [k["name"] for k in c.get("/api/children").json()] == ["Old kid"]   # first account keeps old data
+
+
+def test_edit_account_child_and_records():
+    with tempfile.TemporaryDirectory() as tmp:
+        mod = _fresh_app(tmp)
+        a, a2, b = TestClient(mod.app), TestClient(mod.app), TestClient(mod.app)
+        a.post("/api/auth/signup", json={"username": "ann", "password": "secret-pass"})
+        a2.post("/api/auth/login", json={"username": "ann", "password": "secret-pass"})   # second device
+        b.post("/api/auth/signup", json={"username": "bob", "password": "bob-pass-1"})
+
+        # account: needs the current password; username must be free; new password logs out other devices
+        assert a.patch("/api/auth/me", json={"current_password": "nope", "username": "anna"}).status_code == 403
+        assert a.patch("/api/auth/me", json={"current_password": "secret-pass", "username": "bob"}).status_code == 409
+        r = a.patch("/api/auth/me", json={"current_password": "secret-pass", "username": "Anna", "new_password": "new-pass-1"})
+        assert r.json() == {"username": "anna"}
+        assert a.get("/api/auth/me").json() == {"username": "anna"}
+        assert a2.get("/api/auth/me").status_code == 401
+        assert a2.post("/api/auth/login", json={"username": "anna", "password": "new-pass-1"}).status_code == 200
+
+        # child: edit name/sex/birth date; birth date after a measurement is refused; others get 404
+        kid = a.post("/api/children", json={"name": "Emma", "sex": "female", "birth_date": "2020-01-01"}).json()
+        rec = a.post(f"/api/children/{kid['id']}/records", json={"date": "2023-01-01", "height_cm": 95.0}).json()[0]
+        upd = a.put(f"/api/children/{kid['id']}", json={"name": "Emily", "sex": "female", "birth_date": "2020-02-01"})
+        assert upd.json()["name"] == "Emily" and upd.json()["birth_date"] == "2020-02-01"
+        assert a.put(f"/api/children/{kid['id']}", json={"name": "E", "sex": "female", "birth_date": "2024-01-01"}).status_code == 422
+        assert b.put(f"/api/children/{kid['id']}", json={"name": "X", "sex": "male", "birth_date": "2020-01-01"}).status_code == 404
+
+        # measurement: edit; others get 404
+        recs = a.put(f"/api/records/{rec['id']}", json={"date": "2023-02-01", "height_cm": 96.5, "weight_kg": 14.2}).json()
+        assert (recs[0]["date"], recs[0]["height_cm"], recs[0]["weight_kg"]) == ("2023-02-01", 96.5, 14.2)
+        assert b.put(f"/api/records/{rec['id']}", json={"date": "2023-02-01", "height_cm": 50.0}).status_code == 404
+        assert a.put(f"/api/records/{rec['id']}", json={"date": "2019-01-01", "height_cm": 50.0}).status_code == 422

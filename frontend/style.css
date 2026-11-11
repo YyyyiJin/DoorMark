@@ -85,8 +85,27 @@ td button:hover { color: var(--danger); }
 }
 #view-child > * { min-width: 0; }
 .tabs { align-items: center; }
-.who { font-size: 13px; margin-left: 8px; }
+.head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.edit-kid { max-width: 420px; }
+.row { display: flex; gap: 8px; }
+.narrow { max-width: 460px; }
+.hint { font-size: 12px; }
+.ok { color: var(--accent); margin: 8px 0 0; }
+td input { width: 100%; min-width: 70px; padding: 4px 6px; }
+td .rec-actions { display: flex; gap: 2px; }
+.pred-when { font-size: 20px; font-weight: 700; color: var(--accent); line-height: 1.3; }
+.pred-date { font-size: 14px; font-weight: 600; color: var(--ink); margin: 0 0 8px; }
+.pred-date span { color: var(--muted); font-weight: 400; }
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 6px; }
+  .tabs { flex-wrap: wrap; }
+  .tab { padding: 6px 8px; }
+  .pred-cards { grid-template-columns: 1fr; }
+  .forecast-ctl { width: 100%; }
+  .forecast-ctl select { flex: 1 1 100%; max-width: 100%; }
+  .panel { min-width: 0; }
+}
 .ghost.small { padding: 4px 10px; font-size: 13px; }
 .auth { max-width: 380px; margin: 48px auto; padding: 0 16px; }
 .auth .switch { margin: 14px 0 0; font-size: 14px; }
-@media (max-width: 760px) { .who { display: none; } }
+

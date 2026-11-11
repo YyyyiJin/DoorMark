@@ -150,6 +150,34 @@ def me(user=Depends(current_user)):
     return {"username": user["username"]}
 
 
+class AccountIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    new_password: str | None = Field(default=None, min_length=8, max_length=200)
+
+
+@app.patch("/api/auth/me")
+def update_account(a: AccountIn, request: Request, user=Depends(current_user)):
+    """Change username and/or password. Needs the current password; a new password logs out other devices."""
+    with closing(db()) as con, con:
+        u = con.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not hmac.compare_digest(u["pw_hash"], _hash_pw(a.current_password, bytes.fromhex(u["pw_salt"]))):
+            raise HTTPException(403, "current password is wrong")
+        name = u["username"]
+        if a.username is not None and a.username.strip().lower() != name:
+            name = _clean_username(a.username)
+            if con.execute("SELECT 1 FROM users WHERE username = ?", (name,)).fetchone():
+                raise HTTPException(409, "this username is taken")
+            con.execute("UPDATE users SET username = ? WHERE id = ?", (name, u["id"]))
+        if a.new_password:
+            salt = secrets.token_bytes(16)
+            con.execute("UPDATE users SET pw_salt = ?, pw_hash = ? WHERE id = ?",
+                        (salt.hex(), _hash_pw(a.new_password, salt), u["id"]))
+            con.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+                        (u["id"], _token_hash(request.cookies.get(SESSION_COOKIE, ""))))
+    return {"username": name}
+
+
 class ChildIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     sex: Literal["male", "female"]
@@ -214,6 +242,25 @@ def create_child(c: ChildIn, user=Depends(current_user)):
         return dict(_child(con, cur.lastrowid, user))
 
 
+def _check_age(birth: str, d: str) -> None:
+    age = _age_months(birth, d)
+    if age < 0:
+        raise HTTPException(422, f"measurement on {d} is before the birth date")
+    if age > gr.MAX_AGE_M:
+        raise HTTPException(422, "the growth reference only covers ages up to 20 years")
+
+
+@app.put("/api/children/{cid}")
+def update_child(cid: int, c: ChildIn, user=Depends(current_user)):
+    with closing(db()) as con, con:
+        _child(con, cid, user)
+        for (d,) in con.execute("SELECT date FROM records WHERE child_id = ?", (cid,)):
+            _check_age(c.birth_date.isoformat(), d)
+        con.execute("UPDATE children SET name = ?, sex = ?, birth_date = ? WHERE id = ?",
+                    (c.name.strip(), c.sex, c.birth_date.isoformat(), cid))
+        return dict(_child(con, cid, user))
+
+
 @app.delete("/api/children/{cid}")
 def delete_child(cid: int, user=Depends(current_user)):
     with closing(db()) as con, con:
@@ -234,13 +281,25 @@ def add_record(cid: int, r: RecordIn, user=Depends(current_user)):
         raise HTTPException(422, "enter height or weight")
     with closing(db()) as con, con:
         child = _child(con, cid, user)
-        age = _age_months(child["birth_date"], r.date.isoformat())
-        if age < 0:
-            raise HTTPException(422, "measurement date is before the birth date")
-        if age > gr.MAX_AGE_M:
-            raise HTTPException(422, "the growth reference only covers ages up to 20 years")
+        _check_age(child["birth_date"], r.date.isoformat())
         con.execute("INSERT INTO records (child_id, date, height_cm, weight_kg) VALUES (?,?,?,?)",
                     (cid, r.date.isoformat(), r.height_cm, r.weight_kg))
+        return _records(con, child)
+
+
+@app.put("/api/records/{rid}")
+def update_record(rid: int, r: RecordIn, user=Depends(current_user)):
+    if r.height_cm is None and r.weight_kg is None:
+        raise HTTPException(422, "enter height or weight")
+    with closing(db()) as con, con:
+        row = con.execute("SELECT r.child_id FROM records r JOIN children c ON c.id = r.child_id "
+                          "WHERE r.id = ? AND c.user_id = ?", (rid, user["id"])).fetchone()
+        if not row:
+            raise HTTPException(404, "measurement not found")
+        child = _child(con, row["child_id"], user)
+        _check_age(child["birth_date"], r.date.isoformat())
+        con.execute("UPDATE records SET date = ?, height_cm = ?, weight_kg = ? WHERE id = ?",
+                    (r.date.isoformat(), r.height_cm, r.weight_kg, rid))
         return _records(con, child)
 
 

@@ -14,7 +14,7 @@
   <nav class="tabs hidden" id="tabs">
     <button class="tab active" data-view="child">Children</button>
     <button class="tab" data-view="accuracy">Accuracy</button>
-    <span id="who" class="who muted"></span>
+    <button class="tab" data-view="account" id="who">Account</button>
     <button id="logout-btn" class="ghost small">Log out</button>
   </nav>
 </header>
@@ -65,8 +65,22 @@
             <h1 id="kid-name"></h1>
             <p id="kid-meta" class="muted"></p>
           </div>
-          <button id="del-kid" class="ghost danger">Delete this child</button>
+          <div class="head-actions">
+            <button id="edit-kid" class="ghost">Edit</button>
+            <button id="del-kid" class="ghost danger">Delete this child</button>
+          </div>
         </div>
+        <form id="edit-kid-form" class="panel form edit-kid hidden">
+          <h2>Edit child</h2>
+          <label>Name<input name="name" required maxlength="40"></label>
+          <label>Sex
+            <select name="sex"><option value="male">Boy</option><option value="female">Girl</option></select>
+          </label>
+          <label>Date of birth<input name="birth_date" type="date" required></label>
+          <p id="edit-kid-error" class="error hidden"></p>
+          <div class="row"><button class="primary" type="submit">Save</button>
+            <button class="ghost" type="button" id="edit-kid-cancel">Cancel</button></div>
+        </form>
 
         <div class="panel">
           <div class="chart-head">
@@ -106,6 +120,23 @@
           </div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <!-- ========== account view ========== -->
+  <section id="view-account" class="view hidden">
+    <div class="panel narrow">
+      <h1>Account</h1>
+      <p class="muted">Change your username or password. Enter your current password to save.</p>
+      <form id="account-form" class="form">
+        <label>Username<input name="username" required minlength="3" maxlength="32" autocomplete="username"></label>
+        <label>New password <span class="hint">(leave empty to keep it)</span>
+          <input name="new_password" type="password" minlength="8" autocomplete="new-password"></label>
+        <label>Repeat new password<input name="new_password2" type="password" minlength="8" autocomplete="new-password"></label>
+        <label>Current password<input name="current_password" type="password" required autocomplete="current-password"></label>
+        <button class="primary" type="submit">Save changes</button>
+      </form>
+      <p id="account-msg" class="hidden"></p>
     </div>
   </section>
 
