@@ -91,10 +91,12 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
 
 ## Forecast request flow
 
-1. The browser sends `POST /api/children/{id}/forecast` with the method (agent tier or baseline).
+1. When the user clicks Forecast, the browser sends one `POST /api/children/{id}/forecast` per method in parallel
+   (keep-percentile baseline and, when a model is configured, the agent at tool tiers 0, 1 and 2). Each result is
+   drawn as its own coloured dashed line as soon as it arrives; clicking a legend item hides or shows that line.
 2. The server checks the session and that the child belongs to the account, loads its measurements, and sets the
    targets at last age + 6 and + 12 months.
 3. The agent receives sex and history, may call the growth tools of its tier, and must answer through
    `submit_forecast`. The answer is validated: one entry per target age, height 30-230 cm, weight 1-250 kg.
 4. If no model is available or the answer is invalid, the server answers with the keep-percentile baseline and a
-   notice saying so. The UI draws the forecast as a dashed line over the WHO/CDC percentile band.
+   notice saying so; the UI then shows that agent as failed, with the reason, instead of drawing a duplicate line.

@@ -10,7 +10,7 @@ const api = async (path, opts = {}) => {
   return body;
 };
 
-const state = { kids: [], kid: null, records: [], measure: "height", forecast: null, chart: null };
+const state = { kids: [], kid: null, records: [], measure: "height", chart: null, llm: false };
 const SEX = { male: "Boy", female: "Girl" };
 const UNIT = { height: "cm", weight: "kg" };
 const KEY = { height: "height_cm", weight: "weight_kg" };
@@ -55,9 +55,8 @@ function showKid(on) {
 
 async function selectKid(id) {
   state.kid = state.kids.find((k) => k.id === id);
-  state.forecast = null;
+  clearForecasts();
   closeEditKid();
-  $("#forecast-box").classList.add("hidden");
   document.querySelectorAll("#kid-list li").forEach((li) => li.classList.toggle("active", +li.dataset.id === id));
   $("#kid-name").textContent = state.kid.name;
   $("#kid-meta").textContent = `${SEX[state.kid.sex]} · born ${state.kid.birth_date}`;
@@ -134,8 +133,7 @@ function renderRecords() {
 }
 
 function recordsChanged() {
-  state.forecast = null;
-  $("#forecast-box").classList.add("hidden");
+  clearForecasts();
   renderRecords(); renderChart();
 }
 
@@ -169,8 +167,7 @@ $("#rec-form").onsubmit = async (e) => {
   try {
     state.records = await api(`/api/children/${state.kid.id}/records`, { method: "POST", body: JSON.stringify(body) });
     e.target.reset();
-    state.forecast = null;
-    $("#forecast-box").classList.add("hidden");
+    clearForecasts();
     renderRecords(); renderChart();
   } catch (err) {
     $("#rec-error").textContent = err.message;
@@ -202,11 +199,19 @@ async function renderChart() {
     { label: "P50", data: line("p50"), borderColor: css("--mid"), borderDash: [4, 4], borderWidth: 1, pointRadius: 0 },
     { label: "Measured", data: pts, borderColor: css("--accent"), backgroundColor: css("--accent"), borderWidth: 2.5, pointRadius: 3.5 },
   ];
-  if (state.forecast && pts.length) {
-    const f = state.forecast.predictions.map((p) => ({ x: p.target_age_months / 12, y: p[key] }));
-    ds.push({ label: "Forecast", data: [pts[pts.length - 1], ...f], borderColor: css("--forecast"), backgroundColor: css("--forecast"),
-      borderDash: [6, 5], borderWidth: 2.5, pointRadius: (c) => (c.dataIndex === 0 ? 0 : 5) });
+  const forecastLabels = [];
+  if (pts.length) {
+    for (const meth of METHODS) {
+      const f = state.forecasts[meth.id];
+      if (f?.status !== "ok") continue;
+      const fp = f.result.predictions.map((p) => ({ x: p.target_age_months / 12, y: p[key] })).filter((p) => p.y != null);
+      forecastLabels.push(meth.label);
+      ds.push({ label: meth.label, data: [pts[pts.length - 1], ...fp], borderColor: meth.color, backgroundColor: meth.color,
+        borderDash: [6, 5], borderWidth: 2.5, pointRadius: (c) => (c.dataIndex === 0 ? 0 : 5) });
+    }
   }
+  ds.forEach((d) => { d.hidden = state.hidden.has(d.label) || (["P97", "P3"].includes(d.label) && state.hidden.has("P50")); });
+  const shown = ["Measured", "P50", ...forecastLabels];
   const opts = {
     responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
     interaction: { mode: "nearest", intersect: false },
@@ -217,8 +222,22 @@ async function renderChart() {
            ticks: { color: css("--muted") }, grid: { color: css("--line") } },
     },
     plugins: {
-      legend: { labels: { color: css("--ink"), filter: (i) => ["Measured", "Forecast", "P50"].includes(i.text) } },
-      tooltip: { filter: (i) => ["Measured", "Forecast"].includes(i.dataset.label),
+      legend: { position: "top", align: "end",
+        labels: { color: css("--ink"), usePointStyle: true, pointStyle: "line", boxWidth: 28, padding: 14,
+                  filter: (i) => shown.includes(i.text),
+                  // forecast lines first, measured data and the median at the right end
+                  sort: (a, b) => (["Measured", "P50"].includes(a.text) - ["Measured", "P50"].includes(b.text)) ||
+                                  (a.text === "P50") - (b.text === "P50") || a.datasetIndex - b.datasetIndex },
+        onClick: (e, item, legend) => {   // toggle a line, and remember it when the chart is redrawn
+          const d = legend.chart.data.datasets[item.datasetIndex];
+          d.hidden = !d.hidden;
+          if (d.hidden) state.hidden.add(d.label); else state.hidden.delete(d.label);
+          if (d.label === "P50") {   // the shaded band goes with the median line
+            legend.chart.data.datasets.slice(0, 2).forEach((b) => { b.hidden = d.hidden; });
+          }
+          legend.chart.update();
+        } },
+      tooltip: { filter: (i) => i.dataset.label !== "P97" && i.dataset.label !== "P3" && i.dataset.label !== "P50",
         callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y.toFixed(1)} ${UNIT[m]} (${fmtAge(c.parsed.x * 12)})` } },
     },
   };
@@ -227,39 +246,86 @@ async function renderChart() {
 }
 
 // ------------------------------------------------------------ forecast
+const METHODS = [
+  { id: "keep_z", label: "Baseline: keep percentile", body: { method: "keep_z", tier: 0 }, color: "#8c8c8c" },
+  { id: "agent0", label: "AI agent: no tools", body: { method: "agent", tier: 0 }, color: "#3b82c4", agent: true },
+  { id: "agent1", label: "AI agent: tier 1 tools", body: { method: "agent", tier: 1 }, color: "#8b5cc7", agent: true },
+  { id: "agent2", label: "AI agent: tier 2 tools", body: { method: "agent", tier: 2 }, color: "#d9822b", agent: true },
+];
+state.forecasts = {};          // method id -> {status: "working" | "ok" | "failed", result?, error?}
+state.hidden = new Set();      // legend items the user switched off
+
+function clearForecasts() {
+  state.forecasts = {};
+  state.runId = (state.runId || 0) + 1;
+  $("#forecast-box").classList.add("hidden");
+  $("#forecast-btn").disabled = false;
+  $("#forecast-btn").textContent = "Forecast 6 / 12 months";
+}
+
 $("#forecast-btn").onclick = async () => {
-  const [method, tier] = $("#method").value.split(":");
   const btn = $("#forecast-btn");
-  btn.disabled = true; btn.textContent = method === "agent" ? "Agent working…" : "Calculating…";
-  try {
-    state.forecast = await api(`/api/children/${state.kid.id}/forecast`, {
-      method: "POST", body: JSON.stringify({ method, tier: +tier }) });
+  const run = (state.runId = (state.runId || 0) + 1);
+  const kidId = state.kid.id;
+  const methods = METHODS.filter((m) => !m.agent || state.llm);
+  state.forecasts = Object.fromEntries(methods.map((m) => [m.id, { status: "working" }]));
+  btn.disabled = true; btn.textContent = "Forecasting…";
+  renderForecast();
+  await Promise.all(methods.map(async (m) => {
+    let entry;
+    try {
+      const r = await api(`/api/children/${kidId}/forecast`, { method: "POST", body: JSON.stringify(m.body) });
+      // an agent that fails comes back as the baseline with a notice: show the reason, don't plot it twice
+      entry = m.agent && r.method === "keep_z" ? { status: "failed", error: r.notice } : { status: "ok", result: r };
+    } catch (err) { entry = { status: "failed", error: err.message }; }
+    if (run !== state.runId) return;   // child changed or a newer run started
+    state.forecasts[m.id] = entry;
     renderForecast(); renderChart();
-  } catch (err) { alert(err.message); }
-  finally { btn.disabled = false; btn.textContent = "Forecast 6 / 12 months"; }
+  }));
+  if (run === state.runId) { btn.disabled = false; btn.textContent = "Forecast 6 / 12 months"; }
 };
 
 const CAT = { short: "short (<P3)", normal: "normal", tall: "tall (>P97)", underweight: "underweight", healthy: "healthy",
   overweight: "overweight", obese: "obese", unknown: "–" };
 
 function renderForecast() {
-  const f = state.forecast, box = $("#forecast-box");
-  const name = f.method === "keep_z" ? "Baseline: keep percentile" : `AI agent (tool tier ${f.method.slice(-1)})`;
-  box.innerHTML = `
-    ${f.notice ? `<p class="notice"></p>` : ""}
-    <h2>Forecast <span class="muted" style="font-weight:400">· ${name}</span></h2>
-    <div class="pred-cards">${f.predictions.map((p, i) => `
-      <div class="pred-card"><div class="pred-when">In ${i === 0 ? "6" : "12"} months</div>
-        <div class="pred-date">${fmtDate(ageToDate(p.target_age_months))} <span>· age ${fmtAge(p.target_age_months)}</span></div>
-        Height <b>${p.height_cm?.toFixed(1) ?? "–"}</b> cm · Weight <b>${p.weight_kg?.toFixed(1) ?? "–"}</b> kg
-        <div class="muted">Height: ${CAT[p.height_category] ?? "–"} · BMI: ${CAT[p.bmi_category] ?? "–"}</div></div>`).join("")}
-    </div>
-    ${f.explanation ? `<p class="expl"></p>` : ""}
-    ${f.served_model ? `<p class="tools">Model: ${f.served_model}</p>` : ""}
-    ${f.tool_calls?.length ? `<p class="tools">The agent made ${f.tool_calls.length} tool calls: ${[...new Set(f.tool_calls.map((t) => t.name))].join(", ")}</p>` : ""}
-    <p class="tools">Forecasts are for information only and do not replace a doctor's assessment.</p>`;
-  if (f.notice) box.querySelector(".notice").textContent = f.notice;
-  if (f.explanation) box.querySelector(".expl").textContent = f.explanation;
+  const box = $("#forecast-box");
+  const rows = METHODS.filter((m) => state.forecasts[m.id]);
+  if (!rows.length) { box.classList.add("hidden"); return; }
+  const lastAge = state.records[state.records.length - 1].age_months;
+  const cell = (m, i) => {
+    const f = state.forecasts[m.id];
+    if (f.status === "working") return `<td colspan="2" class="muted">${m.agent ? "agent working…" : "calculating…"}</td>`;
+    if (f.status === "failed") return `<td colspan="2" class="muted">no forecast</td>`;
+    const p = f.result.predictions[i];
+    return `<td class="num"><b style="color:${m.color}">${p.height_cm?.toFixed(1) ?? "–"}</b> cm</td>
+            <td class="num"><b style="color:${m.color}">${p.weight_kg?.toFixed(1) ?? "–"}</b> kg</td>`;
+  };
+  const card = (i) => {
+    const age = lastAge + (i ? 12 : 6);
+    return `<div class="pred-card"><div class="pred-when">In ${i ? 12 : 6} months</div>
+      <div class="pred-date">${fmtDate(ageToDate(age))} <span>· age ${fmtAge(age)}</span></div>
+      <table class="pred-table"><tbody>${rows.map((m) => `<tr><td><span class="dot" style="background:${m.color}"></span>${m.label}</td>${cell(m, i)}</tr>`).join("")}</tbody></table></div>`;
+  };
+  const details = rows.filter((m) => state.forecasts[m.id].status !== "working" && (m.agent || state.forecasts[m.id].result?.notice))
+    .map((m) => {
+      const f = state.forecasts[m.id], r = f.result;
+      if (f.status === "failed") return `<details><summary><span class="dot" style="background:${m.color}"></span>${m.label}: failed</summary><p class="notice" data-t="${m.id}"></p></details>`;
+      const tools = r.tool_calls?.length ? `${r.tool_calls.length} tool calls (${[...new Set(r.tool_calls.map((t) => t.name))].join(", ")})` : "no tool calls";
+      const cats = r.predictions.map((p, i) => `${i ? "12" : "6"} mo: height ${CAT[p.height_category] ?? "–"}, BMI ${CAT[p.bmi_category] ?? "–"}`).join(" · ");
+      return `<details><summary><span class="dot" style="background:${m.color}"></span>${m.label}: reasoning</summary>
+        <p class="expl" data-t="${m.id}"></p><p class="tools">${cats}</p>
+        <p class="tools">${r.served_model ? `Model: ${r.served_model} · ` : ""}${tools}</p></details>`;
+    }).join("");
+  box.innerHTML = `<h2>Forecast</h2>
+    <div class="pred-cards">${card(0)}${card(1)}</div>
+    ${state.llm ? "" : `<p class="notice">Only the baseline was run: no AI model is configured (set an API key in .env, or start Ollama).</p>`}
+    ${details}
+    <p class="tools">Click a name in the chart legend to hide or show its line. Forecasts are for information only and do not replace a doctor's assessment.</p>`;
+  box.querySelectorAll("[data-t]").forEach((el) => {   // model text goes in as text, never as HTML
+    const f = state.forecasts[el.dataset.t];
+    el.textContent = f.status === "failed" ? f.error : (f.result.explanation || "(no explanation given)");
+  });
   box.classList.remove("hidden");
 }
 
@@ -381,11 +447,7 @@ document.querySelectorAll(".tab").forEach((t) => {
 
 (async () => {
   const s = await api("/api/status");
-  if (!s.llm_available) {
-    const sel = $("#method");
-    sel.value = "keep_z:0";
-    [...sel.options].forEach((o) => { if (o.value.startsWith("agent")) o.text += " (needs an API key or Ollama)"; });
-  }
+  state.llm = s.llm_available;
   try {
     const u = await api("/api/auth/me");
     await enterApp(u.username);
