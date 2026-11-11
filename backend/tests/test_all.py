@@ -167,3 +167,18 @@ def test_rate_limiter_spacing():
     for _ in range(3):
         lim.wait()
     assert waits == [10.0, 20.0]
+
+
+def test_gemini_unknown_model_switches_to_available_one():
+    import agent
+    from fake_client import FakeGeminiClient
+    agent._resolved_gemini_model.clear()
+    cl = FakeGeminiClient()
+    cl.models.available = ["gemini-2.0-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"]
+    a = agent.GeminiGrowthAgent(tier=1, model="gemini-flash-latest", client=cl, limiter=agent.RateLimiter(0))
+    r = a.forecast("female", HIST, [54, 60])
+    assert r.valid, r.error
+    assert a.model == "gemini-2.5-flash" and r.served_model == "gemini-2.5-flash"
+    b = agent.GeminiGrowthAgent(tier=0, model="gemini-flash-latest", client=cl, limiter=agent.RateLimiter(0))
+    assert b.model == "gemini-2.5-flash"   # later agents reuse the choice
+    agent._resolved_gemini_model.clear()

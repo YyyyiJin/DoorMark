@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -344,6 +345,33 @@ def _retry_delay(e, attempt: int) -> float:
 
 
 _GEMINI_LIMITER = RateLimiter(GEMINI_RPM)
+GEMINI_API_VERSION = os.environ.get("TINYTREND_GEMINI_API_VERSION", "v1beta")  # function calling + model aliases
+_resolved_gemini_model: dict[str, str] = {}   # requested name -> available model, filled after a 404
+
+
+def pick_gemini_model(names: list[str]) -> str | None:
+    """Choose a default from the models a key can use: newest stable 'flash' model, else any 'flash', else first."""
+    names = [n.removeprefix("models/") for n in names]
+    bad = ("lite", "image", "tts", "audio", "live", "embedding", "thinking", "exp", "learnlm", "gemma", "robotics")
+    ok = [n for n in names if n.startswith("gemini") and not any(b in n for b in bad)]
+
+    def version(n):
+        m = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
+        return float(m.group(1)) if m else 0.0
+    for pool in ([n for n in ok if "flash" in n and "preview" not in n], [n for n in ok if "flash" in n], ok, names):
+        if pool:
+            return sorted(pool, key=lambda n: (version(n), "latest" not in n, -len(n)))[-1]
+    return None
+
+
+def list_gemini_models(client) -> list[str]:
+    """Model names this key can call with generateContent."""
+    out = []
+    for m in client.models.list():
+        actions = getattr(m, "supported_actions", None) or []
+        if not actions or "generateContent" in actions:
+            out.append(m.name.removeprefix("models/"))
+    return out
 
 
 class GeminiGrowthAgent:
@@ -360,7 +388,9 @@ class GeminiGrowthAgent:
         self.types = types
         self.tier = tier
         self.model = model or os.environ.get("TINYTREND_GEMINI_MODEL", GEMINI_MODEL)
-        self.client = client or genai.Client(api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+        self.client = client or genai.Client(api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"),
+                                             http_options=types.HttpOptions(api_version=GEMINI_API_VERSION))
+        self.model = _resolved_gemini_model.get(self.model, self.model)
         decls = [types.FunctionDeclaration(name=t["name"], description=t["description"],
                                            parameters_json_schema=t["input_schema"]) for t in tools_for_tier(tier)]
         self.config = types.GenerateContentConfig(
@@ -376,9 +406,27 @@ class GeminiGrowthAgent:
             try:
                 return self.client.models.generate_content(model=self.model, contents=contents, config=self.config)
             except errors.APIError as e:
+                if getattr(e, "code", None) == 404 and self._switch_model():
+                    continue
                 if getattr(e, "code", None) not in RETRYABLE_CODES or attempt == self.retries:
                     raise
                 self.sleep(_retry_delay(e, attempt))
+
+    def _switch_model(self) -> bool:
+        """The configured model does not exist for this key: switch once to an available one."""
+        if self.model in _resolved_gemini_model.values():
+            return False
+        try:
+            new = pick_gemini_model(list_gemini_models(self.client))
+        except Exception:
+            return False
+        if not new or new == self.model:
+            return False
+        print(f"Gemini model '{self.model}' is not available for this key; using '{new}' instead "
+              f"(set TINYTREND_GEMINI_MODEL to choose; `python agent.py --list-models` lists the options)", flush=True)
+        _resolved_gemini_model[self.model] = new
+        self.model = new
+        return True
 
     def forecast(self, sex: str, records: list[dict], target_ages: list[float], language: str = "English") -> AgentResult:
         from google.genai import errors
@@ -468,8 +516,9 @@ def has_credentials() -> bool:
 
 
 def current_model() -> str:
+    g = os.environ.get("TINYTREND_GEMINI_MODEL", GEMINI_MODEL)
     return {"anthropic": DEFAULT_MODEL,
-            "gemini": os.environ.get("TINYTREND_GEMINI_MODEL", GEMINI_MODEL),
+            "gemini": _resolved_gemini_model.get(g, g),
             "ollama": os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)}[provider()]
 
 
@@ -482,6 +531,15 @@ def make_agent(tier: int = 2, use_fallbacks: bool = False):
     return GrowthAgent(tier=tier, use_fallbacks=use_fallbacks)
 
 
+if __name__ == "__main__" and "--list-models" in __import__("sys").argv:  # Gemini models this key can use
+    from google import genai
+    from google.genai import types as _t
+    _c = genai.Client(api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"),
+                      http_options=_t.HttpOptions(api_version=GEMINI_API_VERSION))
+    _names = list_gemini_models(_c)
+    print("\n".join(sorted(_names)))
+    print("\nsuggested TINYTREND_GEMINI_MODEL:", pick_gemini_model(_names))
+    raise SystemExit
 if __name__ == "__main__":  # quick manual check
     demo = [{"age_months": 36, "height_cm": 96.0, "weight_kg": 14.5},
             {"age_months": 48, "height_cm": 103.5, "weight_kg": 16.4}]

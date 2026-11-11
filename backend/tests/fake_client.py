@@ -110,9 +110,17 @@ class FakeGeminiModels:
     def __init__(self, fail_first=0):
         self.fail_first, self.calls = fail_first, 0
 
+    available = None   # set to a list of names: other models answer 404, like an alias the key cannot use
+
+    def list(self):
+        return [NS(name=f"models/{n}", supported_actions=["generateContent"]) for n in self.available or []]
+
     def generate_content(self, model, contents, config):
         from google.genai import types as T, errors
         self.calls += 1
+        if self.available is not None and model not in self.available:
+            raise errors.ClientError(404, {"error": {"code": 404, "message": f"models/{model} is not found",
+                                                     "status": "NOT_FOUND"}})
         if self.fail_first > 0:
             self.fail_first -= 1
             raise errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED",
