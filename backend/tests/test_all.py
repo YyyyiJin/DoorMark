@@ -103,6 +103,11 @@ def test_provider_switch(monkeypatch):
     monkeypatch.setenv("TINYTREND_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert isinstance(agent.make_agent(tier=0), agent.GrowthAgent)
+    monkeypatch.setenv("TINYTREND_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    monkeypatch.setenv("TINYTREND_GEMINI_MODEL", "gemini-2.5-flash")
+    assert agent.current_model() == "gemini-2.5-flash" and agent.has_credentials()
+    assert isinstance(agent.make_agent(tier=0), agent.GeminiGrowthAgent)
 
 
 def test_infra_errors_are_retried_not_scored():
@@ -133,3 +138,32 @@ def test_infra_errors_are_retried_not_scored():
                        agent_factory=lambda t: GrowthAgent(tier=t, client=FakeClient()))
         assert st["calls"] == len(tasks)
         assert M.load_predictions(p).valid.all()
+
+
+def test_gemini_agent_with_tools_equals_keep_z():
+    from agent import GeminiGrowthAgent, RateLimiter
+    from fake_client import FakeGeminiClient
+    slept = []
+    cl = FakeGeminiClient(fail_first=2)   # two 429s, then answers
+    r = GeminiGrowthAgent(tier=1, client=cl, limiter=RateLimiter(0), sleep=slept.append).forecast("female", HIST, [54, 60])
+    assert r.valid, r.error
+    assert slept == [3.0, 3.0]            # server retryDelay "2s" + 1 s margin
+    b = baseline_forecast("keep_z", "female", HIST, [54, 60])
+    for p, q in zip(r.predictions, b["predictions"]):
+        assert abs(p["height_cm"] - q["height_cm"]) < 0.01
+    r0 = GeminiGrowthAgent(tier=0, client=FakeGeminiClient(), limiter=RateLimiter(0)).forecast("female", HIST, [60])
+    assert r0.valid and not r0.tool_calls
+    # quota never comes back: after the retries the error is an infra error (not scored, retried on the next run)
+    from evaluation.runner import is_infra_error
+    r1 = GeminiGrowthAgent(tier=0, client=FakeGeminiClient(fail_first=99), limiter=RateLimiter(0), retries=2,
+                           sleep=lambda s: None).forecast("female", HIST, [60])
+    assert not r1.valid and is_infra_error(r1.error), r1.error
+
+
+def test_rate_limiter_spacing():
+    from agent import RateLimiter
+    t, waits = [0.0], []
+    lim = RateLimiter(rpm=6, clock=lambda: t[0], sleep=waits.append)
+    for _ in range(3):
+        lim.wait()
+    assert waits == [10.0, 20.0]

@@ -1,5 +1,6 @@
 # Pinned versions used to produce the committed results (Python 3.13)
 anthropic==2.8.0
+google-genai==3.1.0
 fastapi==0.162.4
 uvicorn==0.54.0
 pandas==3.0.5

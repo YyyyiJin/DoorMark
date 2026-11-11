@@ -102,3 +102,54 @@ class FakeOllamaHttp:
             preds = [{"target_age_months": t, "height_cm": float(last[1]) + 3, "weight_kg": float(last[2]) + 1,
                       "height_category": "normal", "bmi_category": "unknown"} for t in targets]
         return out([call("submit_forecast", {"predictions": preds, "explanation": "test"})])
+
+
+class FakeGeminiModels:
+    """Scripted stand-in for google-genai `client.models`, same behaviour as FakeMessages (keep z with tools).
+    `fail_first=n` raises n retryable 429 errors before answering."""
+    def __init__(self, fail_first=0):
+        self.fail_first, self.calls = fail_first, 0
+
+    def generate_content(self, model, contents, config):
+        from google.genai import types as T, errors
+        self.calls += 1
+        if self.fail_first > 0:
+            self.fail_first -= 1
+            raise errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED",
+                                                     "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo",
+                                                                  "retryDelay": "2s"}]}})
+        tools = {d.name for t in config.tools for d in t.function_declarations}
+        prompt = contents[0].parts[0].text
+        sex = re.search(r"Sex: (\w+)", prompt).group(1)
+        rows = re.findall(r"^([\d.]+) \| ([\d.]*) \| ([\d.]*)$", prompt, re.M)
+        targets = [float(x) for x in re.search(r"ages \(months\): ([\d., ]+)\.", prompt).group(1).split(", ")]
+        last = rows[-1]
+        n_model = sum(1 for c in contents if c.role == "model")
+        results = [p.function_response.response for p in contents[-1].parts if p.function_response] if n_model else []
+
+        def out(calls):
+            fcs = [T.FunctionCall(name=n, args=a) for n, a in calls]
+            content = T.Content(role="model", parts=[T.Part(function_call=fc) for fc in fcs])
+            return NS(candidates=[NS(content=content)], function_calls=fcs, model_version=model,
+                      usage_metadata=NS(prompt_token_count=150, candidates_token_count=30, thoughts_token_count=20))
+
+        if "compute_zscore" in tools and n_model == 0:
+            return out([("compute_zscore", {"sex": sex, "age_months": float(last[0]), "measure": m, "value": float(v)})
+                        for m, v in (("height", last[1]), ("weight", last[2]))])
+        if "compute_zscore" in tools and n_model == 1:
+            zs = [r["z"] for r in results]
+            return out([("value_from_zscore", {"sex": sex, "age_months": t, "measure": m, "z": z})
+                        for t in targets for m, z in zip(("height", "weight"), zs)])
+        if "compute_zscore" in tools:
+            vals = [r["value"] for r in results]
+            preds = [{"target_age_months": t, "height_cm": vals[2*i], "weight_kg": vals[2*i+1],
+                      "height_category": "normal", "bmi_category": "healthy"} for i, t in enumerate(targets)]
+        else:
+            preds = [{"target_age_months": t, "height_cm": float(last[1]) + 3, "weight_kg": float(last[2]) + 1,
+                      "height_category": "normal", "bmi_category": "unknown"} for t in targets]
+        return out([("submit_forecast", {"predictions": preds, "explanation": "test"})])
+
+
+class FakeGeminiClient:
+    def __init__(self, fail_first=0):
+        self.models = FakeGeminiModels(fail_first)

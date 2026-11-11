@@ -51,6 +51,10 @@ md("""
 ## 0. Environment (Colab or local) and model provider
 
 `PROVIDER = "anthropic"` uses Claude (`claude-opus-5-5`, needs `ANTHROPIC_API_KEY`, paid per use).
+`PROVIDER = "gemini"` uses Google Gemini (default `gemini-flash-latest`, needs `GEMINI_API_KEY` from
+https://aistudio.google.com/apikey). A free-tier key works but allows only a few requests per minute and a daily cap:
+the agent spaces its requests (`GEMINI_RPM`) and waits and retries on HTTP 429. If the daily quota runs out, the run
+stops with finished work saved; re-run the same cell the next day and it continues where it stopped.
 `PROVIDER = "ollama"` uses a free local model through Ollama (default `qwen2.5:7b`; install Ollama, run
 `ollama pull qwen2.5:7b`, keep the Ollama app running). Local models are slower and weaker at tool calling, so expect
 a higher invalid output rate. Use a different `RUN_NAME` per model so results do not mix.
@@ -59,10 +63,14 @@ code("""
 import os, sys, subprocess
 from pathlib import Path
 
-PROVIDER     = "anthropic"         # "anthropic" (Claude) or "ollama" (free, local)
+PROVIDER     = "gemini"            # "anthropic" (Claude), "gemini" (Google) or "ollama" (free, local)
+GEMINI_MODEL = "gemini-flash-latest"   # e.g. "gemini-2.5-flash", "gemini-2.5-pro"
+GEMINI_RPM   = 8                   # requests per minute; free tier: keep below your key's limit. Paid key: e.g. 60
 OLLAMA_MODEL = "qwen2.5:7b"        # any Ollama model that supports tool calling, e.g. "llama3.1:8b", "qwen2.5:14b"
 os.environ["TINYTREND_PROVIDER"] = PROVIDER
 os.environ["TINYTREND_OLLAMA_MODEL"] = OLLAMA_MODEL
+os.environ["TINYTREND_GEMINI_MODEL"] = GEMINI_MODEL
+os.environ["TINYTREND_GEMINI_RPM"] = str(GEMINI_RPM)
 
 REPO_URL = "https://github.com/YyyyiJin/tinytrend"
 IN_COLAB = "google.colab" in sys.modules
@@ -72,13 +80,16 @@ if IN_COLAB:
     os.chdir("tinytrend")
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"], check=True)
 
-# API key (Claude only): read from the environment, otherwise ask (press Enter to skip and run baselines only)
-if PROVIDER == "anthropic" and not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+# API key: read from the environment or the repo's .env file, otherwise ask (Enter = skip, baselines only)
+sys.path.insert(0, str((Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()) / "backend"))
+import agent as _agent   # loads .env
+KEY_VAR = {"anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}.get(PROVIDER)
+if KEY_VAR and not (_agent._has_anthropic_key() if PROVIDER == "anthropic" else _agent._has_gemini_key()):
     try:
         from getpass import getpass
-        k = getpass("ANTHROPIC_API_KEY (Enter to skip): ").strip()
+        k = getpass(f"{KEY_VAR} (Enter to skip): ").strip()
         if k:
-            os.environ["ANTHROPIC_API_KEY"] = k
+            os.environ[KEY_VAR] = k
     except Exception:
         pass   # non-interactive run
 print("provider:", PROVIDER)
@@ -201,7 +212,7 @@ md("""
 The defaults are a small, cheap **dev** run for checking that everything works.
 
 **For the numbers in the final paper, use:**
-`SPLIT = "test"`, `MAX_CHILDREN = None`, `REPS = 3`, and a new `RUN_NAME` such as `"anthropic_final"`.
+`SPLIT = "test"`, `MAX_CHILDREN = None`, `REPS = 3`, and a new `RUN_NAME` such as `"gemini_final"`.
 Run it once, after all prompt and tool changes are done on the dev split (children are split 30/70 by id).
 The paper scripts read `results/<RUN_NAME>/main.jsonl`, `crossing.jsonl`, `noise.jsonl`, `shuffled.jsonl` and
 `main_agent_log.jsonl`. The cell prints how many agent calls the run needs.
@@ -213,8 +224,8 @@ SPLIT        = "dev"          # final paper run: "test"
 MAX_CHILDREN = 10             # final paper run: None (all children in the split)
 TIERS        = [0, 1, 2, 3]
 REPS         = 1              # final paper run: 3
-WORKERS      = 4 if PROVIDER == "anthropic" else 1   # parallel calls (Ollama answers one at a time by default)
-RUN_LLM      = has_credentials()   # Claude: API key set; Ollama: server reachable
+WORKERS      = {"anthropic": 4, "gemini": 2}.get(PROVIDER, 1)   # parallel calls (Gemini is paced by GEMINI_RPM anyway)
+RUN_LLM      = has_credentials()   # Claude/Gemini: API key set; Ollama: server reachable
 RUN_LLM_CONTROLS = False      # also run the noise / shuffled-history controls with the agent (more calls)
 
 OUT = ROOT / "results" / RUN_NAME
@@ -223,8 +234,8 @@ FIG = OUT / "figures"; FIG.mkdir(exist_ok=True)
 print("provider:", provider(), "| model:", current_model(), "| effort:", DEFAULT_EFFORT if provider() == "anthropic" else "-",
       "| LLM tiers will run:", RUN_LLM)
 if not RUN_LLM:
-    print("Agent tiers will be skipped:", "set ANTHROPIC_API_KEY" if provider() == "anthropic" else
-          "Ollama is not reachable at localhost:11434 (start the Ollama app)")
+    print("Agent tiers will be skipped:", {"anthropic": "set ANTHROPIC_API_KEY", "gemini": "set GEMINI_API_KEY"}.get(
+          provider(), "Ollama is not reachable at localhost:11434 (start the Ollama app)"))
 """)
 
 md("## 2. CHECK: positive control, the tools reproduce the published references")
@@ -265,7 +276,8 @@ md("""
 
 Shows exactly what the agent sees, which tools it calls, and its answer next to the hidden truth. The token count is
 used to estimate the cost (Claude Opus 5.5 list price: $4 per million input tokens, $20 per million output tokens) or,
-for Ollama, the running time of the full run. Tier 0 uses fewer tokens, so this is an upper-side estimate.
+for Gemini and Ollama, the number of requests and the running time of the full run (Gemini prices depend on the
+model and your plan, see https://ai.google.dev/pricing). Tier 0 uses fewer tokens, so this is an upper-side estimate.
 """)
 code("""
 PRICE_IN, PRICE_OUT = 4 / 1e6, 20 / 1e6
@@ -286,6 +298,12 @@ if RUN_LLM:
     if provider() == "anthropic":
         cost_one = r.input_tokens * PRICE_IN + r.output_tokens * PRICE_OUT
         print(f"estimated cost of section 4: ~${cost_one * n_calls:.0f} for {n_calls} agent calls (~${cost_one:.3f} each)")
+    elif provider() == "gemini":
+        n_req = r.turns * n_calls
+        hours = max(n_req / GEMINI_RPM / 60, r.seconds * n_calls / max(1, WORKERS) / 3600)
+        print(f"section 4: {n_calls} agent calls x ~{r.turns} requests each = ~{n_req} Gemini requests, "
+              f"~{hours:.1f} hours at {GEMINI_RPM} requests/minute; tokens ~{(r.input_tokens + r.output_tokens) * n_calls / 1e6:.1f} M")
+        print("free tier: compare the request count with your key's daily limit (AI Studio > Usage); the run resumes after a stop")
     else:
         hours = r.seconds * n_calls / max(1, WORKERS) / 3600
         print(f"free, but section 4 will take roughly {hours:.1f} hours for {n_calls} agent calls")

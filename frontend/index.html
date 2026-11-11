@@ -1,19 +1,19 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#2f6f62">
-  <title>tinyTrend 成长预测</title>
+  <title>tinyTrend Growth Forecast</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">tinyTrend <span>成长预测</span></div>
+  <div class="brand">tinyTrend <span>Growth Forecast</span></div>
   <nav class="tabs">
-    <button class="tab active" data-view="child">孩子</button>
-    <button class="tab" data-view="accuracy">准确率</button>
+    <button class="tab active" data-view="child">Children</button>
+    <button class="tab" data-view="accuracy">Accuracy</button>
   </nav>
 </header>
 
@@ -21,25 +21,25 @@
   <!-- ========== child view ========== -->
   <section id="view-child" class="view">
     <aside class="panel kids">
-      <h2>我的孩子</h2>
+      <h2>My children</h2>
       <ul id="kid-list" class="kid-list"></ul>
-      <p id="kid-empty" class="muted hidden">还没有孩子。添加一个，或者
-        <button id="demo-btn" class="link">载入示例数据</button>。</p>
+      <p id="kid-empty" class="muted hidden">No children yet. Add one, or
+        <button id="demo-btn" class="link">load demo data</button>.</p>
       <details id="add-kid">
-        <summary>＋ 添加孩子</summary>
+        <summary>+ Add a child</summary>
         <form id="kid-form" class="form">
-          <label>名字<input name="name" required maxlength="40" placeholder="例如：乐乐"></label>
-          <label>性别
-            <select name="sex"><option value="male">男</option><option value="female">女</option></select>
+          <label>Name<input name="name" required maxlength="40" placeholder="e.g. Emma"></label>
+          <label>Sex
+            <select name="sex"><option value="male">Boy</option><option value="female">Girl</option></select>
           </label>
-          <label>出生日期<input name="birth_date" type="date" required></label>
-          <button class="primary" type="submit">保存</button>
+          <label>Date of birth<input name="birth_date" type="date" required></label>
+          <button class="primary" type="submit">Save</button>
         </form>
       </details>
     </aside>
 
     <div class="content">
-      <div id="no-kid" class="panel empty">请先在左侧选择或添加一个孩子。</div>
+      <div id="no-kid" class="panel empty">Select or add a child on the left.</div>
 
       <div id="kid-detail" class="hidden">
         <div class="panel head">
@@ -47,42 +47,42 @@
             <h1 id="kid-name"></h1>
             <p id="kid-meta" class="muted"></p>
           </div>
-          <button id="del-kid" class="ghost danger">删除这个孩子</button>
+          <button id="del-kid" class="ghost danger">Delete this child</button>
         </div>
 
         <div class="panel">
           <div class="chart-head">
             <div class="seg" id="measure-seg">
-              <button data-m="height" class="on">身高</button>
-              <button data-m="weight">体重</button>
+              <button data-m="height" class="on">Height</button>
+              <button data-m="weight">Weight</button>
             </div>
             <div class="forecast-ctl">
               <select id="method">
-                <option value="agent:2">AI Agent（第 2 档工具）</option>
-                <option value="agent:1">AI Agent（第 1 档工具）</option>
-                <option value="agent:0">AI Agent（无工具）</option>
-                <option value="keep_z:0">基线：保持百分位</option>
+                <option value="agent:2">AI agent (tool tier 2)</option>
+                <option value="agent:1">AI agent (tool tier 1)</option>
+                <option value="agent:0">AI agent (no tools)</option>
+                <option value="keep_z:0">Baseline: keep percentile</option>
               </select>
-              <button id="forecast-btn" class="primary">预测 6 / 12 个月</button>
+              <button id="forecast-btn" class="primary">Forecast 6 / 12 months</button>
             </div>
           </div>
           <div class="chart-wrap"><canvas id="chart"></canvas></div>
-          <p class="legend muted">实线：历史测量；虚线：预测；灰色区域：WHO（0–2 岁）/ CDC（2 岁以上）第 3–97 百分位。</p>
+          <p class="legend muted">Solid line: measurements. Dashed line: forecast. Shaded band: 3rd–97th percentile, WHO (0–2 years) / CDC (2 years and over).</p>
           <div id="forecast-box" class="forecast hidden"></div>
         </div>
 
         <div class="panel">
-          <h2>历史数据</h2>
+          <h2>Measurements</h2>
           <form id="rec-form" class="form inline">
-            <label>测量日期<input name="date" type="date" required></label>
-            <label>身高 cm<input name="height_cm" type="number" step="0.1" min="30" max="230"></label>
-            <label>体重 kg<input name="weight_kg" type="number" step="0.01" min="0.5" max="250"></label>
-            <button class="primary" type="submit">添加</button>
+            <label>Date measured<input name="date" type="date" required></label>
+            <label>Height (cm)<input name="height_cm" type="number" step="0.1" min="30" max="230"></label>
+            <label>Weight (kg)<input name="weight_kg" type="number" step="0.01" min="0.5" max="250"></label>
+            <button class="primary" type="submit">Add</button>
           </form>
           <p id="rec-error" class="error hidden"></p>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>日期</th><th>年龄</th><th>身高</th><th>身高百分位</th><th>体重</th><th>体重百分位</th><th></th></tr></thead>
+              <thead><tr><th>Date</th><th>Age</th><th>Height</th><th>Height pct.</th><th>Weight</th><th>Weight pct.</th><th></th></tr></thead>
               <tbody id="rec-body"></tbody>
             </table>
           </div>
@@ -94,8 +94,8 @@
   <!-- ========== accuracy view ========== -->
   <section id="view-accuracy" class="view hidden">
     <div class="panel">
-      <h1>预测准确率</h1>
-      <p class="muted">数据来自 notebooks/evaluation.ipynb 最近一次运行：在 Berkeley 成长研究数据上，隐藏截止年龄之后的测量，再和真实值比较。</p>
+      <h1>Forecast accuracy</h1>
+      <p class="muted">From the latest run of notebooks/evaluation.ipynb: on the Berkeley Growth Study, measurements after a cutoff age are hidden and each method's forecast is compared with the real value.</p>
       <div id="acc-content"></div>
     </div>
   </section>

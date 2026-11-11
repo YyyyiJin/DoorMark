@@ -23,7 +23,8 @@ def test_notebook_runs_with_fake_agent():
     for c in nb.cells:
         if 'RUN_NAME     = f"{PROVIDER}_run1"' in c.source:
             replaced += 1
-        c.source = (c.source.replace('RUN_NAME     = f"{PROVIDER}_run1"', 'RUN_NAME     = "pytest_fake"')
+        c.source = (c.source.replace('PROVIDER     = "gemini"', 'PROVIDER     = "anthropic"')
+                    .replace('RUN_NAME     = f"{PROVIDER}_run1"', 'RUN_NAME     = "pytest_fake"')
                     .replace('RUN_LLM_CONTROLS = False', 'RUN_LLM_CONTROLS = True')
                     .replace("MAX_CHILDREN = 10 ", "MAX_CHILDREN = 6 "))
     assert replaced == 1, "RUN_NAME line changed; update this test so it never writes to a real run folder"

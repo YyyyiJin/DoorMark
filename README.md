@@ -45,11 +45,21 @@ results/               notebook output: CSV tables, figures, latest_summary.json
 
 ```bash
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=sk-ant-...      # needed for the agent; baselines run without it
+cp .env.example .env                     # then put your API key in .env (never commit it; .env is gitignored)
 ```
 
-The agent uses `claude-opus-5-5` with adaptive thinking at effort `medium`. Change with the environment variables
-`TINYTREND_MODEL` and `TINYTREND_EFFORT`.
+The app and the notebook read `.env` in the repository root. Variables already set in the shell win, so
+`export GEMINI_API_KEY=...` before starting also works. Without any key the baselines still run.
+
+The agent can use three providers (`TINYTREND_PROVIDER`), with the same prompts, tools, tiers and output validation:
+
+| Provider | Key | Default model | Notes |
+|---|---|---|---|
+| `gemini` | `GEMINI_API_KEY` from https://aistudio.google.com/apikey | `gemini-flash-latest` (`TINYTREND_GEMINI_MODEL`) | free tier works; requests are spaced to `TINYTREND_GEMINI_RPM` (default 8/min) and HTTP 429 is retried |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` (`TINYTREND_MODEL`, `TINYTREND_EFFORT`) | adaptive thinking, effort `medium` |
+| `ollama` | none | `qwen2.5:7b` (`TINYTREND_OLLAMA_MODEL`) | free, local, see below |
+
+If `TINYTREND_PROVIDER` is empty, the first provider with a key is used (Anthropic, then Gemini), otherwise Ollama.
 
 ### Free alternative: a local model through Ollama
 
@@ -70,7 +80,7 @@ cd backend
 uvicorn app:app --reload
 ```
 
-Open http://localhost:8000. Click "载入示例数据" to load two children from the Berkeley data, or add your own.
+Open http://localhost:8000. Click "load demo data" to load two children from the Berkeley data, or add your own.
 Without an API key the app falls back to the keep-percentile baseline and says so. On a phone on the same network,
 start with `--host 0.0.0.0` and open the computer's IP address; "Add to Home Screen" installs it like an app.
 
@@ -78,9 +88,9 @@ start with `--host 0.0.0.0` and open the computer's IP address; "Add to Home Scr
 
 Open `notebooks/evaluation.ipynb` in Jupyter (or
 [Google Colab](https://colab.research.google.com/github/YyyyiJin/tinytrend/blob/main/notebooks/evaluation.ipynb), which
-works when the repository is public) and run all cells. Section 0 picks the provider (`anthropic` or `ollama`) and asks
+works when the repository is public) and run all cells. Section 0 picks the provider (`gemini`, `anthropic` or `ollama`) and asks
 for the API key if needed. Cells marked **CHECK** print `PASS` or stop. Section 3b runs the agent on one task, shows each
-tool call next to the hidden truth, and estimates the cost (Claude) or running time (Ollama) before the full run.
+tool call next to the hidden truth, and estimates the cost (Claude), or the number of requests and running time (Gemini, Ollama), before the full run.
 Configuration is in section 1:
 
 | Setting | Default | Meaning |
@@ -100,7 +110,7 @@ already saved in `results/<RUN_NAME>/`.
 cd backend && python -m pytest -q tests
 ```
 
-The tests need no API key: a scripted fake client stands in for Claude and Ollama, and `test_notebook.py` executes the
+The tests need no API key: scripted fake clients stand in for Claude, Gemini and Ollama, and `test_notebook.py` executes the
 whole notebook with it.
 
 ## Evaluation design

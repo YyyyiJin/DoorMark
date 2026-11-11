@@ -1,4 +1,4 @@
-"""LLM growth-forecast agent (Claude by default, local Ollama models optional; manual tool-use loop).
+"""LLM growth-forecast agent: Claude (Anthropic), Gemini (Google) or a local Ollama model; manual tool-use loop.
 
 The same agent runs at every ablation tier. Only the tool list changes:
 model, system prompt, user prompt format, and output channel (`submit_forecast`) stay fixed.
@@ -10,9 +10,28 @@ import os
 import time
 from dataclasses import dataclass, field
 
+from pathlib import Path
+
 import anthropic
 
 from tools import TIERS, run_tool, tools_for_tier
+
+
+def load_dotenv(path: Path = Path(__file__).resolve().parents[1] / ".env") -> None:
+    """Read KEY=value lines from the repo's .env file (gitignored). Variables already set in the shell win."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip().removeprefix("export ").strip(), v.strip().strip('"').strip("'")
+        if k and v and k not in os.environ:
+            os.environ[k] = v
+
+
+load_dotenv()
 
 DEFAULT_MODEL = os.environ.get("TINYTREND_MODEL", "claude-opus-5-5")
 DEFAULT_EFFORT = os.environ.get("TINYTREND_EFFORT", "medium")
@@ -285,34 +304,186 @@ def ollama_available(timeout: float = 1.5) -> bool:
         return False
 
 
+# ---------------------------------------------------------------- Gemini backend (Google AI Studio key)
+GEMINI_MODEL = os.environ.get("TINYTREND_GEMINI_MODEL", "gemini-flash-latest")
+# Free-tier keys allow only a few requests per minute. Requests are spaced to stay under GEMINI_RPM, and a
+# 429 / 5xx answer is retried with back-off (the server's suggested retry delay is used when it gives one).
+GEMINI_RPM = float(os.environ.get("TINYTREND_GEMINI_RPM", "8"))
+GEMINI_RETRIES = int(os.environ.get("TINYTREND_GEMINI_RETRIES", "6"))
+RETRYABLE_CODES = {429, 500, 502, 503, 504}
+
+
+class RateLimiter:
+    """Thread-safe: at most `rpm` calls per minute across all threads (rpm <= 0 disables it)."""
+
+    def __init__(self, rpm: float, clock=time.monotonic, sleep=time.sleep):
+        import threading
+        self.interval = 60.0 / rpm if rpm > 0 else 0.0
+        self.clock, self.sleep, self.lock, self.next_t = clock, sleep, threading.Lock(), 0.0
+
+    def wait(self) -> None:
+        if not self.interval:
+            return
+        with self.lock:
+            now = self.clock()
+            t = max(now, self.next_t)
+            self.next_t = t + self.interval
+        if t > now:
+            self.sleep(t - now)
+
+
+def _retry_delay(e, attempt: int) -> float:
+    """Server hint (RetryInfo.retryDelay, e.g. '37s') if present, else exponential back-off capped at 120 s."""
+    try:
+        for d in (e.details or {}).get("error", {}).get("details", []):
+            if str(d.get("@type", "")).endswith("RetryInfo") and d.get("retryDelay"):
+                return float(str(d["retryDelay"]).rstrip("s")) + 1
+    except Exception:
+        pass
+    return min(120.0, 5.0 * 2 ** attempt)
+
+
+_GEMINI_LIMITER = RateLimiter(GEMINI_RPM)
+
+
+class GeminiGrowthAgent:
+    """Same prompts, tools, tiers, output channel and validation as GrowthAgent, through the google-genai SDK."""
+
+    def __init__(self, tier: int = 2, model: str | None = None, client=None, limiter: RateLimiter | None = None,
+                 retries: int = GEMINI_RETRIES, sleep=time.sleep, **_ignored):
+        if tier not in TIERS:
+            raise ValueError(f"tier must be one of {list(TIERS)}")
+        self.limiter = limiter or _GEMINI_LIMITER
+        self.retries, self.sleep = retries, sleep
+        from google import genai
+        from google.genai import types
+        self.types = types
+        self.tier = tier
+        self.model = model or os.environ.get("TINYTREND_GEMINI_MODEL", GEMINI_MODEL)
+        self.client = client or genai.Client(api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+        decls = [types.FunctionDeclaration(name=t["name"], description=t["description"],
+                                           parameters_json_schema=t["input_schema"]) for t in tools_for_tier(tier)]
+        self.config = types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            tools=[types.Tool(function_declarations=decls)],
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        )
+
+    def _generate(self, contents):
+        from google.genai import errors
+        for attempt in range(self.retries + 1):
+            self.limiter.wait()
+            try:
+                return self.client.models.generate_content(model=self.model, contents=contents, config=self.config)
+            except errors.APIError as e:
+                if getattr(e, "code", None) not in RETRYABLE_CODES or attempt == self.retries:
+                    raise
+                self.sleep(_retry_delay(e, attempt))
+
+    def forecast(self, sex: str, records: list[dict], target_ages: list[float], language: str = "English") -> AgentResult:
+        from google.genai import errors
+        T = self.types
+        t0 = time.time()
+        res = AgentResult(valid=False, served_model=self.model)
+        contents = [T.Content(role="user", parts=[T.Part.from_text(text=format_user_prompt(sex, records, target_ages, language))])]
+        try:
+            for _ in range(MAX_TURNS):
+                resp = self._generate(contents)
+                res.turns += 1
+                res.served_model = getattr(resp, "model_version", None) or self.model
+                um = getattr(resp, "usage_metadata", None)
+                if um is not None:
+                    res.input_tokens += getattr(um, "prompt_token_count", 0) or 0
+                    res.output_tokens += (getattr(um, "candidates_token_count", 0) or 0) + (getattr(um, "thoughts_token_count", 0) or 0)
+                if not resp.candidates or resp.candidates[0].content is None:
+                    res.error = f"no answer from the model ({getattr(resp, 'prompt_feedback', None)})"
+                    break
+                contents.append(resp.candidates[0].content)  # keep the model turn unchanged (thought signatures)
+                calls = resp.function_calls or []
+                submit = next((c for c in calls if c.name == "submit_forecast"), None)
+                if submit is not None:
+                    args = dict(submit.args or {})
+                    preds, err = _validate(args, target_ages)
+                    if err:
+                        res.error = f"invalid forecast: {err}"
+                    else:
+                        res.valid, res.predictions, res.explanation = True, preds, args.get("explanation")
+                    break
+                if not calls:
+                    if res.nudged:
+                        res.error = "no submit_forecast call"
+                        break
+                    res.nudged = True
+                    contents.append(T.Content(role="user", parts=[T.Part.from_text(
+                        text="Please call submit_forecast now with your forecast.")]))
+                    continue
+                parts = []
+                for c in calls:
+                    args = dict(c.args or {})
+                    text, is_err = run_tool(c.name, args, self.tier)
+                    res.tool_calls.append({"name": c.name, "input": args, "error": text if is_err else None})
+                    parts.append(T.Part.from_function_response(name=c.name, response=json.loads(text)))
+                contents.append(T.Content(role="user", parts=parts))
+            else:
+                res.error = "too many turns"
+        except errors.APIError as e:
+            res.error = f"api error {getattr(e, 'code', '')}: {getattr(e, 'message', e)}"
+        except OSError as e:
+            res.error = f"connection error: {e}"
+        res.seconds = round(time.time() - t0, 2)
+        return res
+
+
 # ---------------------------------------------------------------- provider selection
+PROVIDERS = ("anthropic", "gemini", "ollama")
+
+
+def _has_anthropic_key() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+
+
+def _has_gemini_key() -> bool:
+    return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+
+
 def provider() -> str:
-    """TINYTREND_PROVIDER = 'anthropic' (default) or 'ollama'."""
-    p = os.environ.get("TINYTREND_PROVIDER", "anthropic").lower()
-    return p if p in ("anthropic", "ollama") else "anthropic"
+    """TINYTREND_PROVIDER = 'anthropic' | 'gemini' | 'ollama'. If unset: the first provider with a key
+    (Anthropic, then Gemini), otherwise Ollama."""
+    p = os.environ.get("TINYTREND_PROVIDER", "").lower()
+    if p in PROVIDERS:
+        return p
+    if _has_anthropic_key():
+        return "anthropic"
+    if _has_gemini_key():
+        return "gemini"
+    return "ollama"
 
 
 def has_credentials() -> bool:
     """True when the selected provider can be called (API key set, or Ollama server reachable)."""
-    if provider() == "ollama":
+    p = provider()
+    if p == "ollama":
         return ollama_available()
-    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+    return _has_gemini_key() if p == "gemini" else _has_anthropic_key()
 
 
 def current_model() -> str:
-    if provider() == "ollama":
-        return os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)
-    return DEFAULT_MODEL
+    return {"anthropic": DEFAULT_MODEL,
+            "gemini": os.environ.get("TINYTREND_GEMINI_MODEL", GEMINI_MODEL),
+            "ollama": os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)}[provider()]
 
 
 def make_agent(tier: int = 2, use_fallbacks: bool = False):
-    if provider() == "ollama":
+    p = provider()
+    if p == "ollama":
         return OllamaGrowthAgent(tier=tier)
+    if p == "gemini":
+        return GeminiGrowthAgent(tier=tier)
     return GrowthAgent(tier=tier, use_fallbacks=use_fallbacks)
 
 
 if __name__ == "__main__":  # quick manual check
     demo = [{"age_months": 36, "height_cm": 96.0, "weight_kg": 14.5},
             {"age_months": 48, "height_cm": 103.5, "weight_kg": 16.4}]
-    r = make_agent(tier=2).forecast("female", demo, [54, 60], "Chinese")
+    r = make_agent(tier=2).forecast("female", demo, [54, 60])
     print(json.dumps(r.to_dict(), ensure_ascii=False, indent=2, default=str))

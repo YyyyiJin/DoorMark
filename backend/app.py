@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import growth_ref as gr
-from agent import current_model, has_credentials, make_agent
+from agent import current_model, has_credentials, make_agent, provider
 from baselines import baseline_forecast
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,7 +98,8 @@ def _records(con, child: sqlite3.Row) -> list[dict]:
 # ------------------------------------------------------------------ API
 @app.get("/api/status")
 def status():
-    return {"llm_available": has_credentials(), "model": current_model() if has_credentials() else None}
+    ok = has_credentials()
+    return {"llm_available": ok, "provider": provider(), "model": current_model() if ok else None}
 
 
 @app.get("/api/children")
@@ -166,13 +167,14 @@ def forecast(cid: int, f: ForecastIn):
     history = [{"age_months": r["age_months"], "height_cm": r["height_cm"], "weight_kg": r["weight_kg"]} for r in recs]
     notice = None
     if f.method == "agent" and has_credentials():
-        res = make_agent(tier=f.tier, use_fallbacks=True).forecast(child["sex"], history, targets, language="Chinese")
+        res = make_agent(tier=f.tier, use_fallbacks=True).forecast(child["sex"], history, targets, language="English")
         if res.valid:
             return {"method": f"agent_tier{f.tier}", "predictions": res.predictions, "explanation": res.explanation,
                     "tool_calls": res.tool_calls, "served_model": res.served_model, "notice": None}
-        notice = f"Agent 没有给出有效预测（{res.error}），已改用“保持百分位”基线。"
+        notice = f"The agent did not return a valid forecast ({res.error}); showing the keep-percentile baseline instead."
     elif f.method == "agent":
-        notice = "未配置 ANTHROPIC_API_KEY（或 Ollama 没有在运行），已改用“保持百分位”基线。"
+        notice = (f"No model available for provider '{provider()}' (set an API key in .env, or start Ollama); "
+                  "showing the keep-percentile baseline instead.")
     fc = baseline_forecast("keep_z", child["sex"], history, targets)
     return {"method": "keep_z", "predictions": fc["predictions"], "explanation": None, "tool_calls": [],
             "served_model": None, "notice": notice}
@@ -198,7 +200,7 @@ def load_demo():
     """Add two children from the Berkeley study (real measurements, made-up names and birth dates)."""
     from evaluation.tasks import load_children
     kids = load_children()
-    picks = [("示例·小明", "201"), ("示例·小红", "301")]
+    picks = [("Demo · Leo", "201"), ("Demo · Mia", "301")]
     made = []
     with closing(db()) as con, con:
         for name, kid_id in picks:
