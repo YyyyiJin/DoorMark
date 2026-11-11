@@ -5,14 +5,19 @@ Then open http://localhost:8000
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import os
+import re
+import secrets
 import sqlite3
 from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -22,8 +27,10 @@ from agent import current_model, has_credentials, make_agent, provider
 from baselines import baseline_forecast
 
 ROOT = Path(__file__).resolve().parents[1]
-DB = Path(__file__).parent / "data" / "app.db"
+DB = Path(os.environ.get("TINYTREND_DB") or Path(__file__).parent / "data" / "app.db")
 DAYS_PER_MONTH = 30.4375
+SESSION_COOKIE = "tt_session"
+SESSION_DAYS = 30
 
 app = FastAPI(title="tinyTrend")
 
@@ -40,6 +47,12 @@ def init_db() -> None:
     DB.parent.mkdir(parents=True, exist_ok=True)
     with closing(db()) as con, con:
         con.executescript("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, pw_salt TEXT NOT NULL, pw_hash TEXT NOT NULL,
+            created TEXT NOT NULL DEFAULT (datetime('now')));
+        CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            expires TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS children (
             id INTEGER PRIMARY KEY, name TEXT NOT NULL, sex TEXT NOT NULL CHECK (sex IN ('male','female')),
             birth_date TEXT NOT NULL);
@@ -47,9 +60,94 @@ def init_db() -> None:
             id INTEGER PRIMARY KEY, child_id INTEGER NOT NULL REFERENCES children(id) ON DELETE CASCADE,
             date TEXT NOT NULL, height_cm REAL, weight_kg REAL);
         """)
+        cols = {r["name"] for r in con.execute("PRAGMA table_info(children)")}
+        if "user_id" not in cols:  # databases from before accounts existed
+            con.execute("ALTER TABLE children ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE")
+        con.execute("DELETE FROM sessions WHERE expires < datetime('now')")
 
 
 init_db()
+
+
+# ------------------------------------------------------------------ accounts
+class AuthIn(BaseModel):
+    username: str = Field(min_length=3, max_length=32)
+    password: str = Field(min_length=8, max_length=200)
+
+
+def _hash_pw(password: str, salt: bytes) -> str:
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32).hex()
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _start_session(con, user_id: int, response: Response) -> None:
+    token = secrets.token_urlsafe(32)
+    con.execute("INSERT INTO sessions (token_hash, user_id, expires) VALUES (?, ?, datetime('now', ?))",
+                (_token_hash(token), user_id, f"+{SESSION_DAYS} days"))
+    response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
+
+
+def current_user(request: Request) -> sqlite3.Row:
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        with closing(db()) as con:
+            row = con.execute("SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id "
+                              "WHERE s.token_hash = ? AND s.expires > datetime('now')", (_token_hash(token),)).fetchone()
+            if row:
+                return row
+    raise HTTPException(401, "please log in")
+
+
+def _clean_username(name: str) -> str:
+    name = name.strip().lower()
+    if not re.fullmatch(r"[a-z0-9_.@-]{3,32}", name):
+        raise HTTPException(422, "username: 3-32 characters, letters, digits and _ . @ - only")
+    return name
+
+
+@app.post("/api/auth/signup")
+def signup(a: AuthIn, response: Response):
+    name = _clean_username(a.username)
+    salt = secrets.token_bytes(16)
+    with closing(db()) as con, con:
+        if con.execute("SELECT 1 FROM users WHERE username = ?", (name,)).fetchone():
+            raise HTTPException(409, "this username is taken")
+        uid = con.execute("INSERT INTO users (username, pw_salt, pw_hash) VALUES (?,?,?)",
+                          (name, salt.hex(), _hash_pw(a.password, salt))).lastrowid
+        if con.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1:
+            # the first account keeps the children entered before accounts existed
+            con.execute("UPDATE children SET user_id = ? WHERE user_id IS NULL", (uid,))
+        _start_session(con, uid, response)
+    return {"username": name}
+
+
+@app.post("/api/auth/login")
+def login(a: AuthIn, response: Response):
+    name = a.username.strip().lower()
+    with closing(db()) as con, con:
+        u = con.execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone()
+        if not u or not hmac.compare_digest(u["pw_hash"], _hash_pw(a.password, bytes.fromhex(u["pw_salt"]))):
+            raise HTTPException(401, "wrong username or password")
+        _start_session(con, u["id"], response)
+    return {"username": u["username"]}
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response):
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        with closing(db()) as con, con:
+            con.execute("DELETE FROM sessions WHERE token_hash = ?", (_token_hash(token),))
+    response.delete_cookie(SESSION_COOKIE)
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+def me(user=Depends(current_user)):
+    return {"username": user["username"]}
 
 
 class ChildIn(BaseModel):
@@ -69,8 +167,8 @@ class ForecastIn(BaseModel):
     tier: int = Field(default=2, ge=0, le=3)
 
 
-def _child(con, cid: int) -> sqlite3.Row:
-    row = con.execute("SELECT * FROM children WHERE id = ?", (cid,)).fetchone()
+def _child(con, cid: int, user) -> sqlite3.Row:
+    row = con.execute("SELECT * FROM children WHERE id = ? AND user_id = ?", (cid, user["id"])).fetchone()
     if not row:
         raise HTTPException(404, "child not found")
     return row
@@ -103,39 +201,39 @@ def status():
 
 
 @app.get("/api/children")
-def list_children():
+def list_children(user=Depends(current_user)):
     with closing(db()) as con:
-        return [dict(r) for r in con.execute("SELECT * FROM children ORDER BY id")]
+        return [dict(r) for r in con.execute("SELECT * FROM children WHERE user_id = ? ORDER BY id", (user["id"],))]
 
 
 @app.post("/api/children")
-def create_child(c: ChildIn):
+def create_child(c: ChildIn, user=Depends(current_user)):
     with closing(db()) as con, con:
-        cur = con.execute("INSERT INTO children (name, sex, birth_date) VALUES (?,?,?)",
-                          (c.name.strip(), c.sex, c.birth_date.isoformat()))
-        return dict(_child(con, cur.lastrowid))
+        cur = con.execute("INSERT INTO children (name, sex, birth_date, user_id) VALUES (?,?,?,?)",
+                          (c.name.strip(), c.sex, c.birth_date.isoformat(), user["id"]))
+        return dict(_child(con, cur.lastrowid, user))
 
 
 @app.delete("/api/children/{cid}")
-def delete_child(cid: int):
+def delete_child(cid: int, user=Depends(current_user)):
     with closing(db()) as con, con:
-        _child(con, cid)
+        _child(con, cid, user)
         con.execute("DELETE FROM children WHERE id = ?", (cid,))
     return {"ok": True}
 
 
 @app.get("/api/children/{cid}/records")
-def get_records(cid: int):
+def get_records(cid: int, user=Depends(current_user)):
     with closing(db()) as con:
-        return _records(con, _child(con, cid))
+        return _records(con, _child(con, cid, user))
 
 
 @app.post("/api/children/{cid}/records")
-def add_record(cid: int, r: RecordIn):
+def add_record(cid: int, r: RecordIn, user=Depends(current_user)):
     if r.height_cm is None and r.weight_kg is None:
         raise HTTPException(422, "enter height or weight")
     with closing(db()) as con, con:
-        child = _child(con, cid)
+        child = _child(con, cid, user)
         age = _age_months(child["birth_date"], r.date.isoformat())
         if age < 0:
             raise HTTPException(422, "measurement date is before the birth date")
@@ -147,16 +245,17 @@ def add_record(cid: int, r: RecordIn):
 
 
 @app.delete("/api/records/{rid}")
-def delete_record(rid: int):
+def delete_record(rid: int, user=Depends(current_user)):
     with closing(db()) as con, con:
-        con.execute("DELETE FROM records WHERE id = ?", (rid,))
+        con.execute("DELETE FROM records WHERE id = ? AND child_id IN (SELECT id FROM children WHERE user_id = ?)",
+                    (rid, user["id"]))
     return {"ok": True}
 
 
 @app.post("/api/children/{cid}/forecast")
-def forecast(cid: int, f: ForecastIn):
+def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
     with closing(db()) as con:
-        child = _child(con, cid)
+        child = _child(con, cid, user)
         recs = _records(con, child)
     if not recs:
         raise HTTPException(422, "add at least one measurement first")
@@ -196,7 +295,7 @@ def accuracy():
 
 
 @app.post("/api/demo")
-def load_demo():
+def load_demo(user=Depends(current_user)):
     """Add two children from the Berkeley study (real measurements, made-up names and birth dates)."""
     from evaluation.tasks import load_children
     kids = load_children()
@@ -208,8 +307,8 @@ def load_demo():
             if not k:
                 continue
             birth = date(2016, 3, 1)
-            cur = con.execute("INSERT INTO children (name, sex, birth_date) VALUES (?,?,?)",
-                              (name, k["sex"], birth.isoformat()))
+            cur = con.execute("INSERT INTO children (name, sex, birth_date, user_id) VALUES (?,?,?,?)",
+                              (name, k["sex"], birth.isoformat(), user["id"]))
             for r in k["records"]:
                 if r["age_months"] > 96:  # first 8 years only, so a forecast is still interesting
                     break

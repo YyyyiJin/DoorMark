@@ -11,13 +11,31 @@
 <body>
 <header class="topbar">
   <div class="brand">tinyTrend <span>Growth Forecast</span></div>
-  <nav class="tabs">
+  <nav class="tabs hidden" id="tabs">
     <button class="tab active" data-view="child">Children</button>
     <button class="tab" data-view="accuracy">Accuracy</button>
+    <span id="who" class="who muted"></span>
+    <button id="logout-btn" class="ghost small">Log out</button>
   </nav>
 </header>
 
-<main>
+<!-- ========== sign in ========== -->
+<section id="view-auth" class="auth hidden">
+  <div class="panel">
+    <h1 id="auth-title">Log in</h1>
+    <p class="muted">Your children and measurements are saved to your account.</p>
+    <form id="auth-form" class="form">
+      <label>Username<input name="username" required minlength="3" maxlength="32" autocomplete="username"></label>
+      <label>Password<input name="password" type="password" required minlength="8" autocomplete="current-password"></label>
+      <button class="primary" type="submit" id="auth-submit">Log in</button>
+    </form>
+    <p id="auth-error" class="error hidden"></p>
+    <p class="muted switch"><span id="auth-q">No account yet?</span>
+      <button id="auth-toggle" class="link" type="button">Create an account</button></p>
+  </div>
+</section>
+
+<main id="app-main" class="hidden">
   <!-- ========== child view ========== -->
   <section id="view-child" class="view">
     <aside class="panel kids">

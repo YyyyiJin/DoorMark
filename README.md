@@ -80,7 +80,10 @@ cd backend
 uvicorn app:app --reload
 ```
 
-Open http://localhost:8000. Click "load demo data" to load two children from the Berkeley data, or add your own.
+Open http://localhost:8000 and create an account (username and password; passwords are stored as salted scrypt
+hashes in `backend/data/app.db`, which is gitignored). Each account sees only its own children and measurements, and
+they stay saved across log-outs and restarts. Children entered before accounts existed go to the first account created.
+Click "load demo data" to load two children from the Berkeley data, or add your own.
 Without an API key the app falls back to the keep-percentile baseline and says so. On a phone on the same network,
 start with `--host 0.0.0.0` and open the computer's IP address; "Add to Home Screen" installs it like an app.
 

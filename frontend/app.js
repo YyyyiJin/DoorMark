@@ -2,6 +2,7 @@ const $ = (s) => document.querySelector(s);
 const api = async (path, opts = {}) => {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401 && !path.startsWith("/api/auth/")) { showAuth(true); throw new Error("please log in"); }
   if (!res.ok) {
     const d = body.detail;
     throw new Error(Array.isArray(d) ? d.map((x) => x.msg).join("；") : d || res.statusText);
@@ -239,6 +240,49 @@ async function renderAccuracy() {
   el.innerHTML = html;
 }
 
+// ------------------------------------------------------------ accounts
+let signup = false;
+function showAuth(on, username) {
+  $("#view-auth").classList.toggle("hidden", !on);
+  $("#app-main").classList.toggle("hidden", on);
+  $("#tabs").classList.toggle("hidden", on);
+  $("#who").textContent = username ? `Signed in as ${username}` : "";
+}
+function setMode(isSignup) {
+  signup = isSignup;
+  $("#auth-title").textContent = $("#auth-submit").textContent = isSignup ? "Create account" : "Log in";
+  $("#auth-q").textContent = isSignup ? "Already have an account?" : "No account yet?";
+  $("#auth-toggle").textContent = isSignup ? "Log in" : "Create an account";
+  $("#auth-form").password.autocomplete = isSignup ? "new-password" : "current-password";
+  $("#auth-error").classList.add("hidden");
+}
+$("#auth-toggle").onclick = () => setMode(!signup);
+$("#auth-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  try {
+    const u = await api(signup ? "/api/auth/signup" : "/api/auth/login", { method: "POST", body: JSON.stringify(f) });
+    e.target.reset();
+    await enterApp(u.username);
+  } catch (err) {
+    $("#auth-error").textContent = err.message;
+    $("#auth-error").classList.remove("hidden");
+  }
+};
+$("#logout-btn").onclick = async () => {
+  await api("/api/auth/logout", { method: "POST" });
+  state.kid = null; state.kids = []; state.records = [];
+  showKid(false);
+  setMode(false);
+  showAuth(true);
+};
+async function enterApp(username) {
+  showAuth(false, username);
+  state.kid = null;
+  showKid(false);
+  await loadKids();
+}
+
 // ------------------------------------------------------------ tabs
 document.querySelectorAll(".tab").forEach((t) => {
   t.onclick = () => {
@@ -256,5 +300,11 @@ document.querySelectorAll(".tab").forEach((t) => {
     sel.value = "keep_z:0";
     [...sel.options].forEach((o) => { if (o.value.startsWith("agent")) o.text += " (needs an API key or Ollama)"; });
   }
-  await loadKids();
+  try {
+    const u = await api("/api/auth/me");
+    await enterApp(u.username);
+  } catch {
+    setMode(false);
+    showAuth(true);
+  }
 })();

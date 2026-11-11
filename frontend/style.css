@@ -84,3 +84,9 @@ td button:hover { color: var(--danger); }
   .panel.head { flex-direction: column; align-items: flex-start; }
 }
 #view-child > * { min-width: 0; }
+.tabs { align-items: center; }
+.who { font-size: 13px; margin-left: 8px; }
+.ghost.small { padding: 4px 10px; font-size: 13px; }
+.auth { max-width: 380px; margin: 48px auto; padding: 0 16px; }
+.auth .switch { margin: 14px 0 0; font-size: 14px; }
+@media (max-width: 760px) { .who { display: none; } }
