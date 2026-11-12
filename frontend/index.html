@@ -89,11 +89,14 @@
               <button data-m="weight">Weight</button>
             </div>
             <div class="forecast-ctl">
-              <button id="forecast-btn" class="primary">Forecast 6 / 12 months</button>
+              <details id="model-pick" class="model-pick">
+                <summary>Add AI forecast</summary>
+                <div id="model-menu" class="model-menu"></div>
+              </details>
             </div>
           </div>
           <div class="chart-wrap"><canvas id="chart"></canvas></div>
-          <p class="legend muted">Solid line: measurements. Dashed lines: forecasts, one colour per method (baseline and AI agents). Click a legend item to hide or show it. Shaded band: 3rd–97th percentile, WHO (0–2 years) / CDC (2 years and over).</p>
+          <p class="legend muted">Solid line: measurements. Dashed lines: 6 and 12 month forecasts, grey for the keep-percentile baseline; add AI versions from the menu. Click a legend item to hide or show its line. Shaded band: 3rd–97th percentile, WHO (0–2 years) / CDC (2 years and over).</p>
           <div id="forecast-box" class="forecast hidden"></div>
         </div>
 

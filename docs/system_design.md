@@ -91,9 +91,10 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
 
 ## Forecast request flow
 
-1. When the user clicks Forecast, the browser sends one `POST /api/children/{id}/forecast` per method in parallel
-   (keep-percentile baseline and, when a model is configured, the agent at tool tiers 0, 1 and 2). Each result is
-   drawn as its own coloured dashed line as soon as it arrives; clicking a legend item hides or shows that line.
+1. When a child is opened, the browser requests the keep-percentile baseline forecast
+   (`POST /api/children/{id}/forecast`), which needs no model and returns at once. AI versions (agent at tool tiers
+   0, 1, 2) are added from a dropdown: ticking one sends its own request and adds its coloured dashed line; earlier
+   lines stay. A line disappears only when it is unticked or hidden by clicking its legend item.
 2. The server checks the session and that the child belongs to the account, loads its measurements, and sets the
    targets at last age + 6 and + 12 months.
 3. The agent receives sex and history, may call the growth tools of its tier, and must answer through

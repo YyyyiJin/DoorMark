@@ -55,7 +55,7 @@ function showKid(on) {
 
 async function selectKid(id) {
   state.kid = state.kids.find((k) => k.id === id);
-  clearForecasts();
+  clearForecasts(true);
   closeEditKid();
   document.querySelectorAll("#kid-list li").forEach((li) => li.classList.toggle("active", +li.dataset.id === id));
   $("#kid-name").textContent = state.kid.name;
@@ -64,6 +64,7 @@ async function selectKid(id) {
   state.records = await api(`/api/children/${id}/records`);
   renderRecords();
   await renderChart();
+  refreshForecasts();
 }
 
 $("#kid-form").onsubmit = async (e) => {
@@ -135,6 +136,7 @@ function renderRecords() {
 function recordsChanged() {
   clearForecasts();
   renderRecords(); renderChart();
+  refreshForecasts();
 }
 
 function editRecordRow(tr, r) {
@@ -167,8 +169,7 @@ $("#rec-form").onsubmit = async (e) => {
   try {
     state.records = await api(`/api/children/${state.kid.id}/records`, { method: "POST", body: JSON.stringify(body) });
     e.target.reset();
-    clearForecasts();
-    renderRecords(); renderChart();
+    recordsChanged();
   } catch (err) {
     $("#rec-error").textContent = err.message;
     $("#rec-error").classList.remove("hidden");
@@ -252,45 +253,76 @@ const METHODS = [
   { id: "agent1", label: "AI agent: tier 1 tools", body: { method: "agent", tier: 1 }, color: "#8b5cc7", agent: true },
   { id: "agent2", label: "AI agent: tier 2 tools", body: { method: "agent", tier: 2 }, color: "#d9822b", agent: true },
 ];
-state.forecasts = {};          // method id -> {status: "working" | "ok" | "failed", result?, error?}
-state.hidden = new Set();      // legend items the user switched off
+state.forecasts = {};              // method id -> {status: "working" | "ok" | "failed", result?, error?, start}
+state.hidden = new Set();          // legend items the user switched off
+state.selected = new Set(["keep_z"]);   // methods shown: the baseline always, AI versions chosen in the dropdown
 
-function clearForecasts() {
+function clearForecasts(resetSelection = false) {
   state.forecasts = {};
-  state.runId = (state.runId || 0) + 1;
+  if (resetSelection) state.selected = new Set(["keep_z"]);
+  syncPicker();
   $("#forecast-box").classList.add("hidden");
-  $("#forecast-btn").disabled = false;
-  $("#forecast-btn").textContent = "Forecast 6 / 12 months";
 }
 
-$("#forecast-btn").onclick = async () => {
-  const btn = $("#forecast-btn");
-  const run = (state.runId = (state.runId || 0) + 1);
-  const kidId = state.kid.id;
-  const methods = METHODS.filter((m) => !m.agent || state.llm);
-  state.forecasts = Object.fromEntries(methods.map((m) => [m.id, { status: "working" }]));
-  state.forecastStart = Date.now();
-  btn.disabled = true; btn.textContent = "Forecasting…";
+async function runMethod(m) {
+  if (!state.kid || !state.records.length) return;
+  const token = {}, kidId = state.kid.id;
+  state.forecasts[m.id] = { status: "working", start: Date.now(), token };
   renderForecast();
-  const tick = setInterval(() => {   // show elapsed time so a slow model does not look frozen
-    if (run !== state.runId) return clearInterval(tick);
-    const sec = Math.round((Date.now() - state.forecastStart) / 1000);
-    document.querySelectorAll(".elapsed").forEach((el) => { el.textContent = `${sec} s`; });
-  }, 1000);
-  await Promise.all(methods.map(async (m) => {
-    let entry;
-    try {
-      const r = await api(`/api/children/${kidId}/forecast`, { method: "POST", body: JSON.stringify(m.body) });
-      // an agent that fails comes back as the baseline with a notice: show the reason, don't plot it twice
-      entry = m.agent && r.method === "keep_z" ? { status: "failed", error: r.notice } : { status: "ok", result: r };
-    } catch (err) { entry = { status: "failed", error: err.message }; }
-    if (run !== state.runId) return;   // child changed or a newer run started
-    state.forecasts[m.id] = entry;
-    renderForecast(); renderChart();
-  }));
-  clearInterval(tick);
-  if (run === state.runId) { btn.disabled = false; btn.textContent = "Forecast 6 / 12 months"; }
-};
+  let entry;
+  try {
+    const r = await api(`/api/children/${kidId}/forecast`, { method: "POST", body: JSON.stringify(m.body) });
+    // an agent that fails comes back as the baseline with a notice: show the reason, don't plot it twice
+    entry = m.agent && r.method === "keep_z" ? { status: "failed", error: r.notice } : { status: "ok", result: r };
+  } catch (err) { entry = { status: "failed", error: err.message }; }
+  if (state.forecasts[m.id]?.token !== token) return;   // unticked, child changed, or re-run since
+  state.forecasts[m.id] = entry;
+  renderForecast(); renderChart();
+}
+
+function refreshForecasts() {   // (re)compute every selected method, e.g. after measurements change
+  METHODS.filter((m) => state.selected.has(m.id)).forEach(runMethod);
+}
+
+// dropdown with one checkbox per AI version; ticking runs it and adds its line, unticking removes it
+function buildPicker() {
+  const menu = $("#model-menu");
+  menu.innerHTML = METHODS.filter((m) => m.agent).map((m) => `
+    <label class="pick"><input type="checkbox" value="${m.id}"><span class="dot" style="background:${m.color}"></span>${m.label}</label>`).join("") +
+    `<p class="tools pick-note">${state.llm ? "Each AI version takes about 10–60 s." : "Needs an AI model: set an API key in .env, or start Ollama."}</p>`;
+  menu.querySelectorAll("input").forEach((box) => {
+    box.disabled = !state.llm;
+    box.onchange = () => {
+      const m = METHODS.find((x) => x.id === box.value);
+      if (box.checked) {
+        state.selected.add(m.id);
+        state.hidden.delete(m.label);
+        runMethod(m);
+      } else {
+        state.selected.delete(m.id);
+        delete state.forecasts[m.id];
+        renderForecast(); renderChart();
+      }
+      syncPicker();
+    };
+  });
+  syncPicker();
+}
+function syncPicker() {
+  document.querySelectorAll("#model-menu input").forEach((b) => { b.checked = state.selected.has(b.value); });
+  const n = METHODS.filter((m) => m.agent && state.selected.has(m.id)).length;
+  $("#model-pick summary").textContent = n ? `AI forecasts (${n})` : "Add AI forecast";
+}
+document.addEventListener("click", (e) => {   // close the dropdown when clicking elsewhere
+  const d = $("#model-pick");
+  if (d.open && !d.contains(e.target)) d.open = false;
+});
+setInterval(() => {   // elapsed time next to each version still working, so a slow model does not look frozen
+  document.querySelectorAll(".elapsed").forEach((el) => {
+    const f = state.forecasts[el.dataset.id];
+    if (f?.start) el.textContent = `${Math.round((Date.now() - f.start) / 1000)} s`;
+  });
+}, 1000);
 
 const CAT = { short: "short (<P3)", normal: "normal", tall: "tall (>P97)", underweight: "underweight", healthy: "healthy",
   overweight: "overweight", obese: "obese", unknown: "–" };
@@ -302,7 +334,7 @@ function renderForecast() {
   const lastAge = state.records[state.records.length - 1].age_months;
   const cell = (m, i) => {
     const f = state.forecasts[m.id];
-    if (f.status === "working") return `<td colspan="2" class="muted">${m.agent ? "AI working…" : "calculating…"} <span class="elapsed"></span></td>`;
+    if (f.status === "working") return `<td colspan="2" class="muted">${m.agent ? "AI working…" : "calculating…"} <span class="elapsed" data-id="${m.id}"></span></td>`;
     if (f.status === "failed") return `<td colspan="2" class="muted">no forecast</td>`;
     const p = f.result.predictions[i];
     return `<td class="num"><b style="color:${m.color}">${p.height_cm?.toFixed(1) ?? "–"}</b> cm</td>
@@ -459,6 +491,7 @@ document.querySelectorAll(".tab").forEach((t) => {
   const s = await api("/api/status");
   state.llm = s.llm_available;
   state.provider = s.provider;
+  buildPicker();
   try {
     const u = await api("/api/auth/me");
     await enterApp(u.username);
