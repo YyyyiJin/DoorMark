@@ -269,8 +269,14 @@ $("#forecast-btn").onclick = async () => {
   const kidId = state.kid.id;
   const methods = METHODS.filter((m) => !m.agent || state.llm);
   state.forecasts = Object.fromEntries(methods.map((m) => [m.id, { status: "working" }]));
+  state.forecastStart = Date.now();
   btn.disabled = true; btn.textContent = "Forecasting…";
   renderForecast();
+  const tick = setInterval(() => {   // show elapsed time so a slow model does not look frozen
+    if (run !== state.runId) return clearInterval(tick);
+    const sec = Math.round((Date.now() - state.forecastStart) / 1000);
+    document.querySelectorAll(".elapsed").forEach((el) => { el.textContent = `${sec} s`; });
+  }, 1000);
   await Promise.all(methods.map(async (m) => {
     let entry;
     try {
@@ -282,6 +288,7 @@ $("#forecast-btn").onclick = async () => {
     state.forecasts[m.id] = entry;
     renderForecast(); renderChart();
   }));
+  clearInterval(tick);
   if (run === state.runId) { btn.disabled = false; btn.textContent = "Forecast 6 / 12 months"; }
 };
 
@@ -295,7 +302,7 @@ function renderForecast() {
   const lastAge = state.records[state.records.length - 1].age_months;
   const cell = (m, i) => {
     const f = state.forecasts[m.id];
-    if (f.status === "working") return `<td colspan="2" class="muted">${m.agent ? "agent working…" : "calculating…"}</td>`;
+    if (f.status === "working") return `<td colspan="2" class="muted">${m.agent ? "AI working…" : "calculating…"} <span class="elapsed"></span></td>`;
     if (f.status === "failed") return `<td colspan="2" class="muted">no forecast</td>`;
     const p = f.result.predictions[i];
     return `<td class="num"><b style="color:${m.color}">${p.height_cm?.toFixed(1) ?? "–"}</b> cm</td>
@@ -319,6 +326,9 @@ function renderForecast() {
     }).join("");
   box.innerHTML = `<h2>Forecast</h2>
     <div class="pred-cards">${card(0)}${card(1)}</div>
+    ${rows.some((m) => m.agent && state.forecasts[m.id].status === "working") ? `<p class="tools">The baseline is instant. The AI versions each need several model calls${
+      state.provider === "gemini" ? "; a free Gemini key allows only a few calls per minute, so they can take a minute or two" :
+      state.provider === "ollama" ? "; a local model answers one call at a time, so they can take a few minutes" : ""}.</p>` : ""}
     ${state.llm ? "" : `<p class="notice">Only the baseline was run: no AI model is configured (set an API key in .env, or start Ollama).</p>`}
     ${details}
     <p class="tools">Click a name in the chart legend to hide or show its line. Forecasts are for information only and do not replace a doctor's assessment.</p>`;
@@ -448,6 +458,7 @@ document.querySelectorAll(".tab").forEach((t) => {
 (async () => {
   const s = await api("/api/status");
   state.llm = s.llm_available;
+  state.provider = s.provider;
   try {
     const u = await api("/api/auth/me");
     await enterApp(u.username);
