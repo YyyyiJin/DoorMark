@@ -4,3 +4,5 @@ __pycache__/
 backend/data/app.db
 results/*/*.jsonl
 .env
+paper/_work/
+paper/report.html
