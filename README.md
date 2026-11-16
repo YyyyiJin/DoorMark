@@ -18,6 +18,7 @@ forecasting a child's height and weight 6 and 12 months ahead change, and does i
 ## Layout
 
 Architecture, data storage, accounts and API-key handling: [docs/system_design.md](docs/system_design.md).
+Developer guide (in Chinese: setup, modules, API, tests, how to add a tool or provider): [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ```
 backend/
