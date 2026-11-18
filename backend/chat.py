@@ -20,10 +20,11 @@ from typing import Callable
 
 import anthropic
 
-from agent import (DEFAULT_MODEL, GeminiGrowthAgent, OLLAMA_HOST, OLLAMA_MODEL, _Http, provider)
+from agent import (DEFAULT_MODEL, GeminiGrowthAgent, OLLAMA_HOST, OLLAMA_MODEL, _Http, env_flag, provider)
 
 MAX_TURNS = 8
 CHAT_EFFORT = os.environ.get("TINYTREND_CHAT_EFFORT", "low")
+CHAT_THINKING = env_flag("TINYTREND_CHAT_THINKING", False)   # off: replies come much faster
 
 
 class ToolError(Exception):
@@ -68,9 +69,11 @@ def run_chat_tool(name: str, args: dict, user) -> tuple[str, bool, dict | None]:
 
 SYSTEM_PROMPT = """You are the assistant inside tinyTrend, a web app where parents record their children's height and
 weight and see growth percentiles and forecasts. Today is {today}. {open_child}
+{children}
 
 You can look up and change this account's data only through the tools. Rules:
-- Never invent ids or values: call list_children / get_measurements first when you need them.
+- The children listed above are current: use their ids directly. Never invent ids or values; call
+  get_measurements when you need past measurements or record ids.
 - If a request could mean several children, or a needed value (date, sex, birth date) is missing, ask one short
   question instead of guessing. If there is only one child, or the user means the open child, use it.
 - Resolve relative dates ("today", "yesterday", "last Monday") from today's date and write dates as YYYY-MM-DD.
@@ -83,10 +86,25 @@ You can look up and change this account's data only through the tools. Rules:
 - Reply in the user's language, briefly, in plain text (no Markdown tables)."""
 
 
-def system_prompt(open_child: dict | None) -> str:
+def _children_text(children: list[dict] | None) -> str:
+    if children is None:
+        return "Call list_children to see the account's children."
+    if not children:
+        return "This account has no children yet."
+    lines = []
+    for k in children:
+        last = k.get("latest")
+        lm = (f"last measured {last['date']}" + (f", {last['height_cm']} cm" if last.get("height_cm") else "")
+              + (f", {last['weight_kg']} kg" if last.get("weight_kg") else "")) if last else "no measurements"
+        lines.append(f"- id {k['id']}: {k['name']}, {k['sex']}, born {k['birth_date']}, "
+                     f"{k.get('n_measurements', 0)} measurements, {lm}")
+    return "Children on this account:\n" + "\n".join(lines)
+
+
+def system_prompt(open_child: dict | None, children: list[dict] | None = None) -> str:
     oc = (f"The user currently has child id {open_child['id']} ({open_child['name']}) open in the app."
           if open_child else "No child is open in the app right now.")
-    return SYSTEM_PROMPT.format(today=date.today().isoformat(), open_child=oc)
+    return SYSTEM_PROMPT.format(today=date.today().isoformat(), open_child=oc, children=_children_text(children))
 
 
 @dataclass
@@ -119,8 +137,8 @@ def _call_tools(calls, user, res: ChatResult) -> list[tuple[str, str, bool]]:
 
 # ---------------------------------------------------------------- Anthropic
 class AnthropicChat:
-    def __init__(self, model: str = DEFAULT_MODEL, client=None):
-        self.model = model
+    def __init__(self, model: str = DEFAULT_MODEL, client=None, thinking: bool = CHAT_THINKING):
+        self.model, self.thinking = model, thinking
         self.client = client or anthropic.Anthropic(max_retries=4)
 
     def run(self, history: list[dict], user, system: str) -> ChatResult:
@@ -128,10 +146,11 @@ class AnthropicChat:
         messages = [{"role": m["role"], "content": m["content"]} for m in history]
         try:
             for _ in range(MAX_TURNS):
+                extra = {"thinking": {"type": "adaptive"}} if self.thinking else {}
                 resp = self.client.beta.messages.create(
                     model=self.model, max_tokens=8000, system=system, tools=tool_specs(), messages=messages,
-                    thinking={"type": "adaptive"}, output_config={"effort": CHAT_EFFORT},
-                    betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+                    output_config={"effort": CHAT_EFFORT}, betas=["server-side-fallback-2026-07-01"],
+                    fallbacks="default", **extra)
                 res.served_model = getattr(resp, "model", None)
                 if resp.stop_reason == "refusal":
                     res.error = "the model declined to answer"
@@ -158,10 +177,13 @@ class AnthropicChat:
 
 # ---------------------------------------------------------------- Gemini
 class GeminiChat(GeminiGrowthAgent):
-    """Reuses the forecast agent's Gemini client, rate limiter, retries and model fallback; only the tools differ."""
+    """Reuses the forecast agent's Gemini client, rate limiter, retries and model fallback; only the tools differ.
+    Chat calls have priority in the shared rate limiter, so a reply does not wait behind running forecasts."""
 
-    def __init__(self, client=None, **kw):
-        super().__init__(tier=0, client=client, **kw)
+    priority = True
+
+    def __init__(self, client=None, thinking: bool = CHAT_THINKING, **kw):
+        super().__init__(tier=0, client=client, thinking=thinking, **kw)
         T = self.types
         self._decls = [T.FunctionDeclaration(name=t["name"], description=t["description"],
                                              parameters_json_schema=t["input_schema"]) for t in tool_specs()]
@@ -169,9 +191,9 @@ class GeminiChat(GeminiGrowthAgent):
     def run(self, history: list[dict], user, system: str) -> ChatResult:
         from google.genai import errors
         T = self.types
-        self.config = T.GenerateContentConfig(
+        self.config = self._with_thinking(T.GenerateContentConfig(
             system_instruction=system, tools=[T.Tool(function_declarations=self._decls)],
-            automatic_function_calling=T.AutomaticFunctionCallingConfig(disable=True))
+            automatic_function_calling=T.AutomaticFunctionCallingConfig(disable=True)))
         res = ChatResult(served_model=self.model)
         contents = [T.Content(role="model" if m["role"] == "assistant" else "user",
                               parts=[T.Part.from_text(text=m["content"])]) for m in history]
@@ -257,11 +279,12 @@ def make_chat():
     return AnthropicChat()
 
 
-def chat(history: list[dict], user, open_child: dict | None = None, runner=None) -> ChatResult:
+def chat(history: list[dict], user, open_child: dict | None = None, runner=None,
+         children: list[dict] | None = None) -> ChatResult:
     t0 = time.time()
     while history and history[0]["role"] != "user":   # providers need the conversation to start with the user
         history = history[1:]
-    res = (runner or make_chat()).run(history, user, system_prompt(open_child))
+    res = (runner or make_chat()).run(history, user, system_prompt(open_child, children))
     if not res.reply and not res.error:
         res.reply = "Done." if res.actions else ""
     res.seconds = round(time.time() - t0, 2)

@@ -149,3 +149,17 @@ def test_chat_endpoint_needs_login_and_model():
         mod.has_credentials = lambda: True
         bad = {"messages": [{"role": "assistant", "content": "hi"}]}
         assert c.post("/api/chat", json=bad).status_code == 422
+
+
+def test_chat_prompt_lists_children_and_thinking_is_off():
+    import chat
+    with tempfile.TemporaryDirectory() as tmp:
+        mod, c, kid = _setup(tmp)
+        mod.has_credentials = lambda: True
+        fake = FakeAnthropic()
+        mod.chatmod.make_chat = lambda: chat.AnthropicChat(client=fake, thinking=False)
+        c.post("/api/chat", json={"messages": [{"role": "user", "content": "add 98.5 cm"}]})
+        first = fake.calls[0]
+        assert f"id {kid['id']}: Emma, female, born 2020-01-01" in first["system"]
+        assert "thinking" not in first
+

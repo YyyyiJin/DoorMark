@@ -47,12 +47,14 @@ cp .env.example .env                                    # then put your API key 
 | `TINYTREND_PROVIDER` | empty | `anthropic` / `gemini` / `ollama`. If empty: Anthropic if it has a key, else Gemini if it has a key, else Ollama | `agent.provider()` |
 | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | – | Gemini key from https://aistudio.google.com/apikey; the free tier works | `agent.py` |
 | `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini model. If the key cannot use it, an available flash model is picked automatically and a message is printed | `GeminiGrowthAgent` |
-| `TINYTREND_GEMINI_RPM` | `8` | Maximum requests per minute (free keys have a low limit; a paid key can use e.g. 60). `<= 0` disables pacing | `RateLimiter` |
+| `TINYTREND_GEMINI_RPM` | `8` | Maximum requests in any 60 s window (free keys have a low limit; a paid key can use e.g. 60). Requests go out at once while there is room; in the app 2 slots are kept for chat replies. `<= 0` disables the limit | `RateLimiter` |
 | `TINYTREND_GEMINI_RETRIES` | `6` | Retries on HTTP 429/5xx | `GeminiGrowthAgent` |
 | `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `agent.py` |
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
 | `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
 | `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
+| `TINYTREND_APP_THINKING` | `off` | Extended thinking for the app's AI forecasts. Off is much faster. The evaluation is not affected (it keeps the agents' default, thinking on) | `app.py` |
+| `TINYTREND_CHAT_THINKING` | `off` | Extended thinking for the chat assistant | `chat.py` |
 | `TINYTREND_CHAT_EFFORT` | `low` | Claude effort for the chat assistant (lower = faster replies) | `chat.AnthropicChat` |
 | `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model; must support tool calling | `OllamaGrowthAgent` |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama address | `OllamaGrowthAgent` |
@@ -215,7 +217,7 @@ The three classes share one interface: `forecast(sex, records, target_ages, lang
 
 | Class | Provider | Notes |
 |---|---|---|
-| `GrowthAgent` | anthropic | `client.beta.messages.create`, adaptive thinking, `max_tokens=16000`; `use_fallbacks=True` turns on the server-side refusal fallback (app only; off in the evaluation so every scored answer comes from the model under test) |
+| `GrowthAgent` | anthropic | `client.beta.messages.create`, adaptive thinking (`thinking=False` turns it off; the app does this), `max_tokens=16000`; `use_fallbacks=True` turns on the server-side refusal fallback (app only; off in the evaluation so every scored answer comes from the model under test) |
 | `GeminiGrowthAgent` | gemini | google-genai SDK with automatic function calling off; global rate limit + 429/5xx retries; switches once to an available model on 404 |
 | `OllamaGrowthAgent` | ollama | `/api/chat` over the standard library's HTTP client, `num_ctx=16384`, no extra dependency |
 
@@ -308,6 +310,10 @@ add children and measurements and ask questions in plain language, e.g. "Leo was
   model, which can then ask the user. Tools: `list_children`, `get_measurements`, `add_child`, `update_child`,
   `add_measurement`, `update_measurement`, `get_forecast` (keep-percentile baseline only, so it is instant),
   `compute_percentile`. There are deliberately **no delete tools**: deleting stays a button with a confirmation.
+- **Speed.** A simple request takes 2 model calls: the account's children (ids, birth dates, latest measurement)
+  are put in the system prompt, so the model can save a measurement without looking them up first. Thinking is off
+  by default (`TINYTREND_CHAT_THINKING`). With Gemini, chat calls have priority in the shared rate limiter, so a reply
+  does not wait behind AI forecasts that are running.
 - **Loop.** At most `chat.MAX_TURNS = 8` model calls per message. `GeminiChat` subclasses `GeminiGrowthAgent`, so it
   shares its rate limiter, retries and model switching. The system prompt gives today's date (for "today",
   "yesterday"), the open child, unit conversion (in, lb, jin) and tells the model to ask instead of guessing.

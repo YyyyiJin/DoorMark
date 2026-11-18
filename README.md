@@ -62,7 +62,7 @@ The agent can use three providers (`TINYTREND_PROVIDER`), with the same prompts,
 
 | Provider | Key | Default model | Notes |
 |---|---|---|---|
-| `gemini` | `GEMINI_API_KEY` from https://aistudio.google.com/apikey | `gemini-flash-latest` (`TINYTREND_GEMINI_MODEL`) | free tier works; requests are spaced to `TINYTREND_GEMINI_RPM` (default 8/min) and HTTP 429 is retried |
+| `gemini` | `GEMINI_API_KEY` from https://aistudio.google.com/apikey | `gemini-flash-latest` (`TINYTREND_GEMINI_MODEL`) | free tier works; at most `TINYTREND_GEMINI_RPM` requests per minute (default 8) and HTTP 429 is retried |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` (`TINYTREND_MODEL`, `TINYTREND_EFFORT`) | adaptive thinking, effort `medium` |
 | `ollama` | none | `qwen2.5:7b` (`TINYTREND_OLLAMA_MODEL`) | free, local, see below |
 
