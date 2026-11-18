@@ -173,3 +173,10 @@ td .rec-actions { display: flex; gap: 2px; }
 @media (max-width: 760px) {
   .chat { width: 100%; top: 0; z-index: 20; }
 }
+
+/* forecast progress, shown in the dropdown and above the chart */
+.pick-label { flex: 1; }
+.pick-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.pick-status.ok { color: var(--accent); }
+.pick-status.failed, .fc-status .failed { color: var(--danger); }
+.fc-status { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
