@@ -5,7 +5,7 @@ const api = async (path, opts = {}) => {
   if (res.status === 401 && !path.startsWith("/api/auth/")) { showAuth(true); throw new Error("please log in"); }
   if (!res.ok) {
     const d = body.detail;
-    throw new Error(Array.isArray(d) ? d.map((x) => x.msg).join("；") : d || res.statusText);
+    throw new Error(Array.isArray(d) ? d.map((x) => x.msg).join("; ") : d || res.statusText);
   }
   return body;
 };

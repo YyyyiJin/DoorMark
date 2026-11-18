@@ -1,0 +1,422 @@
+# tinyTrend developer guide
+
+This guide is for anyone who continues work on tinyTrend: how to run the project, how the code is organised, how the
+modules fit together, and what to watch out for when changing them. The architecture diagram, accounts and data
+storage, and API-key handling are described in [system_design.md](system_design.md); this guide links there instead of
+repeating it. For the project's purpose and the evaluation design, see the [README](../README.md).
+
+> Every command here was checked with Python 3.13 and the pinned `requirements.txt` (all 17 tests pass in about 15 s).
+
+---
+
+## 1. The project in one paragraph
+
+An LLM agent forecasts a child's height and weight 6 and 12 months ahead. It has two entry points that share the same
+`backend/` code:
+
+- **Web app** (FastAPI + plain JS, installable on a phone): parents enter measurements and see WHO/CDC percentile
+  charts with the forecast.
+- **Evaluation notebook** (`notebooks/evaluation.ipynb`): measures the agent's accuracy on the Berkeley Growth Study
+  and compares it with simple baselines.
+
+Because both import the same modules, the notebook measures exactly the agent the app runs.
+
+---
+
+## 2. Setup
+
+```bash
+git clone https://github.com/yyyyijin/tinytrend
+cd tinytrend
+python3.13 -m venv .venv && source .venv/bin/activate   # a virtual environment is recommended; results were made with 3.13
+pip install -r requirements.txt
+cp .env.example .env                                    # then put your API key in .env
+```
+
+- Versions in `requirements.txt` are pinned (the ones used for the committed results). Run the tests before upgrading
+  any dependency.
+- `.env` is in `.gitignore`: **never commit it**. The app and the notebook read `.env` in the repository root;
+  variables already exported in the shell win over `.env` (see `load_dotenv()` in `backend/agent.py`).
+- You can develop without any key: the app falls back to the keep-percentile baseline, and the tests use fake clients
+  with no network access.
+
+### 2.1 Environment variables
+
+| Variable | Default | Purpose | Read in |
+|---|---|---|---|
+| `TINYTREND_PROVIDER` | empty | `anthropic` / `gemini` / `ollama`. If empty: Anthropic if it has a key, else Gemini if it has a key, else Ollama | `agent.provider()` |
+| `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | – | Gemini key from https://aistudio.google.com/apikey; the free tier works | `agent.py` |
+| `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini model. If the key cannot use it, an available flash model is picked automatically and a message is printed | `GeminiGrowthAgent` |
+| `TINYTREND_GEMINI_RPM` | `8` | Maximum requests per minute (free keys have a low limit; a paid key can use e.g. 60). `<= 0` disables pacing | `RateLimiter` |
+| `TINYTREND_GEMINI_RETRIES` | `6` | Retries on HTTP 429/5xx | `GeminiGrowthAgent` |
+| `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `agent.py` |
+| `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
+| `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
+| `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
+| `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model; must support tool calling | `OllamaGrowthAgent` |
+| `OLLAMA_HOST` | `http://localhost:11434` | Ollama address | `OllamaGrowthAgent` |
+| `TINYTREND_DB` | `backend/data/app.db` | SQLite file path (the tests point it at a temporary file) | `app.py` |
+
+List the Gemini models your key can use:
+
+```bash
+cd backend && python agent.py --list-models
+```
+
+Running `python agent.py` with no arguments makes one tier 2 forecast for a small built-in example with the current
+provider and prints the full result, which is a quick way to check the key and the network.
+
+### 2.2 Local Ollama (free)
+
+```bash
+ollama pull qwen2.5:7b            # about 5 GB
+export TINYTREND_PROVIDER=ollama
+```
+
+Keep the Ollama app running. Local 7B models are slower and less reliable at tool calling, so report the invalid output
+rate and the model name next to any result.
+
+---
+
+## 3. Running the app
+
+**Start it from inside `backend/`.** The backend modules import each other by top-level name (`import growth_ref`,
+`from agent import ...`); they are not a Python package:
+
+```bash
+cd backend
+uvicorn app:app --reload
+```
+
+Then open http://localhost:8000.
+
+> Common mistake: running `uvicorn backend.app:app` from the repository root fails with
+> `ModuleNotFoundError: No module named 'growth_ref'`.
+
+- The first start creates `backend/data/app.db` (gitignored).
+- Create an account, then click "load demo data" to import two children from the Berkeley data (real measurements,
+  made-up names and birth dates, first 8 years only).
+- Phone: start with `uvicorn app:app --host 0.0.0.0`, open the computer's IP address on port 8000 from a phone on the
+  same network, and use "Add to Home Screen" to install it.
+- To leave your own database alone: `TINYTREND_DB=/tmp/dev.db uvicorn app:app --reload`.
+
+### 3.1 Smoke test with curl
+
+```bash
+curl -s localhost:8000/api/status          # {"llm_available": ..., "provider": ..., "model": ...}
+curl -s -c /tmp/c -H 'Content-Type: application/json' \
+     -d '{"username":"devtest","password":"12345678"}' localhost:8000/api/auth/signup
+curl -s -b /tmp/c -X POST localhost:8000/api/demo
+curl -s -b /tmp/c -H 'Content-Type: application/json' \
+     -d '{"method":"keep_z"}' localhost:8000/api/children/1/forecast
+```
+
+### 3.2 API
+
+Apart from `/api/status`, `/api/reference`, `/api/accuracy`, sign-up and log-in, every endpoint needs the log-in
+cookie (`tt_session`) and only reaches the account's own data; another account's child returns 404 (so ids are not
+revealed).
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/auth/signup` | Sign up and log in. `{username, password}`; username 3-32 chars `[a-z0-9_.@-]`, case-insensitive; password at least 8 chars |
+| POST | `/api/auth/login` | Log in |
+| POST | `/api/auth/logout` | Log out and delete the server-side session |
+| GET | `/api/auth/me` | Current username |
+| PATCH | `/api/auth/me` | Change username and/or password; needs `current_password`; a new password logs out other devices |
+| GET | `/api/status` | Current provider, model, and whether it is available |
+| GET / POST | `/api/children` | List / create children `{name, sex: male\|female, birth_date}` |
+| PUT / DELETE | `/api/children/{cid}` | Update / delete a child (measurements are deleted with it) |
+| GET / POST | `/api/children/{cid}/records` | List / add measurements `{date, height_cm?, weight_kg?}`; returns the full list with age and percentiles |
+| PUT / DELETE | `/api/records/{rid}` | Update / delete a measurement |
+| POST | `/api/children/{cid}/forecast` | Forecast `{method: "agent"\|"keep_z", tier: 0-3}`; targets are the last measurement's age + 6 and + 12 months |
+| GET | `/api/reference` | Percentile curves `?sex=&measure=height\|weight&start=&end=` (months) |
+| GET | `/api/accuracy` | Contents of `results/latest_summary.json`, for the app's Accuracy page |
+| POST | `/api/demo` | Add the two demo children |
+
+The forecast response has a `notice` field: when no model is available or the agent's answer is invalid, the server
+returns the `keep_z` baseline and explains why in `notice`. The front end then marks that agent as failed instead of
+drawing a duplicate line.
+
+Validation: a measurement date cannot be before the birth date and age cannot exceed 240 months (20 years, the end of
+the reference tables); height 30-230 cm, weight 0.5-250 kg; a forecast target beyond 240 months returns 422.
+
+---
+
+## 4. Repository layout
+
+```
+backend/
+  app.py              FastAPI server: accounts, sessions, children/measurement CRUD, forecasts, static files
+  agent.py            agent classes for the three providers + provider selection + .env loading
+  tools.py            tool schemas for the agent, TIERS, the run_tool() executor, the submit_forecast output schema
+  growth_ref.py       LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
+  baselines.py        keep_z / keep_z_mean3 / z_trend, the non-LLM baselines
+  data_prep.py        re-downloads Berkeley and rebuilds the LMS tables (reproduces data/ byte for byte)
+  data/
+    berkeley.csv      Berkeley Growth Study (136 children, 0-21 y)
+    lms_tables.json   WHO 2006 + CDC 2000 LMS parameters
+    app.db            SQLite created at run time (gitignored)
+  evaluation/
+    tasks.py          builds hidden-future forecasting tasks from Berkeley, dev/test split, noise and shuffled controls
+    runner.py         runs baselines and agent tiers, appends rows to JSONL (resumable)
+    metrics.py        MAE, z-MAE, bias, hit rates, invalid rate, child-level bootstrap CIs, classification, tool usage
+  tests/              offline tests (fake clients stand in for the real APIs)
+frontend/             index.html / app.js / style.css, Chart.js in vendor/, no build step
+notebooks/
+  evaluation.ipynb    the evaluation notebook (generated by scripts/make_notebook.py; committed with run outputs)
+results/
+  <RUN_NAME>/         one folder per run: summary.csv, paired.csv, classification.csv, adult_height.csv, figures/
+                      and the raw *.jsonl predictions (gitignored)
+  latest_summary.json summary read by the app's Accuracy page
+scripts/
+  make_notebook.py    generates notebooks/evaluation.ipynb
+  paper_results.py    generates the report's tables, numbers and figures
+  build_paper.py      report.md -> report.pdf
+paper/                report sources and generated files (see paper/README.md)
+docs/                 design doc, this guide, screenshots
+```
+
+---
+
+## 5. Core modules
+
+### 5.1 growth_ref.py: the single source of all arithmetic
+
+- LMS method: `compute_zscore()`, `value_from_zscore()`, `lms()`. Ages are always in **months**.
+- Reference switch: WHO below 24 months, CDC from 24 months (`SWITCH_AGE_M = 24.0`); `reference="who"|"cdc"` overrides it.
+- Valid range 0-240 months; out-of-range or invalid input raises `GrowthRefError` (a subclass of `ValueError`).
+- Both the tools and the baselines call these functions, so accuracy differences between methods cannot come from
+  different arithmetic. **Do not write a second z-score implementation anywhere else.**
+
+### 5.2 tools.py: tools and tiers
+
+| Tier | Tools |
+|---|---|
+| 0 | no calculation tools (only `submit_forecast`) |
+| 1 | `compute_zscore`, `value_from_zscore` |
+| 2 | tier 1 + `get_reference_curve` |
+| 3 | tier 2 + `check_growth_flags` (scored by classification accuracy in the evaluation, not MAE) |
+
+- Every tier has `submit_forecast`, the agent's **only** output channel (`strict: true`).
+- No tool returns a forecast; the agent has to decide how the child will grow, which is exactly what is evaluated.
+- `run_tool(name, args, tier)` rejects tools outside the tier and returns `(json_text, is_error)`; exceptions become an
+  error JSON for the model instead of crashing the loop.
+- The app's front end offers agent tiers 0/1/2 (see `METHODS` in `frontend/app.js`); the API accepts 0-3.
+
+### 5.3 agent.py: the agent loop
+
+The three classes share one interface: `forecast(sex, records, target_ages, language) -> AgentResult`.
+
+| Class | Provider | Notes |
+|---|---|---|
+| `GrowthAgent` | anthropic | `client.beta.messages.create`, adaptive thinking, `max_tokens=16000`; `use_fallbacks=True` turns on the server-side refusal fallback (app only; off in the evaluation so every scored answer comes from the model under test) |
+| `GeminiGrowthAgent` | gemini | google-genai SDK with automatic function calling off; global rate limit + 429/5xx retries; switches once to an available model on 404 |
+| `OllamaGrowthAgent` | ollama | `/api/chat` over the standard library's HTTP client, `num_ctx=16384`, no extra dependency |
+
+Loop rules shared by all three (keep them in sync when changing one):
+
+1. Same `SYSTEM_PROMPT` and `format_user_prompt()`.
+2. At most `MAX_TURNS = 12` turns.
+3. Tool calls are executed and their results sent back; a `submit_forecast` call is checked by `_validate()` and ends the loop.
+4. If the model stops without calling any tool, one reminder ("Please call submit_forecast now") is added; a second
+   stop is invalid (`no submit_forecast call`).
+5. `_validate()`: one entry per target age (±0.6 months), height 30-230 cm, weight 1-250 kg.
+
+`AgentResult.error` prefixes follow a convention: `api error`, `connection error` and `ollama error` mark
+**infrastructure errors** (not the model's fault). The evaluation does not score them, retries them on the next run,
+and stops after 5 in a row (`runner.MAX_CONSECUTIVE_INFRA_ERRORS`). Every other error (`invalid forecast: ...`,
+`no submit_forecast call`, `too many turns`, `refusal`, `max_tokens`) is an invalid model output and counts toward the
+invalid output rate.
+
+`make_agent(tier, use_fallbacks)` picks the class from `provider()`; `has_credentials()` says whether the current
+provider can be used (for Ollama it actually probes `/api/tags`).
+
+### 5.4 baselines.py
+
+| Method | Rule |
+|---|---|
+| `keep_z` (main baseline) | carry the last measurement's z-score forward |
+| `keep_z_mean3` | carry the mean z of the last 3 measurements forward |
+| `z_trend` | extrapolate the linear z trend of the last 3 measurements, slope halved, z clipped to ±4 |
+
+When L < 0 an LMS curve has an upper bound on z of `1/(-L·S)`; extrapolations are capped at 95 % of it so they never
+become infinite. The app uses `keep_z` when no model is available or the agent's answer is invalid.
+
+### 5.5 app.py and the database
+
+The schema is in [system_design.md](system_design.md#accounts-and-data-storage). What matters when developing:
+
+- No ORM, plain `sqlite3`. `init_db()` runs at import with `CREATE TABLE IF NOT EXISTS` and adds `children.user_id` to
+  old databases. **Add new columns the same way**: check `PRAGMA table_info` in `init_db()` and `ALTER TABLE`, so no
+  one has to delete their database.
+- Age and percentiles are not stored; `_records()` computes them from the birth and measurement dates each time
+  (30.4375 days per month).
+- Every query that touches children filters by `user_id`. New endpoints should use `Depends(current_user)` and
+  `_child(con, cid, user)`.
+- `/` adds a `?v=` version based on the file's modification time to `app.js` and `style.css`, and `/` and `/static/*`
+  are served with `Cache-Control: no-cache`, so a page reload always picks up front-end changes.
+
+### 5.6 frontend/
+
+- Plain HTML/CSS/JS with no bundler: edit and reload. Chart.js 4.4.1 is in `frontend/vendor/`.
+- All requests go through the `api()` helper at the top of `app.js`.
+- Opening a child first requests the `keep_z` baseline (no model needed, returns at once). AI versions are ticked in a
+  dropdown; each one sends its own request and adds a coloured dashed line.
+- To offer another method, add `{id, label, body: {method, tier}, color, agent}` to the `METHODS` array.
+
+---
+
+## 6. Evaluation
+
+### 6.1 Running the notebook
+
+Open `notebooks/evaluation.ipynb` in Jupyter and run all cells. Section 0 chooses `PROVIDER`; section 1 is the
+configuration:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `RUN_NAME` | `f"{PROVIDER}_run1"` | output folder `results/<RUN_NAME>/`; use a new name per model so results do not mix |
+| `SPLIT` | `"dev"` | iterate on prompts/tools with dev; run test once for the final numbers |
+| `MAX_CHILDREN` | `10` | cost control; `None` = all |
+| `TIERS` | `[0, 1, 2, 3]` | tiers to run |
+| `REPS` | `1` | repetitions per task (3 for the final run) |
+| `RUN_LLM_CONTROLS` | `False` | also run the noise / shuffled-history controls with the agent |
+| `WORKERS` | anthropic 4, gemini 2, otherwise 1 | parallel calls |
+
+- The notebook prints how many agent calls a run needs; section 3b tries one task first and estimates cost/time.
+- Cells marked **CHECK** print `PASS` or stop.
+- Runs are resumable: (method, rep, task) combinations already in `results/<RUN_NAME>/*.jsonl` are skipped, and
+  infrastructure errors are not written, so they are retried next time.
+- The end of the run overwrites `results/latest_summary.json`, which is what the app's Accuracy page shows.
+
+### 6.2 Changing the notebook
+
+**`scripts/make_notebook.py` is the notebook's source.** Do not edit cells in Jupyter and commit them:
+
+```bash
+python scripts/make_notebook.py      # regenerates notebooks/evaluation.ipynb (without outputs)
+```
+
+The committed notebook contains the outputs of a run, and regenerating it clears them. When you only change code,
+regenerate, check that the tests pass, then run it in Jupyter and save with outputs before committing.
+`tests/test_notebook.py` finds configuration lines such as `PROVIDER     = "gemini"` and
+`RUN_NAME     = f"{PROVIDER}_run1"` by exact text. **If you change how these lines are written, update the test too**
+(it asserts that the `RUN_NAME` line was replaced, so the test never writes into a real results folder).
+
+### 6.3 How tasks are built (evaluation/tasks.py)
+
+- Cutoff ages: 0.75, 1.25, 4, 7, 10, 12, 14, 16 years; targets are the real follow-up visits about 6 and 12 months
+  after the cutoff (±1.2 months).
+- Tasks that cross 24 months (the WHO→CDC switch) are excluded by default and form a separate hard subset
+  (`include_crossing=True`, which also adds cutoffs at 1.5 and 1.75 years).
+- Dev/test is split 30 % / 70 % by a hash of the child id (`split_of()`), so a child is never in both.
+- Supplementary experiment: `build_adult_tasks()` forecasts height at 18 years.
+
+### 6.4 Report
+
+See [paper/README.md](../paper/README.md):
+
+```bash
+python scripts/paper_results.py                 # baselines only (no key needed)
+python scripts/paper_results.py --run <run>     # adds the agent rows from results/<run>/
+python scripts/build_paper.py                   # needs pandoc and Chromium
+```
+
+`paper/tables.md`, `paper/numbers.json` and `paper/figures/` are generated; do not edit them by hand.
+
+---
+
+## 7. Tests
+
+```bash
+cd backend && python -m pytest -q tests
+```
+
+- No API key or network is needed: `FakeClient`, `FakeGeminiClient` and `FakeOllamaHttp` in `tests/fake_client.py`
+  stand in for the three providers. The fake agent computes the last z-score, keeps it at each target age and submits,
+  so with tools its forecast must **equal `keep_z`**; that is how the tests check the agent loop.
+- `test_all.py`: LMS maths, agreement with `rcpchgrowth`, tier gating, invalid outputs, the end-to-end evaluation
+  pipeline, provider switching, infrastructure errors not being scored, the rate limiter, Gemini model switching.
+- `test_accounts.py`: sign-up and log-in, account isolation, migration of an old database, editing the account,
+  children and records (with `TINYTREND_DB` pointing at a temporary database).
+- `test_notebook.py`: executes the whole notebook with the fake client, then deletes its temporary results and restores
+  `latest_summary.json`. It needs a Jupyter kernel named `python3` (`ipykernel` is in the requirements).
+
+Run the full test suite before every commit.
+
+---
+
+## 8. Common tasks
+
+### 8.1 Add a tool
+
+1. Implement a pure function in `growth_ref.py` that raises `GrowthRefError` on bad input.
+2. Add its JSON schema to `TOOL_SPECS` in `tools.py` (`additionalProperties: false`) and a branch in `run_tool()`.
+   It must return a **JSON object (dict)**: Gemini passes the `json.loads` result as the function response, and a
+   list or a bare number fails.
+3. Decide which tier gets it. Changing an existing tier makes old results incomparable; adding a new tier (e.g. 4) is
+   safer. Then also raise the `le=3` limit on `ForecastIn.tier` in `app.py` and add the tier to the notebook
+   configuration and `paper_results.py`.
+4. A tool must never return the forecast itself, or the evaluation no longer measures the agent's judgment.
+5. Add tests to `test_all.py` (at least tier gating and one computed value).
+
+### 8.2 Add a model provider
+
+1. Write a class in `agent.py` that takes `tier` and implements
+   `forecast(sex, records, target_ages, language) -> AgentResult`, reusing `SYSTEM_PROMPT`, `format_user_prompt()`,
+   `tools_for_tier()`, `run_tool()` and `_validate()`, and following the loop rules in section 5.3.
+2. Network and server errors must go into `res.error` with one of the shared prefixes. A new prefix has to be added in
+   **both** `INFRA_ERROR_PREFIXES` definitions, in `evaluation/runner.py` and `evaluation/metrics.py` (they are duplicated).
+3. Update `PROVIDERS`, `provider()`, `has_credentials()`, `current_model()` and `make_agent()`.
+4. Write a fake client in `tests/fake_client.py` and add a "with tools it equals keep_z" test to `test_all.py`.
+5. Update `.env.example`, the provider table in the README, section 0 of `scripts/make_notebook.py` (`PROVIDER`
+   options and `WORKERS`), and section 2.1 of this guide.
+
+### 8.3 Add a baseline
+
+Add a branch to `predict_baseline()` in `baselines.py` and add the name to `BASELINES`; `run_baselines()` picks it up
+automatically. To show it in the app or on the Accuracy page, also update `METHODS` / `METHOD_NAME` in `frontend/app.js`.
+
+### 8.4 Refresh the data
+
+```bash
+cd backend && python data_prep.py
+```
+
+This downloads Berkeley again (from CRAN's GitHub mirror of sitar) and rebuilds the LMS tables from `rcpchgrowth`. The
+output should match the committed files byte for byte. If it differs, the upstream data or the `rcpchgrowth` version
+changed, and every existing result needs to be re-run.
+
+### 8.5 Update the screenshots
+
+The screenshots in `docs/screenshots/` show the app with the demo data and no model configured. To retake them, start
+the app with a fresh database (`TINYTREND_DB=/tmp/shots.db`), create an account, click "load demo data", and capture
+the Children page (1280 px wide), the Accuracy page, and the Children page on a phone-sized viewport.
+
+---
+
+## 9. Deployment and limits
+
+- It is meant for **local or small-scale use** (a classroom, a home network) over plain HTTP.
+- Before a public deployment, add at least HTTPS with the cookie's `Secure` flag, log-in rate limiting and password reset.
+- SQLite is a single file and suits one process; do not run several workers that write at once. Back up by copying
+  `app.db` (or the file `TINYTREND_DB` points to).
+- API keys stay on the machine that runs the server or notebook. They are never sent to the browser and never written
+  to the database, logs or notebook outputs.
+- Agent requests are slow (Gemini's free tier is paced at 8 requests per minute, and a forecast may take several
+  turns); the front end shows the elapsed time. The baseline always returns at once.
+- The reference tables cover 0-20 years only. Forecasts are for a course project and are not medical advice.
+
+---
+
+## 10. Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `ModuleNotFoundError: No module named 'growth_ref'` | The server was not started from `backend/`; see section 3 |
+| The app says "No model available for provider 'ollama'" | With no key the provider defaults to Ollama, which is not running; put a key in `.env` and set `TINYTREND_PROVIDER` |
+| Gemini keeps returning 429 | Free-tier limit; lower `TINYTREND_GEMINI_RPM` or wait for the quota, then re-run (the notebook resumes) |
+| "Gemini model '...' is not available for this key" | It switched models automatically; run `python agent.py --list-models` and set `TINYTREND_GEMINI_MODEL` |
+| The evaluation stops after 5 API/server errors in a row | Check the network, key or Ollama; finished work is saved, so re-run the cell to continue |
+| A front-end change does not show | Rare (versioned URLs and no-cache); check that you edited the file under `frontend/` and the server is running |
