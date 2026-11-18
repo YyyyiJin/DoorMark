@@ -3,7 +3,8 @@
 An LLM agent that forecasts a child's height and weight 6 and 12 months ahead, with:
 
 * **an app** (web app, also installable on a phone) to enter each child's measurements, switch between children, and see
-  the history and the forecast on WHO/CDC percentile charts;
+  the history and the forecast on WHO/CDC percentile charts, plus a chat assistant that adds measurements and answers
+  questions in plain language;
 * **an evaluation notebook** that measures the agent's accuracy on the Berkeley Growth Study, compares tool tiers
   against simple baselines, and reports confidence intervals.
 
@@ -28,6 +29,7 @@ backend/
                        `submit_forecast` tool)
   baselines.py         keep_z (main baseline), keep_z_mean3, z_trend
   app.py               FastAPI server for the app: accounts, per-account children and measurements (SQLite)
+  chat.py              chat assistant: tool-use loop whose tools call the app's own API (add / look up data)
   evaluation/
     tasks.py           builds hidden-future forecasting tasks from Berkeley data, dev/test split, noise and
                        shuffled-history controls
@@ -88,7 +90,8 @@ Open http://localhost:8000 and create an account (username and password; passwor
 hashes in `backend/data/app.db`, which is gitignored). Each account sees only its own children and measurements, and
 they stay saved across log-outs and restarts. Children entered before accounts existed go to the first account created.
 Click "load demo data" to load two children from the Berkeley data, or add your own.
-Without an API key the app falls back to the keep-percentile baseline and says so. On a phone on the same network,
+Open **✦ Assistant** in the top bar to add data or ask questions by chat ("Leo was 102 cm and 16.5 kg today"); it needs
+a model (API key or Ollama). Without an API key the app falls back to the keep-percentile baseline and says so. On a phone on the same network,
 start with `--host 0.0.0.0` and open the computer's IP address; "Add to Home Screen" installs it like an app.
 
 ### Run the evaluation

@@ -53,6 +53,7 @@ cp .env.example .env                                    # then put your API key 
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
 | `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
 | `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
+| `TINYTREND_CHAT_EFFORT` | `low` | Claude effort for the chat assistant (lower = faster replies) | `chat.AnthropicChat` |
 | `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model; must support tool calling | `OllamaGrowthAgent` |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama address | `OllamaGrowthAgent` |
 | `TINYTREND_DB` | `backend/data/app.db` | SQLite file path (the tests point it at a temporary file) | `app.py` |
@@ -133,6 +134,7 @@ revealed).
 | GET | `/api/reference` | Percentile curves `?sex=&measure=height\|weight&start=&end=` (months) |
 | GET | `/api/accuracy` | Contents of `results/latest_summary.json`, for the app's Accuracy page |
 | POST | `/api/demo` | Add the two demo children |
+| POST | `/api/chat` | Chat assistant `{messages: [{role: user\|assistant, content}], child_id?}`; returns `{reply, memo, actions, changed_children, error, served_model}`. 503 if no model is available |
 
 The forecast response has a `notice` field: when no model is available or the agent's answer is invalid, the server
 returns the `keep_z` baseline and explains why in `notice`. The front end then marks that agent as failed instead of
@@ -149,6 +151,7 @@ the reference tables); height 30-230 cm, weight 0.5-250 kg; a forecast target be
 backend/
   app.py              FastAPI server: accounts, sessions, children/measurement CRUD, forecasts, static files
   agent.py            agent classes for the three providers + provider selection + .env loading
+  chat.py             chat assistant: tool registry, system prompt, tool-use loop for the three providers
   tools.py            tool schemas for the agent, TIERS, the run_tool() executor, the submit_forecast output schema
   growth_ref.py       LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
   baselines.py        keep_z / keep_z_mean3 / z_trend, the non-LLM baselines
@@ -265,6 +268,42 @@ The schema is in [system_design.md](system_design.md#accounts-and-data-storage).
   dropdown; each one sends its own request and adds a coloured dashed line.
 - To offer another method, add `{id, label, body: {method, tier}, color, agent}` to the `METHODS` array.
 
+### 5.7 chat.py: the chat assistant
+
+A panel on the right of the app (the **✦ Assistant** button in the top bar; full screen on a phone) where a parent can
+add children and measurements and ask questions in plain language, e.g. "Leo was 102 cm and 16.5 kg today" or
+"what are Mia's latest percentiles?".
+
+- **Request flow.** The browser keeps the conversation and sends it with each message to `POST /api/chat`, together
+  with the id of the child that is open. The server trims it to the last 20 messages, runs the tool-use loop on the
+  current provider (`chat.make_chat()`, same choice and keys as the forecast agent) and returns the reply text plus
+  `actions`: one card per change ("Measurement added", "Child updated", ...). The browser shows the cards above the
+  reply and reloads the children and measurements in `changed_children`, so the chart and table update at once.
+  The returned `memo` (reply + a `[Done: ...]` line) is what the browser sends back as the assistant turn later, so the
+  model remembers what it changed without the server storing conversations.
+- **Tools call the API.** The tools are registered in `app.py` (section "chat assistant") and call the endpoint
+  functions directly (`create_child`, `add_record`, `update_record`, `forecast`, ...), so they get the same validation
+  and per-account checks as the forms. `HTTPException` / validation errors are turned into an error result for the
+  model, which can then ask the user. Tools: `list_children`, `get_measurements`, `add_child`, `update_child`,
+  `add_measurement`, `update_measurement`, `get_forecast` (keep-percentile baseline only, so it is instant),
+  `compute_percentile`. There are deliberately **no delete tools**: deleting stays a button with a confirmation.
+- **Loop.** At most `chat.MAX_TURNS = 8` model calls per message. `GeminiChat` subclasses `GeminiGrowthAgent`, so it
+  shares its rate limiter, retries and model switching. The system prompt gives today's date (for "today",
+  "yesterday"), the open child, unit conversion (in, lb, jin) and tells the model to ask instead of guessing.
+- **Adding a chat tool** (e.g. a guideline search for answering parents' questions):
+
+  ```python
+  @chat_tool({"name": "search_guidelines", "description": "...",
+              "input_schema": {"type": "object", "properties": {"query": {"type": "string"}},
+                               "required": ["query"], "additionalProperties": False}})
+  def _t_search_guidelines(user, args):
+      return {"passages": [...]}            # a dict; raise ToolError("...") for a readable error
+  ```
+
+  Register it in a module imported at start-up (or in `app.py`). A tool that changes data adds
+  `"_action": {"title", "detail", "child_id"}` to its result; it is shown as a card and removed before the model sees
+  the result. Add a test to `tests/test_chat.py`.
+
 ---
 
 ## 6. Evaluation
@@ -340,6 +379,8 @@ cd backend && python -m pytest -q tests
   pipeline, provider switching, infrastructure errors not being scored, the rate limiter, Gemini model switching.
 - `test_accounts.py`: sign-up and log-in, account isolation, migration of an old database, editing the account,
   children and records (with `TINYTREND_DB` pointing at a temporary database).
+- `test_chat.py`: the chat loop on all three providers with scripted fakes (adds a measurement through the real
+  API), account isolation and validation of the chat tools, log-in / no-model / bad-request answers of `/api/chat`.
 - `test_notebook.py`: executes the whole notebook with the fake client, then deletes its temporary results and restores
   `latest_summary.json`. It needs a Jupyter kernel named `python3` (`ipykernel` is in the requirements).
 
