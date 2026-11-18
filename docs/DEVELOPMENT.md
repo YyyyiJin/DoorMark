@@ -1,95 +1,106 @@
-# tinyTrend 开发文档
+# tinyTrend developer guide
 
-这份文档写给要在 tinyTrend 上继续开发的人：怎么把项目跑起来、代码怎么组织、各模块之间怎么配合、改动时要注意什么。
-架构图、账号与数据存储、API Key 的处理原则见 [system_design.md](system_design.md)，这里不重复，只补充开发时需要的细节。
-项目用途和评估设计的概述见根目录 [README.md](../README.md)。
+This guide is for anyone who continues work on tinyTrend: how to run the project, how the code is organised, how the
+modules fit together, and what to watch out for when changing them. The architecture diagram, accounts and data
+storage, and API-key handling are described in [system_design.md](system_design.md); this guide links there instead of
+repeating it. For the project's purpose and the evaluation design, see the [README](../README.md).
 
-> 本文档里的命令都在 Python 3.13 + `requirements.txt` 的固定版本下验证过（17 个测试全部通过，约 15 秒）。
-
----
-
-## 1. 项目一句话
-
-一个 LLM Agent 预测儿童 6 个月和 12 个月后的身高、体重。它有两个入口，共用同一套 `backend/` 代码：
-
-- **Web App**（FastAPI + 原生 JS，可装到手机桌面）：家长录入测量值、查看 WHO/CDC 百分位曲线和预测。
-- **评估 Notebook**（`notebooks/evaluation.ipynb`）：在 Berkeley Growth Study 数据上测 Agent 的准确率，和简单基线对比。
-
-因为两边 import 的是同一批模块，Notebook 测到的就是 App 里跑的那个 Agent。
+> Every command here was checked with Python 3.13 and the pinned `requirements.txt` (all 17 tests pass in about 15 s).
 
 ---
 
-## 2. 环境准备
+## 1. The project in one paragraph
+
+An LLM agent forecasts a child's height and weight 6 and 12 months ahead. It has two entry points that share the same
+`backend/` code:
+
+- **Web app** (FastAPI + plain JS, installable on a phone): parents enter measurements and see WHO/CDC percentile
+  charts with the forecast.
+- **Evaluation notebook** (`notebooks/evaluation.ipynb`): measures the agent's accuracy on the Berkeley Growth Study
+  and compares it with simple baselines.
+
+Because both import the same modules, the notebook measures exactly the agent the app runs.
+
+---
+
+## 2. Setup
 
 ```bash
 git clone https://github.com/yyyyijin/tinytrend
 cd tinytrend
-python3.13 -m venv .venv && source .venv/bin/activate   # 建议用虚拟环境；提交结果时用的是 Python 3.13
+python3.13 -m venv .venv && source .venv/bin/activate   # a virtual environment is recommended; results were made with 3.13
 pip install -r requirements.txt
-cp .env.example .env                                    # 再在 .env 里填 API Key
+cp .env.example .env                                    # then put your API key in .env
 ```
 
-- `requirements.txt` 里的版本都是固定的（生成已提交结果时的版本），升级依赖前先跑一遍测试。
-- `.env` 已在 `.gitignore` 里，**永远不要提交**。App 和 Notebook 都会自动读取仓库根目录的 `.env`；
-  shell 里已经 `export` 的变量优先于 `.env`（见 `backend/agent.py` 的 `load_dotenv()`）。
-- 没有任何 Key 也能开发：App 会退回到"保持百分位"基线，测试全部用假客户端，不需要网络。
+- Versions in `requirements.txt` are pinned (the ones used for the committed results). Run the tests before upgrading
+  any dependency.
+- `.env` is in `.gitignore`: **never commit it**. The app and the notebook read `.env` in the repository root;
+  variables already exported in the shell win over `.env` (see `load_dotenv()` in `backend/agent.py`).
+- You can develop without any key: the app falls back to the keep-percentile baseline, and the tests use fake clients
+  with no network access.
 
-### 2.1 环境变量一览
+### 2.1 Environment variables
 
-| 变量 | 默认值 | 作用 | 在哪里读 |
+| Variable | Default | Purpose | Read in |
 |---|---|---|---|
-| `TINYTREND_PROVIDER` | 空 | `anthropic` / `gemini` / `ollama`。为空时：有 Anthropic Key 用 Anthropic，否则有 Gemini Key 用 Gemini，否则 Ollama | `agent.provider()` |
-| `GEMINI_API_KEY`（或 `GOOGLE_API_KEY`） | – | Gemini 的 Key，在 https://aistudio.google.com/apikey 申请，免费额度可用 | `agent.py` |
-| `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini 模型名。这个 Key 用不了时会自动换成一个可用的 flash 模型并打印提示 | `GeminiGrowthAgent` |
-| `TINYTREND_GEMINI_RPM` | `8` | 每分钟最多请求数（免费 Key 限额低；付费 Key 可调到 60 等）。`<=0` 表示不限速 | `RateLimiter` |
-| `TINYTREND_GEMINI_RETRIES` | `6` | 遇到 429/5xx 时的重试次数 | `GeminiGrowthAgent` |
-| `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai 的 API 版本（函数调用和模型别名需要 v1beta） | `agent.py` |
-| `ANTHROPIC_API_KEY`（或 `ANTHROPIC_AUTH_TOKEN`） | – | Claude 的 Key | `anthropic.Anthropic()` |
-| `TINYTREND_MODEL` | `claude-opus-5-5` | Claude 模型 | `GrowthAgent` |
-| `TINYTREND_EFFORT` | `medium` | Claude 的 effort（adaptive thinking） | `GrowthAgent` |
-| `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | 本地 Ollama 模型，需要支持 tool calling | `OllamaGrowthAgent` |
-| `OLLAMA_HOST` | `http://localhost:11434` | Ollama 地址 | `OllamaGrowthAgent` |
-| `TINYTREND_DB` | `backend/data/app.db` | SQLite 文件路径（测试里用它指向临时库） | `app.py` |
+| `TINYTREND_PROVIDER` | empty | `anthropic` / `gemini` / `ollama`. If empty: Anthropic if it has a key, else Gemini if it has a key, else Ollama | `agent.provider()` |
+| `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | – | Gemini key from https://aistudio.google.com/apikey; the free tier works | `agent.py` |
+| `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini model. If the key cannot use it, an available flash model is picked automatically and a message is printed | `GeminiGrowthAgent` |
+| `TINYTREND_GEMINI_RPM` | `8` | Maximum requests per minute (free keys have a low limit; a paid key can use e.g. 60). `<= 0` disables pacing | `RateLimiter` |
+| `TINYTREND_GEMINI_RETRIES` | `6` | Retries on HTTP 429/5xx | `GeminiGrowthAgent` |
+| `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `agent.py` |
+| `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
+| `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
+| `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
+| `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model; must support tool calling | `OllamaGrowthAgent` |
+| `OLLAMA_HOST` | `http://localhost:11434` | Ollama address | `OllamaGrowthAgent` |
+| `TINYTREND_DB` | `backend/data/app.db` | SQLite file path (the tests point it at a temporary file) | `app.py` |
 
-查看你的 Gemini Key 能用哪些模型：
+List the Gemini models your key can use:
 
 ```bash
 cd backend && python agent.py --list-models
 ```
 
-不带参数运行 `python agent.py` 会用当前 provider 对一个写死的小例子跑一次 tier 2 预测，并打印完整结果，适合确认 Key 和网络是否正常。
+Running `python agent.py` with no arguments makes one tier 2 forecast for a small built-in example with the current
+provider and prints the full result, which is a quick way to check the key and the network.
 
-### 2.2 用本地 Ollama（免费）
+### 2.2 Local Ollama (free)
 
 ```bash
-ollama pull qwen2.5:7b            # 约 5 GB
+ollama pull qwen2.5:7b            # about 5 GB
 export TINYTREND_PROVIDER=ollama
 ```
 
-Ollama App 需要保持运行。7B 本地模型更慢、工具调用更容易出错，报告结果时要同时给出无效输出率和模型名。
+Keep the Ollama app running. Local 7B models are slower and less reliable at tool calling, so report the invalid output
+rate and the model name next to any result.
 
 ---
 
-## 3. 运行 App
+## 3. Running the app
 
-**必须在 `backend/` 目录里启动**，因为后端模块之间是按顶层模块名互相 import 的（`import growth_ref`、`from agent import ...`），
-不是一个 Python 包：
+**Start it from inside `backend/`.** The backend modules import each other by top-level name (`import growth_ref`,
+`from agent import ...`); they are not a Python package:
 
 ```bash
 cd backend
 uvicorn app:app --reload
 ```
 
-然后打开 http://localhost:8000 。
+Then open http://localhost:8000.
 
-> 常见错误：在仓库根目录运行 `uvicorn backend.app:app` 会报 `ModuleNotFoundError: No module named 'growth_ref'`。
+> Common mistake: running `uvicorn backend.app:app` from the repository root fails with
+> `ModuleNotFoundError: No module named 'growth_ref'`.
 
-- 首次启动会自动创建 `backend/data/app.db`（已 gitignore）。
-- 注册一个账号，点 "load demo data" 会从 Berkeley 数据里导入两个孩子（真实测量值，名字和生日是编的，只取前 8 年）。
-- 手机访问：`uvicorn app:app --host 0.0.0.0`，手机和电脑在同一网络下打开电脑的 IP:8000，用"添加到主屏幕"安装。
-- 不想动自己的数据库时，可以 `TINYTREND_DB=/tmp/dev.db uvicorn app:app --reload`。
+- The first start creates `backend/data/app.db` (gitignored).
+- Create an account, then click "load demo data" to import two children from the Berkeley data (real measurements,
+  made-up names and birth dates, first 8 years only).
+- Phone: start with `uvicorn app:app --host 0.0.0.0`, open the computer's IP address on port 8000 from a phone on the
+  same network, and use "Add to Home Screen" to install it.
+- To leave your own database alone: `TINYTREND_DB=/tmp/dev.db uvicorn app:app --reload`.
 
-### 3.1 用 curl 快速自测
+### 3.1 Smoke test with curl
 
 ```bash
 curl -s localhost:8000/api/status          # {"llm_available": ..., "provider": ..., "model": ...}
@@ -100,275 +111,312 @@ curl -s -b /tmp/c -H 'Content-Type: application/json' \
      -d '{"method":"keep_z"}' localhost:8000/api/children/1/forecast
 ```
 
-### 3.2 API 列表
+### 3.2 API
 
-除 `/api/status`、`/api/reference`、`/api/accuracy` 和注册/登录外，所有接口都需要登录 Cookie（`tt_session`），
-并且只能访问自己账号下的数据；访问别人的孩子返回 404（不暴露 id 是否存在）。
+Apart from `/api/status`, `/api/reference`, `/api/accuracy`, sign-up and log-in, every endpoint needs the log-in
+cookie (`tt_session`) and only reaches the account's own data; another account's child returns 404 (so ids are not
+revealed).
 
-| 方法 | 路径 | 说明 |
+| Method | Path | Description |
 |---|---|---|
-| POST | `/api/auth/signup` | 注册并登录。`{username, password}`；用户名 3-32 位 `[a-z0-9_.@-]`，不区分大小写；密码至少 8 位 |
-| POST | `/api/auth/login` | 登录 |
-| POST | `/api/auth/logout` | 退出，删除服务端会话 |
-| GET | `/api/auth/me` | 当前用户名 |
-| PATCH | `/api/auth/me` | 改用户名/密码，需要 `current_password`；改密码会让其他设备下线 |
-| GET | `/api/status` | 当前 provider、模型、是否可用 |
-| GET / POST | `/api/children` | 列出 / 新建孩子 `{name, sex: male\|female, birth_date}` |
-| PUT / DELETE | `/api/children/{cid}` | 修改 / 删除孩子（测量记录级联删除） |
-| GET / POST | `/api/children/{cid}/records` | 列出 / 新增测量 `{date, height_cm?, weight_kg?}`，返回带月龄和百分位的完整列表 |
-| PUT / DELETE | `/api/records/{rid}` | 修改 / 删除测量 |
-| POST | `/api/children/{cid}/forecast` | 预测 `{method: "agent"\|"keep_z", tier: 0-3}`，目标为最后一次测量的月龄 +6、+12 个月 |
-| GET | `/api/reference` | 百分位曲线 `?sex=&measure=height\|weight&start=&end=`（月） |
-| GET | `/api/accuracy` | 读取 `results/latest_summary.json`，给 App 的 Accuracy 页用 |
-| POST | `/api/demo` | 导入两个演示孩子 |
+| POST | `/api/auth/signup` | Sign up and log in. `{username, password}`; username 3-32 chars `[a-z0-9_.@-]`, case-insensitive; password at least 8 chars |
+| POST | `/api/auth/login` | Log in |
+| POST | `/api/auth/logout` | Log out and delete the server-side session |
+| GET | `/api/auth/me` | Current username |
+| PATCH | `/api/auth/me` | Change username and/or password; needs `current_password`; a new password logs out other devices |
+| GET | `/api/status` | Current provider, model, and whether it is available |
+| GET / POST | `/api/children` | List / create children `{name, sex: male\|female, birth_date}` |
+| PUT / DELETE | `/api/children/{cid}` | Update / delete a child (measurements are deleted with it) |
+| GET / POST | `/api/children/{cid}/records` | List / add measurements `{date, height_cm?, weight_kg?}`; returns the full list with age and percentiles |
+| PUT / DELETE | `/api/records/{rid}` | Update / delete a measurement |
+| POST | `/api/children/{cid}/forecast` | Forecast `{method: "agent"\|"keep_z", tier: 0-3}`; targets are the last measurement's age + 6 and + 12 months |
+| GET | `/api/reference` | Percentile curves `?sex=&measure=height\|weight&start=&end=` (months) |
+| GET | `/api/accuracy` | Contents of `results/latest_summary.json`, for the app's Accuracy page |
+| POST | `/api/demo` | Add the two demo children |
 
-预测接口的返回里有 `notice` 字段：没有可用模型或 Agent 输出无效时，会返回 `keep_z` 基线结果并在 `notice` 里说明原因，
-前端据此把该 Agent 标成失败，而不是画一条重复的线。
+The forecast response has a `notice` field: when no model is available or the agent's answer is invalid, the server
+returns the `keep_z` baseline and explains why in `notice`. The front end then marks that agent as failed instead of
+drawing a duplicate line.
 
-校验规则：测量日期不能早于生日、月龄不能超过 240（20 岁，参考表的上限）；身高 30-230 cm，体重 0.5-250 kg；
-预测目标超过 240 月会返回 422。
+Validation: a measurement date cannot be before the birth date and age cannot exceed 240 months (20 years, the end of
+the reference tables); height 30-230 cm, weight 0.5-250 kg; a forecast target beyond 240 months returns 422.
 
 ---
 
-## 4. 目录结构
+## 4. Repository layout
 
 ```
 backend/
-  app.py              FastAPI 服务：账号、会话、孩子/测量 CRUD、预测、静态文件
-  agent.py            三个 provider 的 Agent 类 + provider 选择 + .env 读取
-  tools.py            给 Agent 的工具 schema、分层 TIERS、run_tool() 执行器、submit_forecast 输出 schema
-  growth_ref.py       LMS z 分数计算、WHO/CDC 参考切换、百分位曲线、身高/BMI 分类、生长异常标记（纯函数）
-  baselines.py        keep_z / keep_z_mean3 / z_trend 三个非 LLM 基线
-  data_prep.py        重新下载 Berkeley 数据并生成 LMS 表（可逐字节复现 data/ 下的文件）
+  app.py              FastAPI server: accounts, sessions, children/measurement CRUD, forecasts, static files
+  agent.py            agent classes for the three providers + provider selection + .env loading
+  tools.py            tool schemas for the agent, TIERS, the run_tool() executor, the submit_forecast output schema
+  growth_ref.py       LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
+  baselines.py        keep_z / keep_z_mean3 / z_trend, the non-LLM baselines
+  data_prep.py        re-downloads Berkeley and rebuilds the LMS tables (reproduces data/ byte for byte)
   data/
-    berkeley.csv      Berkeley Growth Study（136 个孩子，0-21 岁）
-    lms_tables.json   WHO 2006 + CDC 2000 LMS 参数
-    app.db            运行时生成的 SQLite（gitignored）
+    berkeley.csv      Berkeley Growth Study (136 children, 0-21 y)
+    lms_tables.json   WHO 2006 + CDC 2000 LMS parameters
+    app.db            SQLite created at run time (gitignored)
   evaluation/
-    tasks.py          从 Berkeley 构造"隐藏未来"的预测任务，dev/test 划分，噪声与打乱历史对照
-    runner.py         跑基线和 Agent，结果按行追加到 JSONL（可断点续跑）
-    metrics.py        MAE、z-MAE、偏差、命中率、无效率、按孩子 bootstrap 的置信区间、分类准确率、工具使用统计
-  tests/              离线测试（假客户端替代真实 API）
-frontend/             index.html / app.js / style.css，Chart.js 已放在 vendor/，没有构建步骤
+    tasks.py          builds hidden-future forecasting tasks from Berkeley, dev/test split, noise and shuffled controls
+    runner.py         runs baselines and agent tiers, appends rows to JSONL (resumable)
+    metrics.py        MAE, z-MAE, bias, hit rates, invalid rate, child-level bootstrap CIs, classification, tool usage
+  tests/              offline tests (fake clients stand in for the real APIs)
+frontend/             index.html / app.js / style.css, Chart.js in vendor/, no build step
 notebooks/
-  evaluation.ipynb    评估 Notebook（由 scripts/make_notebook.py 生成，提交的版本带运行输出）
+  evaluation.ipynb    the evaluation notebook (generated by scripts/make_notebook.py; committed with run outputs)
 results/
-  <RUN_NAME>/         每次评估一份：summary.csv、paired.csv、classification.csv、adult_height.csv、figures/
-                      以及 *.jsonl 原始预测（jsonl 已 gitignore）
-  latest_summary.json App Accuracy 页读取的汇总
+  <RUN_NAME>/         one folder per run: summary.csv, paired.csv, classification.csv, adult_height.csv, figures/
+                      and the raw *.jsonl predictions (gitignored)
+  latest_summary.json summary read by the app's Accuracy page
 scripts/
-  make_notebook.py    生成 notebooks/evaluation.ipynb
-  paper_results.py    生成论文用的表格、数字和图
+  make_notebook.py    generates notebooks/evaluation.ipynb
+  paper_results.py    generates the report's tables, numbers and figures
   build_paper.py      report.md -> report.pdf
-paper/                论文源文件和生成物（见 paper/README.md）
-docs/                 设计文档、本文档、截图
+paper/                report sources and generated files (see paper/README.md)
+docs/                 design doc, this guide, screenshots
 ```
 
 ---
 
-## 5. 核心模块说明
+## 5. Core modules
 
-### 5.1 growth_ref.py：所有数值计算的唯一来源
+### 5.1 growth_ref.py: the single source of all arithmetic
 
-- LMS 方法：`compute_zscore()`、`value_from_zscore()`、`lms()`；年龄单位都是**月**。
-- 参考切换：`< 24` 月用 WHO，`>= 24` 月用 CDC（`SWITCH_AGE_M = 24.0`）；也可以显式传 `reference="who"|"cdc"`。
-- 有效范围 0-240 月，超出或参数非法时抛 `GrowthRefError`（`ValueError` 的子类）。
-- 工具和基线都调用这里的函数，所以不同方法之间的准确率差异不可能来自算术实现不同。**不要在别处另写一套 z 分数计算。**
+- LMS method: `compute_zscore()`, `value_from_zscore()`, `lms()`. Ages are always in **months**.
+- Reference switch: WHO below 24 months, CDC from 24 months (`SWITCH_AGE_M = 24.0`); `reference="who"|"cdc"` overrides it.
+- Valid range 0-240 months; out-of-range or invalid input raises `GrowthRefError` (a subclass of `ValueError`).
+- Both the tools and the baselines call these functions, so accuracy differences between methods cannot come from
+  different arithmetic. **Do not write a second z-score implementation anywhere else.**
 
-### 5.2 tools.py：工具与分层
+### 5.2 tools.py: tools and tiers
 
-| Tier | 可用工具 |
+| Tier | Tools |
 |---|---|
-| 0 | 无计算工具（只有 `submit_forecast`） |
-| 1 | `compute_zscore`、`value_from_zscore` |
+| 0 | no calculation tools (only `submit_forecast`) |
+| 1 | `compute_zscore`, `value_from_zscore` |
 | 2 | tier 1 + `get_reference_curve` |
-| 3 | tier 2 + `check_growth_flags`（评估时按分类准确率打分，而不是 MAE） |
+| 3 | tier 2 + `check_growth_flags` (scored by classification accuracy in the evaluation, not MAE) |
 
-- 每个 tier 都带 `submit_forecast`，它是 Agent **唯一**的输出通道（`strict: true`）。
-- 没有任何工具会直接返回预测值，Agent 必须自己判断孩子会怎么长，这正是要评估的东西。
-- `run_tool(name, args, tier)` 会拒绝不在当前 tier 的工具，返回 `(json_text, is_error)`，异常被转成错误 JSON 回给模型，不会让循环崩掉。
-- App 前端只提供 tier 0/1/2 的 Agent（见 `frontend/app.js` 的 `METHODS`）；后端接口接受 0-3。
+- Every tier has `submit_forecast`, the agent's **only** output channel (`strict: true`).
+- No tool returns a forecast; the agent has to decide how the child will grow, which is exactly what is evaluated.
+- `run_tool(name, args, tier)` rejects tools outside the tier and returns `(json_text, is_error)`; exceptions become an
+  error JSON for the model instead of crashing the loop.
+- The app's front end offers agent tiers 0/1/2 (see `METHODS` in `frontend/app.js`); the API accepts 0-3.
 
-### 5.3 agent.py：Agent 循环
+### 5.3 agent.py: the agent loop
 
-三个类接口相同：`forecast(sex, records, target_ages, language) -> AgentResult`。
+The three classes share one interface: `forecast(sex, records, target_ages, language) -> AgentResult`.
 
-| 类 | Provider | 说明 |
+| Class | Provider | Notes |
 |---|---|---|
-| `GrowthAgent` | anthropic | `client.beta.messages.create`，adaptive thinking，`max_tokens=16000`；`use_fallbacks=True` 时启用服务端拒答回退（只在 App 里开，评估里关，保证每个被打分的答案都来自被测模型） |
-| `GeminiGrowthAgent` | gemini | google-genai SDK，关闭自动函数调用；全局限速 + 429/5xx 重试；404 时自动换可用模型一次 |
-| `OllamaGrowthAgent` | ollama | 标准库 HTTP 调 `/api/chat`，`num_ctx=16384`，无额外依赖 |
+| `GrowthAgent` | anthropic | `client.beta.messages.create`, adaptive thinking, `max_tokens=16000`; `use_fallbacks=True` turns on the server-side refusal fallback (app only; off in the evaluation so every scored answer comes from the model under test) |
+| `GeminiGrowthAgent` | gemini | google-genai SDK with automatic function calling off; global rate limit + 429/5xx retries; switches once to an available model on 404 |
+| `OllamaGrowthAgent` | ollama | `/api/chat` over the standard library's HTTP client, `num_ctx=16384`, no extra dependency |
 
-共同的循环规则（改动时三个类要保持一致）：
+Loop rules shared by all three (keep them in sync when changing one):
 
-1. 同样的 `SYSTEM_PROMPT` 和 `format_user_prompt()`。
-2. 最多 `MAX_TURNS = 12` 轮。
-3. 模型调用工具 → 执行 → 把结果回传；调用 `submit_forecast` → `_validate()` 后结束。
-4. 模型没调用任何工具就停下时，追加一次提示"Please call submit_forecast now"，第二次再这样就判为无效（`no submit_forecast call`）。
-5. `_validate()`：每个目标月龄（±0.6 月）都要有一条，身高 30-230 cm，体重 1-250 kg。
+1. Same `SYSTEM_PROMPT` and `format_user_prompt()`.
+2. At most `MAX_TURNS = 12` turns.
+3. Tool calls are executed and their results sent back; a `submit_forecast` call is checked by `_validate()` and ends the loop.
+4. If the model stops without calling any tool, one reminder ("Please call submit_forecast now") is added; a second
+   stop is invalid (`no submit_forecast call`).
+5. `_validate()`: one entry per target age (±0.6 months), height 30-230 cm, weight 1-250 kg.
 
-`AgentResult.error` 的前缀有约定：`api error`、`connection error`、`ollama error` 表示**基础设施错误**（不是模型的错），
-评估时不计分、下次运行自动重试，连续 5 次就停止运行（`runner.MAX_CONSECUTIVE_INFRA_ERRORS`）。
-其他错误（`invalid forecast: ...`、`no submit_forecast call`、`too many turns`、`refusal`、`max_tokens`）算作模型的无效输出，计入无效率。
+`AgentResult.error` prefixes follow a convention: `api error`, `connection error` and `ollama error` mark
+**infrastructure errors** (not the model's fault). The evaluation does not score them, retries them on the next run,
+and stops after 5 in a row (`runner.MAX_CONSECUTIVE_INFRA_ERRORS`). Every other error (`invalid forecast: ...`,
+`no submit_forecast call`, `too many turns`, `refusal`, `max_tokens`) is an invalid model output and counts toward the
+invalid output rate.
 
-`make_agent(tier, use_fallbacks)` 按 `provider()` 选类；`has_credentials()` 判断当前 provider 是否可用（Ollama 会实际探测 `/api/tags`）。
+`make_agent(tier, use_fallbacks)` picks the class from `provider()`; `has_credentials()` says whether the current
+provider can be used (for Ollama it actually probes `/api/tags`).
 
 ### 5.4 baselines.py
 
-| 方法 | 规则 |
+| Method | Rule |
 |---|---|
-| `keep_z`（主基线） | 最后一次测量的 z 分数保持不变 |
-| `keep_z_mean3` | 最近 3 次 z 的平均值保持不变 |
-| `z_trend` | 最近 3 次 z 的线性趋势外推，斜率减半，z 截断在 ±4 |
+| `keep_z` (main baseline) | carry the last measurement's z-score forward |
+| `keep_z_mean3` | carry the mean z of the last 3 measurements forward |
+| `z_trend` | extrapolate the linear z trend of the last 3 measurements, slope halved, z clipped to ±4 |
 
-L < 0 的 LMS 曲线 z 有上界 `1/(-L·S)`，外推时会截在其 95% 以内，避免算出无穷大。App 在没有模型或 Agent 输出无效时使用 `keep_z`。
+When L < 0 an LMS curve has an upper bound on z of `1/(-L·S)`; extrapolations are capped at 95 % of it so they never
+become infinite. The app uses `keep_z` when no model is available or the agent's answer is invalid.
 
-### 5.5 app.py 与数据库
+### 5.5 app.py and the database
 
-表结构见 [system_design.md](system_design.md#accounts-and-data-storage)。开发时要知道的几点：
+The schema is in [system_design.md](system_design.md#accounts-and-data-storage). What matters when developing:
 
-- 没有 ORM，直接用 `sqlite3`；`init_db()` 在 import 时执行，用 `CREATE TABLE IF NOT EXISTS`，并给旧库补 `children.user_id` 列。
-  **加字段时照这个模式写**：在 `init_db()` 里先 `PRAGMA table_info` 检查再 `ALTER TABLE`，不要求删库重建。
-- 月龄和百分位不入库，每次读取时由 `_records()` 用生日和测量日期现算（每月按 30.4375 天）。
-- 每个涉及孩子的查询都要带 `user_id` 过滤；新增接口时用 `Depends(current_user)` 和 `_child(con, cid, user)`。
-- 根路径 `/` 会给 `app.js`、`style.css` 加上按文件修改时间生成的 `?v=` 版本号，`/` 和 `/static/*` 都带 `Cache-Control: no-cache`，
-  所以改了前端文件刷新即可，不会混用旧缓存。
+- No ORM, plain `sqlite3`. `init_db()` runs at import with `CREATE TABLE IF NOT EXISTS` and adds `children.user_id` to
+  old databases. **Add new columns the same way**: check `PRAGMA table_info` in `init_db()` and `ALTER TABLE`, so no
+  one has to delete their database.
+- Age and percentiles are not stored; `_records()` computes them from the birth and measurement dates each time
+  (30.4375 days per month).
+- Every query that touches children filters by `user_id`. New endpoints should use `Depends(current_user)` and
+  `_child(con, cid, user)`.
+- `/` adds a `?v=` version based on the file's modification time to `app.js` and `style.css`, and `/` and `/static/*`
+  are served with `Cache-Control: no-cache`, so a page reload always picks up front-end changes.
 
 ### 5.6 frontend/
 
-- 纯 HTML/CSS/JS，没有打包工具，改完刷新页面即可。Chart.js 4.4.1 放在 `frontend/vendor/`。
-- 所有请求走 `app.js` 顶部的 `api()` 封装。
-- 打开孩子时先请求 `keep_z` 基线（无需模型，立即返回）；AI 版本从下拉框勾选，每勾一个发一次请求、加一条彩色虚线。
-- 新增一个可选方法：在 `METHODS` 数组里加一项 `{id, label, body: {method, tier}, color, agent}`。
+- Plain HTML/CSS/JS with no bundler: edit and reload. Chart.js 4.4.1 is in `frontend/vendor/`.
+- All requests go through the `api()` helper at the top of `app.js`.
+- Opening a child first requests the `keep_z` baseline (no model needed, returns at once). AI versions are ticked in a
+  dropdown; each one sends its own request and adds a coloured dashed line.
+- To offer another method, add `{id, label, body: {method, tier}, color, agent}` to the `METHODS` array.
 
 ---
 
-## 6. 评估
+## 6. Evaluation
 
-### 6.1 运行 Notebook
+### 6.1 Running the notebook
 
-用 Jupyter 打开 `notebooks/evaluation.ipynb` 全部运行。第 0 节选择 `PROVIDER`，第 1 节是配置：
+Open `notebooks/evaluation.ipynb` in Jupyter and run all cells. Section 0 chooses `PROVIDER`; section 1 is the
+configuration:
 
-| 配置 | 默认 | 含义 |
+| Setting | Default | Meaning |
 |---|---|---|
-| `RUN_NAME` | `f"{PROVIDER}_run1"` | 结果目录 `results/<RUN_NAME>/`；换模型就换名字，避免结果混在一起 |
-| `SPLIT` | `"dev"` | 调提示词/工具用 dev，最终数字只在 test 上跑一次 |
-| `MAX_CHILDREN` | `10` | 成本控制，`None` = 全部 |
-| `TIERS` | `[0, 1, 2, 3]` | 要跑的 tier |
-| `REPS` | `1` | 每个任务重复次数（最终跑用 3） |
-| `RUN_LLM_CONTROLS` | `False` | 是否也用 Agent 跑噪声/打乱历史对照 |
-| `WORKERS` | anthropic 4，gemini 2，其他 1 | 并发数 |
+| `RUN_NAME` | `f"{PROVIDER}_run1"` | output folder `results/<RUN_NAME>/`; use a new name per model so results do not mix |
+| `SPLIT` | `"dev"` | iterate on prompts/tools with dev; run test once for the final numbers |
+| `MAX_CHILDREN` | `10` | cost control; `None` = all |
+| `TIERS` | `[0, 1, 2, 3]` | tiers to run |
+| `REPS` | `1` | repetitions per task (3 for the final run) |
+| `RUN_LLM_CONTROLS` | `False` | also run the noise / shuffled-history controls with the agent |
+| `WORKERS` | anthropic 4, gemini 2, otherwise 1 | parallel calls |
 
-- 运行前会打印需要多少次 Agent 调用；第 3b 节先在一个任务上试跑并估算费用/时间。
-- 标 **CHECK** 的单元格会打印 `PASS` 或直接停止。
-- 可以断点续跑：已经写进 `results/<RUN_NAME>/*.jsonl` 的 (method, rep, task) 会跳过；基础设施错误不会写入，下次自动重试。
-- 运行结束会覆盖 `results/latest_summary.json`，App 的 Accuracy 页显示的就是它。
+- The notebook prints how many agent calls a run needs; section 3b tries one task first and estimates cost/time.
+- Cells marked **CHECK** print `PASS` or stop.
+- Runs are resumable: (method, rep, task) combinations already in `results/<RUN_NAME>/*.jsonl` are skipped, and
+  infrastructure errors are not written, so they are retried next time.
+- The end of the run overwrites `results/latest_summary.json`, which is what the app's Accuracy page shows.
 
-### 6.2 修改 Notebook
+### 6.2 Changing the notebook
 
-**`scripts/make_notebook.py` 是 Notebook 的源文件**，不要直接在 Jupyter 里改单元格再提交：
-
-```bash
-python scripts/make_notebook.py      # 重新生成 notebooks/evaluation.ipynb（不含输出）
-```
-
-注意：仓库里提交的 Notebook 带着一次运行的输出，重新生成会清空输出。只改代码时可以先生成、确认测试通过，再在 Jupyter 里跑一遍保存输出后提交。
-`tests/test_notebook.py` 会按字符串替换 `PROVIDER     = "gemini"`、`RUN_NAME     = f"{PROVIDER}_run1"` 等配置行，
-**改这些行的写法时要同步改测试**（测试会断言 `RUN_NAME` 行被替换，防止写进真实结果目录）。
-
-### 6.3 任务构造要点（evaluation/tasks.py）
-
-- 截断年龄：0.75、1.25、4、7、10、12、14、16 岁；预测截断后约 6 和 12 个月的真实随访（容差 ±1.2 月）。
-- 跨越 24 月（WHO→CDC 切换）的任务默认排除，作为单独的难子集（`include_crossing=True`，额外截断 1.5、1.75 岁）。
-- dev/test 按孩子 id 的哈希划分，30% / 70%（`split_of()`），保证同一个孩子不会同时出现在两边。
-- 补充实验：`build_adult_tasks()` 预测 18 岁身高。
-
-### 6.4 论文
-
-见 [paper/README.md](../paper/README.md)：
+**`scripts/make_notebook.py` is the notebook's source.** Do not edit cells in Jupyter and commit them:
 
 ```bash
-python scripts/paper_results.py                 # 只用基线（不需要 Key）
-python scripts/paper_results.py --run <run>     # 加入 results/<run>/ 下的 Agent 结果
-python scripts/build_paper.py                   # 需要 pandoc 和 Chromium
+python scripts/make_notebook.py      # regenerates notebooks/evaluation.ipynb (without outputs)
 ```
 
-`paper/tables.md`、`paper/numbers.json`、`paper/figures/` 都是生成物，不要手改。
+The committed notebook contains the outputs of a run, and regenerating it clears them. When you only change code,
+regenerate, check that the tests pass, then run it in Jupyter and save with outputs before committing.
+`tests/test_notebook.py` finds configuration lines such as `PROVIDER     = "gemini"` and
+`RUN_NAME     = f"{PROVIDER}_run1"` by exact text. **If you change how these lines are written, update the test too**
+(it asserts that the `RUN_NAME` line was replaced, so the test never writes into a real results folder).
+
+### 6.3 How tasks are built (evaluation/tasks.py)
+
+- Cutoff ages: 0.75, 1.25, 4, 7, 10, 12, 14, 16 years; targets are the real follow-up visits about 6 and 12 months
+  after the cutoff (±1.2 months).
+- Tasks that cross 24 months (the WHO→CDC switch) are excluded by default and form a separate hard subset
+  (`include_crossing=True`, which also adds cutoffs at 1.5 and 1.75 years).
+- Dev/test is split 30 % / 70 % by a hash of the child id (`split_of()`), so a child is never in both.
+- Supplementary experiment: `build_adult_tasks()` forecasts height at 18 years.
+
+### 6.4 Report
+
+See [paper/README.md](../paper/README.md):
+
+```bash
+python scripts/paper_results.py                 # baselines only (no key needed)
+python scripts/paper_results.py --run <run>     # adds the agent rows from results/<run>/
+python scripts/build_paper.py                   # needs pandoc and Chromium
+```
+
+`paper/tables.md`, `paper/numbers.json` and `paper/figures/` are generated; do not edit them by hand.
 
 ---
 
-## 7. 测试
+## 7. Tests
 
 ```bash
 cd backend && python -m pytest -q tests
 ```
 
-- 不需要任何 API Key 和网络：`tests/fake_client.py` 里的 `FakeClient`、`FakeGeminiClient`、`FakeOllamaHttp` 模拟三个 provider。
-  假 Agent 的行为是"算最后一次的 z → 目标年龄用同一个 z → 提交"，所以有工具时它的结果应当**等于 `keep_z`**，测试就是这样校验 Agent 循环的。
-- `test_all.py`：LMS 计算、和 `rcpchgrowth` 的一致性、tier 权限、无效输出、端到端评估流水线、provider 切换、基础设施错误不计分、限速器、Gemini 换模型。
-- `test_accounts.py`：注册登录、账号隔离、旧库迁移、编辑账号/孩子/记录（用 `TINYTREND_DB` 指向临时库）。
-- `test_notebook.py`：用假客户端把整个 Notebook 执行一遍，结束后删除临时结果并恢复 `latest_summary.json`。需要名为 `python3` 的 Jupyter kernel（`ipykernel` 已在依赖里）。
+- No API key or network is needed: `FakeClient`, `FakeGeminiClient` and `FakeOllamaHttp` in `tests/fake_client.py`
+  stand in for the three providers. The fake agent computes the last z-score, keeps it at each target age and submits,
+  so with tools its forecast must **equal `keep_z`**; that is how the tests check the agent loop.
+- `test_all.py`: LMS maths, agreement with `rcpchgrowth`, tier gating, invalid outputs, the end-to-end evaluation
+  pipeline, provider switching, infrastructure errors not being scored, the rate limiter, Gemini model switching.
+- `test_accounts.py`: sign-up and log-in, account isolation, migration of an old database, editing the account,
+  children and records (with `TINYTREND_DB` pointing at a temporary database).
+- `test_notebook.py`: executes the whole notebook with the fake client, then deletes its temporary results and restores
+  `latest_summary.json`. It needs a Jupyter kernel named `python3` (`ipykernel` is in the requirements).
 
-提交前至少跑一遍完整测试。
+Run the full test suite before every commit.
 
 ---
 
-## 8. 常见开发任务
+## 8. Common tasks
 
-### 8.1 新增一个工具
+### 8.1 Add a tool
 
-1. 在 `growth_ref.py` 里实现纯函数，非法输入抛 `GrowthRefError`。
-2. 在 `tools.py` 的 `TOOL_SPECS` 加 JSON schema（`additionalProperties: false`），在 `run_tool()` 加分支。
-   返回值必须是 **JSON 对象（dict）**：Gemini 会把它 `json.loads` 后作为 function response，列表或纯数字会出错。
-3. 决定放进哪个 tier。改动已有 tier 会让旧结果不可比；更稳妥的是新增一个 tier（如 4），
-   同时放宽 `app.py` 里 `ForecastIn.tier` 的 `le=3` 上限，并在 Notebook 配置和 `paper_results.py` 里加上它。
-4. 工具不能直接给出预测值，否则就不是在评估 Agent 的判断。
-5. 在 `test_all.py` 补测试（至少覆盖 tier 权限和一个计算值）。
+1. Implement a pure function in `growth_ref.py` that raises `GrowthRefError` on bad input.
+2. Add its JSON schema to `TOOL_SPECS` in `tools.py` (`additionalProperties: false`) and a branch in `run_tool()`.
+   It must return a **JSON object (dict)**: Gemini passes the `json.loads` result as the function response, and a
+   list or a bare number fails.
+3. Decide which tier gets it. Changing an existing tier makes old results incomparable; adding a new tier (e.g. 4) is
+   safer. Then also raise the `le=3` limit on `ForecastIn.tier` in `app.py` and add the tier to the notebook
+   configuration and `paper_results.py`.
+4. A tool must never return the forecast itself, or the evaluation no longer measures the agent's judgment.
+5. Add tests to `test_all.py` (at least tier gating and one computed value).
 
-### 8.2 新增一个模型 provider
+### 8.2 Add a model provider
 
-1. 在 `agent.py` 写一个类，构造参数 `tier`，方法 `forecast(sex, records, target_ages, language) -> AgentResult`，
-   复用 `SYSTEM_PROMPT`、`format_user_prompt()`、`tools_for_tier()`、`run_tool()`、`_validate()`，并遵守第 5.3 节的循环规则。
-2. 网络/服务端错误要以统一前缀写入 `res.error`。如果用新前缀，要**同时**加到
-   `evaluation/runner.py` 和 `evaluation/metrics.py` 两处的 `INFRA_ERROR_PREFIXES`（这两处是重复定义）。
-3. 更新 `PROVIDERS`、`provider()`、`has_credentials()`、`current_model()`、`make_agent()`。
-4. 在 `tests/fake_client.py` 写假客户端，在 `test_all.py` 加一个"有工具时等于 keep_z"的测试。
-5. 更新 `.env.example`、README 的 provider 表、`scripts/make_notebook.py` 第 0 节（`PROVIDER` 说明、`WORKERS`）以及本文档 2.1 节。
+1. Write a class in `agent.py` that takes `tier` and implements
+   `forecast(sex, records, target_ages, language) -> AgentResult`, reusing `SYSTEM_PROMPT`, `format_user_prompt()`,
+   `tools_for_tier()`, `run_tool()` and `_validate()`, and following the loop rules in section 5.3.
+2. Network and server errors must go into `res.error` with one of the shared prefixes. A new prefix has to be added in
+   **both** `INFRA_ERROR_PREFIXES` definitions, in `evaluation/runner.py` and `evaluation/metrics.py` (they are duplicated).
+3. Update `PROVIDERS`, `provider()`, `has_credentials()`, `current_model()` and `make_agent()`.
+4. Write a fake client in `tests/fake_client.py` and add a "with tools it equals keep_z" test to `test_all.py`.
+5. Update `.env.example`, the provider table in the README, section 0 of `scripts/make_notebook.py` (`PROVIDER`
+   options and `WORKERS`), and section 2.1 of this guide.
 
-### 8.3 新增一个基线
+### 8.3 Add a baseline
 
-在 `baselines.py` 的 `predict_baseline()` 加分支并加入 `BASELINES`，`run_baselines()` 会自动跑；
-需要在 App 或 Accuracy 页显示的话，再改 `frontend/app.js` 的 `METHODS` / `METHOD_NAME`。
+Add a branch to `predict_baseline()` in `baselines.py` and add the name to `BASELINES`; `run_baselines()` picks it up
+automatically. To show it in the app or on the Accuracy page, also update `METHODS` / `METHOD_NAME` in `frontend/app.js`.
 
-### 8.4 更新数据
+### 8.4 Refresh the data
 
 ```bash
 cd backend && python data_prep.py
 ```
 
-会重新下载 Berkeley（来自 CRAN 的 sitar GitHub 镜像）并从 `rcpchgrowth` 生成 LMS 表，结果应与提交的文件逐字节一致。
-如果出现差异，说明上游数据或 `rcpchgrowth` 版本变了，所有已有结果都要重跑。
+This downloads Berkeley again (from CRAN's GitHub mirror of sitar) and rebuilds the LMS tables from `rcpchgrowth`. The
+output should match the committed files byte for byte. If it differs, the upstream data or the `rcpchgrowth` version
+changed, and every existing result needs to be re-run.
+
+### 8.5 Update the screenshots
+
+The screenshots in `docs/screenshots/` show the app with the demo data and no model configured. To retake them, start
+the app with a fresh database (`TINYTREND_DB=/tmp/shots.db`), create an account, click "load demo data", and capture
+the Children page (1280 px wide), the Accuracy page, and the Children page on a phone-sized viewport.
 
 ---
 
-## 9. 部署与限制
+## 9. Deployment and limits
 
-- 目前定位是**本机或小范围（课堂、家庭局域网）使用**，走明文 HTTP。
-- 公网部署前至少要补：HTTPS 和 Cookie 的 `Secure` 标记、登录限流、找回密码。
-- SQLite 单文件，适合单进程；不要用多 worker 同时写。备份就是复制 `app.db`（或 `TINYTREND_DB` 指向的文件）。
-- API Key 只放在运行服务器/Notebook 的机器上，从不发给浏览器，也不写入数据库、日志或 Notebook 输出。
-- Agent 请求较慢（Gemini 免费额度按 8 次/分钟限速，一次预测可能有多轮调用），前端会显示已用时间；基线结果总是立即返回。
-- 参考表只覆盖 0-20 岁。预测结果仅用于课程项目，不构成医疗建议。
+- It is meant for **local or small-scale use** (a classroom, a home network) over plain HTTP.
+- Before a public deployment, add at least HTTPS with the cookie's `Secure` flag, log-in rate limiting and password reset.
+- SQLite is a single file and suits one process; do not run several workers that write at once. Back up by copying
+  `app.db` (or the file `TINYTREND_DB` points to).
+- API keys stay on the machine that runs the server or notebook. They are never sent to the browser and never written
+  to the database, logs or notebook outputs.
+- Agent requests are slow (Gemini's free tier is paced at 8 requests per minute, and a forecast may take several
+  turns); the front end shows the elapsed time. The baseline always returns at once.
+- The reference tables cover 0-20 years only. Forecasts are for a course project and are not medical advice.
 
 ---
 
-## 10. 常见问题
+## 10. Troubleshooting
 
-| 现象 | 原因 / 解决 |
+| Symptom | Cause / fix |
 |---|---|
-| `ModuleNotFoundError: No module named 'growth_ref'` | 没在 `backend/` 目录里启动，见第 3 节 |
-| App 提示 "No model available for provider 'ollama'" | 没配 Key 时默认 Ollama 且 Ollama 没运行；在 `.env` 里填 Key 并设 `TINYTREND_PROVIDER` |
-| Gemini 一直 429 | 免费额度限制；调低 `TINYTREND_GEMINI_RPM`，或等配额恢复，Notebook 可直接重跑续上 |
-| "Gemini model '...' is not available for this key" | 自动换了模型；用 `python agent.py --list-models` 查看并设置 `TINYTREND_GEMINI_MODEL` |
-| 评估中途停止，提示连续 5 次 API/服务端错误 | 检查网络/Key/Ollama，已完成的部分已保存，重跑该单元格即可继续 |
-| 改了前端没生效 | 一般不会（有版本号和 no-cache）；确认改的是 `frontend/` 下的文件且服务器在运行 |
+| `ModuleNotFoundError: No module named 'growth_ref'` | The server was not started from `backend/`; see section 3 |
+| The app says "No model available for provider 'ollama'" | With no key the provider defaults to Ollama, which is not running; put a key in `.env` and set `TINYTREND_PROVIDER` |
+| Gemini keeps returning 429 | Free-tier limit; lower `TINYTREND_GEMINI_RPM` or wait for the quota, then re-run (the notebook resumes) |
+| "Gemini model '...' is not available for this key" | It switched models automatically; run `python agent.py --list-models` and set `TINYTREND_GEMINI_MODEL` |
+| The evaluation stops after 5 API/server errors in a row | Check the network, key or Ollama; finished work is saved, so re-run the cell to continue |
+| A front-end change does not show | Rare (versioned URLs and no-cache); check that you edited the file under `frontend/` and the server is running |
