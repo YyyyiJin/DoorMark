@@ -101,3 +101,17 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
    `submit_forecast`. The answer is validated: one entry per target age, height 30-230 cm, weight 1-250 kg.
 4. If no model is available or the answer is invalid, the server answers with the keep-percentile baseline and a
    notice saying so; the UI then shows that agent as failed, with the reason, instead of drawing a duplicate line.
+
+## Chat assistant
+
+A side panel lets a parent add data and ask questions in plain language. It uses the same provider and keys as the
+forecast agent and adds no storage: the browser keeps the conversation and sends it with each message.
+
+1. The browser posts the conversation (last 20 messages are used) and the open child's id to `POST /api/chat`.
+2. `backend/chat.py` runs a tool-use loop (at most 8 model calls). Its tools are registered in `app.py` and call the
+   same endpoint functions as the web forms, so every chat action is validated and limited to the logged-in account
+   exactly like the forms. There are no delete tools.
+3. The response holds the reply text and one action card per change (e.g. "Measurement added"); the browser shows the
+   cards and reloads the changed children, so the chart and table update at once.
+4. New tools (for example retrieval over growth guidelines) are added with the `@chat_tool` decorator; see
+   `docs/DEVELOPMENT.md` section 5.7.

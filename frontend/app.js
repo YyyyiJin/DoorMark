@@ -30,7 +30,7 @@ const fmtDate = (d) => d.toLocaleDateString("en-US", { year: "numeric", month: "
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // ------------------------------------------------------------ kids
-async function loadKids(selectId) {
+async function loadKids(selectId, select = true) {
   state.kids = await api("/api/children");
   const ul = $("#kid-list");
   ul.innerHTML = "";
@@ -44,6 +44,10 @@ async function loadKids(selectId) {
   }
   $("#kid-empty").classList.toggle("hidden", state.kids.length > 0);
   const want = selectId ?? state.kid?.id ?? state.kids[0]?.id;
+  if (!select) {   // refresh the list only, keep the open child as it is
+    ul.querySelectorAll("li").forEach((li) => li.classList.toggle("active", +li.dataset.id === state.kid?.id));
+    return;
+  }
   if (want && state.kids.some((k) => k.id === want)) await selectKid(want);
   else showKid(false);
 }
@@ -58,13 +62,17 @@ async function selectKid(id) {
   clearForecasts(true);
   closeEditKid();
   document.querySelectorAll("#kid-list li").forEach((li) => li.classList.toggle("active", +li.dataset.id === id));
-  $("#kid-name").textContent = state.kid.name;
-  $("#kid-meta").textContent = `${SEX[state.kid.sex]} · born ${state.kid.birth_date}`;
+  renderKidHead();
   showKid(true);
   state.records = await api(`/api/children/${id}/records`);
   renderRecords();
   await renderChart();
   refreshForecasts();
+}
+
+function renderKidHead() {
+  $("#kid-name").textContent = state.kid.name;
+  $("#kid-meta").textContent = `${SEX[state.kid.sex]} · born ${state.kid.birth_date}`;
 }
 
 $("#kid-form").onsubmit = async (e) => {
@@ -104,6 +112,9 @@ $("#del-kid").onclick = async () => {
   await api(`/api/children/${state.kid.id}`, { method: "DELETE" });
   state.kid = null;
   await loadKids();
+  let open = false;
+  try { open = localStorage.getItem("tt_chat_open") === "1"; } catch {}
+  if (open) setChatOpen(true);
 };
 
 $("#demo-btn").onclick = async () => {
@@ -406,6 +417,130 @@ async function renderAccuracy() {
   el.innerHTML = html;
 }
 
+// ------------------------------------------------------------ chat assistant
+// The server runs the model and its tools; the browser keeps the conversation and sends it with each message.
+const chat = { history: [], busy: false };   // history: {role, content} of finished turns, as sent to the server
+
+function setChatOpen(open) {
+  $("#chat").classList.toggle("hidden", !open);
+  document.body.classList.toggle("chat-open", open);
+  $("#chat-btn").classList.toggle("on", open);
+  try { localStorage.setItem("tt_chat_open", open ? "1" : ""); } catch {}
+  if (open) { fitTopbar(); $("#chat-text").focus(); }
+  if (state.chart) state.chart.resize();
+}
+function fitTopbar() {
+  document.documentElement.style.setProperty("--topbar-h", `${$(".topbar").offsetHeight}px`);
+}
+window.addEventListener("resize", fitTopbar);
+
+function resetChat() {
+  chat.history = [];
+  $("#chat-log").querySelectorAll(".msg").forEach((el) => el.remove());
+  $("#chat-empty").classList.remove("hidden");
+}
+
+function chatBubble(cls) {
+  const el = document.createElement("div");
+  el.className = `msg ${cls}`;
+  $("#chat-empty").classList.add("hidden");
+  $("#chat-log").appendChild(el);
+  return el;
+}
+const scrollChat = () => { const log = $("#chat-log"); log.scrollTop = log.scrollHeight; };
+
+function renderBotReply(el, r) {   // action cards first (what was changed), then the reply text
+  el.className = "msg bot";
+  el.innerHTML = "";
+  for (const a of r.actions || []) {
+    const card = document.createElement("div");
+    card.className = "act";
+    card.innerHTML = `<span class="act-icon">✓</span><span><div class="act-detail"></div><div class="act-title"></div></span>`;
+    card.querySelector(".act-detail").textContent = a.detail;
+    card.querySelector(".act-title").textContent = a.title;
+    el.appendChild(card);
+  }
+  if (r.reply) {
+    const p = document.createElement("p");
+    p.className = "text";
+    p.textContent = r.reply;   // model text goes in as text, never as HTML
+    el.appendChild(p);
+  }
+  if (r.error) {
+    const p = document.createElement("p");
+    p.className = "err";
+    p.textContent = `Something went wrong: ${r.error}`;
+    el.appendChild(p);
+  }
+}
+
+async function afterChat(changed) {   // show what the assistant saved without losing the open chart
+  if (!changed.length) return;
+  const cur = state.kid?.id;
+  if (cur == null) { showTab("child"); return loadKids(changed[0]); }   // e.g. the first child was just added
+  await loadKids(cur, false);
+  if (changed.includes(cur)) {
+    state.kid = state.kids.find((k) => k.id === cur);
+    renderKidHead();
+    state.records = await api(`/api/children/${cur}/records`);
+    recordsChanged();
+  }
+}
+
+async function sendChat(text) {
+  text = text.trim();
+  if (!text || chat.busy) return;
+  if (!state.llm) {
+    chatBubble("user").textContent = text;
+    renderBotReply(chatBubble("bot"), { error: "no AI model is configured (set an API key in .env, or start Ollama)." });
+    return scrollChat();
+  }
+  chat.busy = true;
+  $("#chat-send").disabled = true;
+  chatBubble("user").textContent = text;
+  const pending = chatBubble("bot pending");
+  const t0 = Date.now();
+  const tick = () => { pending.textContent = `Thinking… ${Math.round((Date.now() - t0) / 1000)} s`; };
+  tick();
+  const timer = setInterval(tick, 1000);
+  scrollChat();
+  const messages = [...chat.history, { role: "user", content: text }];
+  try {
+    const showing = !$("#view-child").classList.contains("hidden") && state.kid;
+    const r = await api("/api/chat", { method: "POST",
+      body: JSON.stringify({ messages, child_id: showing ? state.kid.id : null }) });
+    renderBotReply(pending, r);
+    if (r.reply || r.actions.length) chat.history = [...messages, { role: "assistant", content: r.memo }];
+    await afterChat(r.changed_children || []);
+  } catch (err) {
+    renderBotReply(pending, { error: err.message });
+  } finally {
+    clearInterval(timer);
+    chat.busy = false;
+    $("#chat-send").disabled = false;
+    scrollChat();
+  }
+}
+
+$("#chat-btn").onclick = () => setChatOpen($("#chat").classList.contains("hidden"));
+$("#chat-close").onclick = () => setChatOpen(false);
+$("#chat-new").onclick = resetChat;
+$("#chat-form").onsubmit = (e) => {
+  e.preventDefault();
+  const ta = $("#chat-text");
+  const text = ta.value;
+  ta.value = ""; ta.style.height = "";
+  sendChat(text);
+};
+$("#chat-text").addEventListener("keydown", (e) => {   // Enter sends, Shift+Enter adds a line
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#chat-form").requestSubmit(); }
+});
+$("#chat-text").addEventListener("input", (e) => {   // grow with the text
+  e.target.style.height = "";
+  e.target.style.height = `${e.target.scrollHeight}px`;
+});
+document.querySelectorAll(".chat-suggest button").forEach((b) => { b.onclick = () => sendChat(b.textContent); });
+
 // ------------------------------------------------------------ accounts
 let signup = false;
 function showAuth(on, username) {
@@ -440,6 +575,7 @@ $("#auth-form").onsubmit = async (e) => {
 $("#logout-btn").onclick = async () => {
   await api("/api/auth/logout", { method: "POST" });
   state.kid = null; state.kids = []; state.records = [];
+  resetChat(); setChatOpen(false);
   showKid(false);
   setMode(false);
   showAuth(true);
@@ -475,6 +611,9 @@ async function enterApp(username) {
   state.kid = null;
   showKid(false);
   await loadKids();
+  let open = false;
+  try { open = localStorage.getItem("tt_chat_open") === "1"; } catch {}
+  if (open) setChatOpen(true);
 }
 
 // ------------------------------------------------------------ tabs
