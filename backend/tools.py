@@ -4,14 +4,17 @@ Tier 0: no calculation tools (only the `submit_forecast` output channel, which e
 Tier 1: compute_zscore + value_from_zscore
 Tier 2: tier 1 + get_reference_curve
 Tier 3: tier 2 + check_growth_flags   (evaluated by classification accuracy, not MAE)
+Tier 4: tier 2 + find_similar_children (retrieval of similar growth trajectories, see retrieval.py)
 
-No tool returns a forecast directly: the agent must decide how the child will grow.
+No tool returns a forecast directly: the agent must decide how the child will grow. find_similar_children returns
+what happened to similar children, which is evidence the agent has to weigh, not a forecast for this child.
 """
 from __future__ import annotations
 
 import json
 
 import growth_ref as gr
+import retrieval
 
 SEX = {"type": "string", "enum": ["male", "female"]}
 MEASURE = {"type": "string", "enum": ["height", "weight", "bmi"]}
@@ -104,6 +107,39 @@ TOOL_SPECS = {
             "additionalProperties": False,
         },
     },
+    "find_similar_children": {
+        "name": "find_similar_children",
+        "description": (
+            "Find the children in a reference pool (Berkeley Growth Study) whose z-score history for one measure is "
+            "most similar to this child's around the current age, and return how their z-scores changed between the "
+            "child's current age and each target age. Pass the child's measurements as `history`. "
+            "Use the neighbours' z changes as evidence; combine them with value_from_zscore to get cm or kg."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "sex": SEX,
+                "measure": {"type": "string", "enum": ["height", "weight"]},
+                "history": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "age_months": {"type": "number"},
+                            "height_cm": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+                            "weight_kg": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+                        },
+                        "required": ["age_months"],
+                        "additionalProperties": False,
+                    },
+                },
+                "target_ages": {"type": "array", "items": {"type": "number"}, "description": "Ages in months"},
+                "k": {"type": "integer", "description": "Number of neighbours, 1-10, default 5"},
+            },
+            "required": ["sex", "measure", "history", "target_ages"],
+            "additionalProperties": False,
+        },
+    },
 }
 
 _PRED = {
@@ -143,6 +179,7 @@ TIERS = {
     1: ["compute_zscore", "value_from_zscore"],
     2: ["compute_zscore", "value_from_zscore", "get_reference_curve"],
     3: ["compute_zscore", "value_from_zscore", "get_reference_curve", "check_growth_flags"],
+    4: ["compute_zscore", "value_from_zscore", "get_reference_curve", "find_similar_children"],
 }
 
 
@@ -171,6 +208,9 @@ def run_tool(name: str, args: dict, tier: int) -> tuple[str, bool]:
         elif name == "check_growth_flags":
             r = gr.check_growth_flags(args["sex"], float(args["age_months"]), args.get("height_cm"),
                                       args.get("weight_kg"), args.get("previous"))
+        elif name == "find_similar_children":
+            r = retrieval.find_similar(args["sex"], args["history"], args["measure"], args["target_ages"],
+                                       int(args.get("k") or retrieval.DEFAULT_K))
         else:
             return json.dumps({"error": f"unknown tool {name}"}), True
         return json.dumps(r), False

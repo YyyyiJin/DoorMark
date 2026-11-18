@@ -11,12 +11,15 @@ flowchart LR
   end
   subgraph Server["backend/app.py (FastAPI)"]
     AUTH[Accounts<br/>sign-up, log-in, sessions]
-    API[Children / measurements /<br/>forecast / reference / accuracy API]
+    API[Children / measurements / forecast /<br/>reference / accuracy / demo API]
   end
   DB[(SQLite<br/>backend/data/app.db)]
   AGENT[agent.py<br/>LLM agent, tool-use loop]
-  TOOLS[tools.py + growth_ref.py<br/>WHO / CDC z-score tools]
+  TOOLS[tools.py<br/>tool schemas, tiers 0-4, run_tool]
+  RET[retrieval.py<br/>similar-trajectory search]
+  GR[growth_ref.py<br/>WHO / CDC LMS z-scores]
   BASE[baselines.py<br/>keep percentile]
+  DATA[backend/data/<br/>berkeley.csv, lms_tables.json]
   LLM{{Model provider<br/>Gemini / Claude / Ollama}}
   NB[notebooks/evaluation.ipynb<br/>+ evaluation/]
   RES[results/&lt;run&gt;/<br/>latest_summary.json]
@@ -27,10 +30,19 @@ flowchart LR
   API --> DB
   API --> AGENT
   API --> BASE
+  API -- demo data --> NB
   AGENT --> TOOLS
   AGENT <--> LLM
+  TOOLS --> GR
+  TOOLS --> RET
+  BASE --> RET
+  RET --> GR
+  RET --> DATA
+  BASE --> GR
+  GR --> DATA
   NB --> AGENT
   NB --> BASE
+  NB --> DATA
   NB --> RES
   API -- reads --> RES
 ```
@@ -42,9 +54,11 @@ flowchart LR
 | Web UI | `frontend/index.html`, `app.js`, `style.css` | Login screen, child list, measurement table, growth chart with forecast, accuracy page. No build step; installable as a PWA. |
 | App server | `backend/app.py` | FastAPI. Serves the UI and a JSON API. Stores accounts, children and measurements in SQLite. |
 | Agent | `backend/agent.py` | One agent class per provider (Claude, Gemini, Ollama) with the same prompts, tools, tiers and output validation. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
-| Growth tools | `backend/tools.py`, `growth_ref.py` | LMS z-score maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables. Tools are grouped into tiers 0-3 for the ablation. |
-| Baselines | `backend/baselines.py` | `keep_z` (stay on the same percentile) and two variants. The app falls back to `keep_z` when no model is available or the agent's answer is invalid, and says so. |
-| Evaluation | `backend/evaluation/`, `notebooks/evaluation.ipynb` | Hidden-future tasks on the Berkeley Growth Study, resumable runs, metrics with child-level bootstrap CIs. Writes `results/<run>/` and `results/latest_summary.json`, which the app's Accuracy page shows. |
+| Growth tools | `backend/tools.py` | Tool schemas for the agent, grouped into tiers 0-4 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
+| Growth maths | `backend/growth_ref.py` | The only z-score implementation: LMS maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables from `backend/data/lms_tables.json`. Both the tools and the baselines call it. |
+| Retrieval | `backend/retrieval.py` | Finds the k children in the Berkeley dev split whose z-score history is most like this child's around the current age and reports how their z-scores changed up to each target age. Used by the tier 4 tool `find_similar_children` and the `knn_z` baseline. The pool is the dev split only, and the evaluation runner excludes the child being forecast, so retrieval never sees test children or the answer. |
+| Baselines | `backend/baselines.py` | `keep_z` (stay on the same percentile) and two variants, plus the retrieval baseline `knn_z` (last z + neighbours' mean z change, no LLM). The app falls back to `keep_z` when no model is available or the agent's answer is invalid, and says so. |
+| Evaluation | `backend/evaluation/`, `notebooks/evaluation.ipynb` | Hidden-future tasks on the Berkeley Growth Study (`backend/data/berkeley.csv`), resumable runs, metrics with child-level bootstrap CIs. Writes `results/<run>/` and `results/latest_summary.json`, which the app's Accuracy page shows. The app's "load demo data" button also reads two children through `evaluation/tasks.py`. |
 
 ## Accounts and data storage
 
@@ -67,6 +81,11 @@ time records are read, so a change to the reference tables applies to old data t
   compares hashes in constant time at log-in.
 - A successful sign-up or log-in creates a random session token (32 bytes). The browser keeps it in an `HttpOnly`,
   `SameSite=Lax` cookie valid for 30 days; the database keeps only its SHA-256 hash. Log-out deletes the session.
+- `PATCH /api/auth/me` changes the username and/or password. It needs the current password (403 if wrong, 409 if the
+  new username is taken). A new password deletes the account's other sessions, so other devices are logged out.
+
+**Measurements.** A measurement date cannot be before the birth date, and age cannot exceed 240 months (the end of the
+reference tables). Height must be 30-230 cm and weight 0.5-250 kg.
 
 **Per-account data.** Every children, measurement and forecast endpoint requires a valid session and filters by the
 account's `user_id`. A request for another account's child returns 404, so ids of other accounts' data are not
@@ -83,8 +102,8 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
 - Keys live only on the machine that runs the server or notebook: in `.env` in the repository root (gitignored; copy
   from `.env.example`) or in shell environment variables, which take precedence. They are never sent to the browser
   and never written to the database, logs or notebook outputs.
-- `TINYTREND_PROVIDER` picks `gemini`, `anthropic` or `ollama`. If it is empty, the first provider with a key is
-  used, otherwise Ollama.
+- `TINYTREND_PROVIDER` picks `gemini`, `anthropic` or `ollama`. If it is empty, Anthropic is used when it has a key,
+  then Gemini when it has a key, otherwise Ollama (which counts as available only if its server answers).
 - Gemini requests are spaced to `TINYTREND_GEMINI_RPM` per minute and retried on HTTP 429/5xx with the server's
   suggested delay. In the evaluation, failures caused by the API or server are not scored; they are retried on the next
   run, and a run stops after 5 in a row, keeping finished work.
@@ -93,10 +112,10 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
 
 1. When a child is opened, the browser requests the keep-percentile baseline forecast
    (`POST /api/children/{id}/forecast`), which needs no model and returns at once. AI versions (agent at tool tiers
-   0, 1, 2) are added from a dropdown: ticking one sends its own request and adds its coloured dashed line; earlier
+   0, 1, 2 and 4) and the no-AI similar-children forecast (`knn_z`) are added from a dropdown: ticking one sends its own request and adds its coloured dashed line; earlier
    lines stay. A line disappears only when it is unticked or hidden by clicking its legend item.
 2. The server checks the session and that the child belongs to the account, loads its measurements, and sets the
-   targets at last age + 6 and + 12 months.
+   targets at last age + 6 and + 12 months. A target beyond 240 months returns 422.
 3. The agent receives sex and history, may call the growth tools of its tier, and must answer through
    `submit_forecast`. The answer is validated: one entry per target age, height 30-230 cm, weight 1-250 kg.
 4. If no model is available or the answer is invalid, the server answers with the keep-percentile baseline and a

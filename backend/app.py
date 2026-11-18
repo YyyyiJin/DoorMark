@@ -193,8 +193,8 @@ class RecordIn(BaseModel):
 
 
 class ForecastIn(BaseModel):
-    method: Literal["agent", "keep_z"] = "agent"
-    tier: int = Field(default=2, ge=0, le=3)
+    method: Literal["agent", "keep_z", "knn_z"] = "agent"
+    tier: int = Field(default=2, ge=0, le=4)
 
 
 def _child(con, cid: int, user) -> sqlite3.Row:
@@ -326,6 +326,10 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
         raise HTTPException(422, "forecast would go beyond 20 years")
     history = [{"age_months": r["age_months"], "height_cm": r["height_cm"], "weight_kg": r["weight_kg"]} for r in recs]
     notice = None
+    if f.method == "knn_z":
+        fc = baseline_forecast("knn_z", child["sex"], history, targets)
+        return {"method": "knn_z", "predictions": fc["predictions"], "explanation": None, "tool_calls": [],
+                "served_model": None, "notice": None}
     if f.method == "agent" and has_credentials():
         res = make_agent(tier=f.tier, use_fallbacks=True).forecast(child["sex"], history, targets, language="English")
         if res.valid:

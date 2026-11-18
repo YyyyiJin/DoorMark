@@ -24,10 +24,11 @@ Developer guide (setup, modules, API, tests, how to add a tool or provider): [do
 ```
 backend/
   growth_ref.py        LMS z-score maths, WHO (0-24 m) / CDC (24-240 m) reference, centile curves, growth flags
-  tools.py             tool schemas the agent can call, grouped into ablation tiers 0-3
+  tools.py             tool schemas the agent can call, grouped into ablation tiers 0-4
+  retrieval.py         similar-trajectory search over the Berkeley dev split (tier 4 tool, knn_z baseline)
   agent.py             LLM agent for Gemini, Claude or Ollama (manual tool-use loop, outputs through a strict
                        `submit_forecast` tool)
-  baselines.py         keep_z (main baseline), keep_z_mean3, z_trend
+  baselines.py         keep_z (main baseline), keep_z_mean3, z_trend, knn_z (retrieval)
   app.py               FastAPI server for the app: accounts, per-account children and measurements (SQLite)
   chat.py              chat assistant: tool-use loop whose tools call the app's own API (add / look up data)
   evaluation/
@@ -107,7 +108,7 @@ Configuration is in section 1:
 |---|---|---|
 | `SPLIT` | `"dev"` | iterate on prompts/tools with `dev`; run `test` once for the final numbers |
 | `MAX_CHILDREN` | `10` | cost control; `None` = all children in the split |
-| `TIERS` | `[0, 1, 2, 3]` | tool tiers to run |
+| `TIERS` | `[0, 1, 2, 3, 4]` | tool tiers to run |
 | `REPS` | `1` | repetitions per task (use 3 for the final run) |
 | `RUN_LLM_CONTROLS` | `False` | also run the noise / shuffled-history controls with the agent |
 
@@ -131,7 +132,9 @@ whole notebook with it.
 * **References.** WHO under 24 months, CDC from 24 months. Tasks whose targets cross 24 months are a separate hard
   subset: carrying a z-score across the switch alone gives about -1.3 cm bias in height.
 * **Methods.** Baselines `keep_z` (main), `keep_z_mean3`, `z_trend`; agent tiers 0 (no tools), 1 (`compute_zscore`,
-  `value_from_zscore`), 2 (+ `get_reference_curve`), 3 (+ `check_growth_flags`). No tool returns a forecast, so the
+  `value_from_zscore`), 2 (+ `get_reference_curve`), 3 (+ `check_growth_flags`), 4 (tier 2 +
+  `find_similar_children`, retrieval of similar trajectories from the dev split; compared with the `knn_z` retrieval
+  baseline). No tool returns a forecast, so the
   agent's own judgment is what is being measured. Tier 3 is scored by classification accuracy (height and BMI
   categories of the forecast against the real follow-up), not MAE.
 * **Metrics.** MAE (cm/kg), z-score MAE, bias, hit rates (≤1/2 cm, ≤0.5/1 kg, |Δz| ≤ 0.25), invalid output rate.

@@ -5,7 +5,7 @@ modules fit together, and what to watch out for when changing them. The architec
 storage, and API-key handling are described in [system_design.md](system_design.md); this guide links there instead of
 repeating it. For the project's purpose and the evaluation design, see the [README](../README.md).
 
-> Every command here was checked with Python 3.13 and the pinned `requirements.txt` (all 17 tests pass in about 15 s).
+> Every command here was checked with Python 3.13 and the pinned `requirements.txt` (all 21 tests pass in about 15 s).
 
 ---
 
@@ -130,7 +130,7 @@ revealed).
 | PUT / DELETE | `/api/children/{cid}` | Update / delete a child (measurements are deleted with it) |
 | GET / POST | `/api/children/{cid}/records` | List / add measurements `{date, height_cm?, weight_kg?}`; returns the full list with age and percentiles |
 | PUT / DELETE | `/api/records/{rid}` | Update / delete a measurement |
-| POST | `/api/children/{cid}/forecast` | Forecast `{method: "agent"\|"keep_z", tier: 0-3}`; targets are the last measurement's age + 6 and + 12 months |
+| POST | `/api/children/{cid}/forecast` | Forecast `{method: "agent"\|"keep_z"\|"knn_z", tier: 0-4}`; targets are the last measurement's age + 6 and + 12 months |
 | GET | `/api/reference` | Percentile curves `?sex=&measure=height\|weight&start=&end=` (months) |
 | GET | `/api/accuracy` | Contents of `results/latest_summary.json`, for the app's Accuracy page |
 | POST | `/api/demo` | Add the two demo children |
@@ -154,7 +154,8 @@ backend/
   chat.py             chat assistant: tool registry, system prompt, tool-use loop for the three providers
   tools.py            tool schemas for the agent, TIERS, the run_tool() executor, the submit_forecast output schema
   growth_ref.py       LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
-  baselines.py        keep_z / keep_z_mean3 / z_trend, the non-LLM baselines
+  baselines.py        keep_z / keep_z_mean3 / z_trend, the non-LLM baselines, plus knn_z (retrieval)
+  retrieval.py        similar-trajectory search over the Berkeley dev split (tier 4 tool and knn_z)
   data_prep.py        re-downloads Berkeley and rebuilds the LMS tables (reproduces data/ byte for byte)
   data/
     berkeley.csv      Berkeley Growth Study (136 children, 0-21 y)
@@ -200,12 +201,13 @@ docs/                 design doc, this guide, screenshots
 | 1 | `compute_zscore`, `value_from_zscore` |
 | 2 | tier 1 + `get_reference_curve` |
 | 3 | tier 2 + `check_growth_flags` (scored by classification accuracy in the evaluation, not MAE) |
+| 4 | tier 2 + `find_similar_children` (retrieval of similar growth trajectories, see 5.4.1) |
 
 - Every tier has `submit_forecast`, the agent's **only** output channel (`strict: true`).
 - No tool returns a forecast; the agent has to decide how the child will grow, which is exactly what is evaluated.
 - `run_tool(name, args, tier)` rejects tools outside the tier and returns `(json_text, is_error)`; exceptions become an
   error JSON for the model instead of crashing the loop.
-- The app's front end offers agent tiers 0/1/2 (see `METHODS` in `frontend/app.js`); the API accepts 0-3.
+- The app's front end offers agent tiers 0/1/2/4 (see `METHODS` in `frontend/app.js`); the API accepts 0-4.
 
 ### 5.3 agent.py: the agent loop
 
@@ -241,10 +243,28 @@ provider can be used (for Ollama it actually probes `/api/tags`).
 |---|---|
 | `keep_z` (main baseline) | carry the last measurement's z-score forward |
 | `keep_z_mean3` | carry the mean z of the last 3 measurements forward |
+| `knn_z` (retrieval, in `RETRIEVAL_BASELINES`) | last z + the mean z change of the 5 most similar pool children; `keep_z` when no neighbour covers the target |
 | `z_trend` | extrapolate the linear z trend of the last 3 measurements, slope halved, z clipped to ±4 |
 
 When L < 0 an LMS curve has an upper bound on z of `1/(-L·S)`; extrapolations are capped at 95 % of it so they never
 become infinite. The app uses `keep_z` when no model is available or the agent's answer is invalid.
+
+### 5.4.1 retrieval.py: similar-trajectory search (RAG)
+
+`find_similar(sex, records, measure, target_ages, k=5)` compares the child's z-scores at its last visit and 6 and 12
+months earlier (weights 2/1/1, linear interpolation between visits at most 13 months apart) with every pool child of
+the same sex, and returns the k nearest with their z change from the child's current age to each target age, plus
+the mean and SD of those changes.
+
+- **Pool:** the Berkeley **dev split only** (34 children), so test children are never neighbours. The pool is built
+  once and cached.
+- **Leave-one-out:** `run_agent()` and `run_baselines()` wrap each task in `exclude_children([task.child_id])`
+  (a `contextvars` value, safe with the worker threads). As a safety net, a pool child whose recorded values match
+  most of the query history is skipped too.
+- It returns evidence, not a forecast; the agent still has to decide, and `knn_z` shows what retrieval alone does.
+- First check (baselines only, before any LLM run): on the test split `knn_z` and `keep_z` were within each other's
+  95 % CIs for every measure and horizon; with a 34-child pool, retrieval alone adds little. Whether the agent uses
+  the neighbours better is what tier 4 measures.
 
 ### 5.5 app.py and the database
 
@@ -266,7 +286,8 @@ The schema is in [system_design.md](system_design.md#accounts-and-data-storage).
 - All requests go through the `api()` helper at the top of `app.js`.
 - Opening a child first requests the `keep_z` baseline (no model needed, returns at once). AI versions are ticked in a
   dropdown; each one sends its own request and adds a coloured dashed line.
-- To offer another method, add `{id, label, body: {method, tier}, color, agent}` to the `METHODS` array.
+- To offer another method, add `{id, label, body: {method, tier}, color, agent}` to the `METHODS` array (`agent: true` for AI
+  versions; `menu: true` puts a non-AI method in the dropdown too).
 
 ### 5.7 chat.py: the chat assistant
 
@@ -318,7 +339,7 @@ configuration:
 | `RUN_NAME` | `f"{PROVIDER}_run1"` | output folder `results/<RUN_NAME>/`; use a new name per model so results do not mix |
 | `SPLIT` | `"dev"` | iterate on prompts/tools with dev; run test once for the final numbers |
 | `MAX_CHILDREN` | `10` | cost control; `None` = all |
-| `TIERS` | `[0, 1, 2, 3]` | tiers to run |
+| `TIERS` | `[0, 1, 2, 3, 4]` | tiers to run (4 = retrieval; drop it to save calls) |
 | `REPS` | `1` | repetitions per task (3 for the final run) |
 | `RUN_LLM_CONTROLS` | `False` | also run the noise / shuffled-history controls with the agent |
 | `WORKERS` | anthropic 4, gemini 2, otherwise 1 | parallel calls |
@@ -375,7 +396,7 @@ cd backend && python -m pytest -q tests
 - No API key or network is needed: `FakeClient`, `FakeGeminiClient` and `FakeOllamaHttp` in `tests/fake_client.py`
   stand in for the three providers. The fake agent computes the last z-score, keeps it at each target age and submits,
   so with tools its forecast must **equal `keep_z`**; that is how the tests check the agent loop.
-- `test_all.py`: LMS maths, agreement with `rcpchgrowth`, tier gating, invalid outputs, the end-to-end evaluation
+- `test_all.py`: LMS maths, agreement with `rcpchgrowth`, tier gating, retrieval (dev-only pool, leave-one-out, knn_z), invalid outputs, the end-to-end evaluation
   pipeline, provider switching, infrastructure errors not being scored, the rate limiter, Gemini model switching.
 - `test_accounts.py`: sign-up and log-in, account isolation, migration of an old database, editing the account,
   children and records (with `TINYTREND_DB` pointing at a temporary database).

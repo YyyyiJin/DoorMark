@@ -12,6 +12,7 @@ from pathlib import Path
 
 import growth_ref as gr
 from baselines import BASELINES, baseline_forecast
+from retrieval import exclude_children
 from evaluation.tasks import Task
 
 MEASURE_KEY = {"height": "height_cm", "weight": "weight_kg"}
@@ -91,7 +92,8 @@ def run_baselines(tasks: list[Task], out_path: Path, methods=BASELINES) -> int:
             for m in methods:
                 if (m, 0, task.task_id) in done:
                     continue
-                fc = baseline_forecast(m, task.sex, task.history, task.target_ages)
+                with exclude_children([task.child_id]):  # a dev child is never its own neighbour (knn_z)
+                    fc = baseline_forecast(m, task.sex, task.history, task.target_ages)
                 for row in score_rows(task, m, 0, fc):
                     f.write(json.dumps(row) + "\n")
                 n += 1
@@ -116,7 +118,8 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
     consecutive_infra = 0
 
     def work(task: Task, rep: int):
-        res = agent.forecast(task.sex, task.history, task.target_ages, language="English")
+        with exclude_children([task.child_id]):  # a dev child is never its own neighbour (tier 4)
+            res = agent.forecast(task.sex, task.history, task.target_ages, language="English")
         fc = {"valid": res.valid, "predictions": res.predictions, "error": res.error}
         return task, rep, res, score_rows(task, method, rep, fc)
 
