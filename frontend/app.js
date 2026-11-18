@@ -341,7 +341,7 @@ function syncStatus() {
   const busy = METHODS.filter((m) => state.forecasts[m.id]?.status === "working" && m.id !== "keep_z");
   const failed = METHODS.filter((m) => state.forecasts[m.id]?.status === "failed");
   const parts = busy.map((m) => `<span><span class="dot" style="background:${m.color}"></span>${m.label}: working… <span class="elapsed" data-id="${m.id}"></span></span>`)
-    .concat(failed.map((m) => `<span class="failed"><span class="dot" style="background:${m.color}"></span>${m.label}: failed, see the reason below the chart</span>`));
+    .concat(failed.map((m) => `<span class="failed"><span class="dot" style="background:${m.color}"></span>${m.label}: failed, see the reason under Forecast</span>`));
   line.innerHTML = parts.join("");
   line.classList.toggle("hidden", !parts.length);
   tickElapsed();
