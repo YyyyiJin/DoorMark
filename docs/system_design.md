@@ -15,7 +15,8 @@ flowchart LR
   end
   DB[(SQLite<br/>backend/data/app.db)]
   AGENT[agent.py<br/>LLM agent, tool-use loop]
-  TOOLS[tools.py<br/>tool schemas, tiers 0-3, run_tool]
+  TOOLS[tools.py<br/>tool schemas, tiers 0-4, run_tool]
+  RET[retrieval.py<br/>similar-trajectory search]
   GR[growth_ref.py<br/>WHO / CDC LMS z-scores]
   BASE[baselines.py<br/>keep percentile]
   DATA[backend/data/<br/>berkeley.csv, lms_tables.json]
@@ -33,6 +34,10 @@ flowchart LR
   AGENT --> TOOLS
   AGENT <--> LLM
   TOOLS --> GR
+  TOOLS --> RET
+  BASE --> RET
+  RET --> GR
+  RET --> DATA
   BASE --> GR
   GR --> DATA
   NB --> AGENT
@@ -49,9 +54,10 @@ flowchart LR
 | Web UI | `frontend/index.html`, `app.js`, `style.css` | Login screen, child list, measurement table, growth chart with forecast, accuracy page. No build step; installable as a PWA. |
 | App server | `backend/app.py` | FastAPI. Serves the UI and a JSON API. Stores accounts, children and measurements in SQLite. |
 | Agent | `backend/agent.py` | One agent class per provider (Claude, Gemini, Ollama) with the same prompts, tools, tiers and output validation. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
-| Growth tools | `backend/tools.py` | Tool schemas for the agent, grouped into tiers 0-3 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
+| Growth tools | `backend/tools.py` | Tool schemas for the agent, grouped into tiers 0-4 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
 | Growth maths | `backend/growth_ref.py` | The only z-score implementation: LMS maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables from `backend/data/lms_tables.json`. Both the tools and the baselines call it. |
-| Baselines | `backend/baselines.py` | `keep_z` (stay on the same percentile) and two variants. The app falls back to `keep_z` when no model is available or the agent's answer is invalid, and says so. |
+| Retrieval | `backend/retrieval.py` | Finds the k children in the Berkeley dev split whose z-score history is most like this child's around the current age and reports how their z-scores changed up to each target age. Used by the tier 4 tool `find_similar_children` and the `knn_z` baseline. The pool is the dev split only, and the evaluation runner excludes the child being forecast, so retrieval never sees test children or the answer. |
+| Baselines | `backend/baselines.py` | `keep_z` (stay on the same percentile) and two variants, plus the retrieval baseline `knn_z` (last z + neighbours' mean z change, no LLM). The app falls back to `keep_z` when no model is available or the agent's answer is invalid, and says so. |
 | Evaluation | `backend/evaluation/`, `notebooks/evaluation.ipynb` | Hidden-future tasks on the Berkeley Growth Study (`backend/data/berkeley.csv`), resumable runs, metrics with child-level bootstrap CIs. Writes `results/<run>/` and `results/latest_summary.json`, which the app's Accuracy page shows. The app's "load demo data" button also reads two children through `evaluation/tasks.py`. |
 
 ## Accounts and data storage
@@ -106,7 +112,7 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
 
 1. When a child is opened, the browser requests the keep-percentile baseline forecast
    (`POST /api/children/{id}/forecast`), which needs no model and returns at once. AI versions (agent at tool tiers
-   0, 1, 2) are added from a dropdown: ticking one sends its own request and adds its coloured dashed line; earlier
+   0, 1, 2 and 4) and the no-AI similar-children forecast (`knn_z`) are added from a dropdown: ticking one sends its own request and adds its coloured dashed line; earlier
    lines stay. A line disappears only when it is unticked or hidden by clicking its legend item.
 2. The server checks the session and that the child belongs to the account, loads its measurements, and sets the
    targets at last age + 6 and + 12 months. A target beyond 240 months returns 422.

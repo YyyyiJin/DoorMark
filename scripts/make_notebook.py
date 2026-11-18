@@ -28,8 +28,11 @@ about 6 and 12 months later.
 | `agent_tier1` | + `compute_zscore`, `value_from_zscore` |
 | `agent_tier2` | + `get_reference_curve` |
 | `agent_tier3` | + `check_growth_flags` (scored by **classification accuracy**, not MAE) |
+| `knn_z` | retrieval baseline: last z + mean z change of the 5 most similar dev-split children (no LLM) |
+| `agent_tier4` | tier 2 + `find_similar_children` (retrieval of similar trajectories, the RAG experiment) |
 
 The agent code in `backend/` is the same code the app runs. Only the tool list changes between tiers.
+The retrieval pool for `knn_z` and tier 4 is the dev split only, and a dev child is never its own neighbour.
 
 **Metrics.** MAE (cm, kg), z-score MAE, bias, hit rate, invalid output rate. Paired differences with 95% CIs from a
 bootstrap that resamples children. LLM tiers run `REPS` times; errors are averaged over valid reps per target.
@@ -106,6 +109,7 @@ import growth_ref as gr
 from agent import make_agent, has_credentials, current_model, provider, DEFAULT_EFFORT
 from evaluation.tasks import build_tasks, add_noise, shuffle_histories
 from evaluation.runner import run_baselines, run_agent
+from baselines import BASELINES, RETRIEVAL_BASELINES
 from evaluation import metrics as M
 pd.set_option("display.width", 200); pd.set_option("display.max_columns", 40); pd.set_option("display.precision", 3)
 """)
@@ -222,7 +226,7 @@ code("""
 RUN_NAME     = f"{PROVIDER}_run1"   # final paper run: e.g. f"{PROVIDER}_final"
 SPLIT        = "dev"          # final paper run: "test"
 MAX_CHILDREN = 10             # final paper run: None (all children in the split)
-TIERS        = [0, 1, 2, 3]
+TIERS        = [0, 1, 2, 3, 4]   # 4 = retrieval (RAG) tier; drop it to save calls
 REPS         = 1              # final paper run: 3
 WORKERS      = {"anthropic": 4, "gemini": 2}.get(PROVIDER, 1)   # parallel calls (Gemini is paced by GEMINI_RPM anyway)
 RUN_LLM      = has_credentials()   # Claude/Gemini: API key set; Ollama: server reachable
@@ -314,7 +318,7 @@ else:
 md("## 4. Run baselines and agent tiers")
 code("""
 PRED = OUT / "main.jsonl"
-run_baselines(main_tasks, PRED)
+run_baselines(main_tasks, PRED, methods=BASELINES + RETRIEVAL_BASELINES)
 usage = {}
 if RUN_LLM:
     for tier in TIERS:
@@ -341,7 +345,8 @@ summary[["method", "measure", "horizon_m", "n_targets", "n_children", "MAE", "MA
 
 code("""
 fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-methods = [m for m in ["keep_z", "keep_z_mean3", "z_trend", "agent_tier0", "agent_tier1", "agent_tier2"] if m in set(summary.method)]
+methods = [m for m in ["keep_z", "keep_z_mean3", "z_trend", "knn_z", "agent_tier0", "agent_tier1", "agent_tier2",
+                       "agent_tier4"] if m in set(summary.method)]
 for ax, measure, unit in zip(axes, ["height", "weight"], ["cm", "kg"]):
     s = summary[summary.measure == measure]
     w = 0.38
@@ -361,12 +366,13 @@ md("""
 The verdict only says "better" when the 95% CI excludes 0.
 """)
 code("""
-pairs = [("keep_z_mean3", "keep_z"), ("z_trend", "keep_z")]
+pairs = [("keep_z_mean3", "keep_z"), ("z_trend", "keep_z"), ("knn_z", "keep_z")]
 present = set(df.method)
-for t in [0, 1, 2]:
+for t in [0, 1, 2, 4]:
     if f"agent_tier{t}" in present:
         pairs.append((f"agent_tier{t}", "keep_z"))
-for a, b in [("agent_tier1", "agent_tier0"), ("agent_tier2", "agent_tier1"), ("agent_tier2", "agent_tier0")]:
+for a, b in [("agent_tier1", "agent_tier0"), ("agent_tier2", "agent_tier1"), ("agent_tier2", "agent_tier0"),
+             ("agent_tier4", "agent_tier2"), ("agent_tier4", "knn_z")]:
     if a in present and b in present:
         pairs.append((a, b))
 paired = pd.concat([M.paired_compare(df, a, b) for a, b in pairs], ignore_index=True)
