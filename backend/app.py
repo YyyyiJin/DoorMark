@@ -428,6 +428,7 @@ def _fmt_rec(r: dict) -> str:
 
 
 _CID = {"type": "integer", "description": "Child id from list_children"}
+_SEX = {"type": "string", "enum": ["male", "female"]}
 _DATE = {"type": "string", "description": "YYYY-MM-DD"}
 _H = {"type": "number", "description": "Height in cm (30-230)"}
 _W = {"type": "number", "description": "Weight in kg (0.5-250)"}
@@ -456,7 +457,7 @@ def _t_get_measurements(user, args):
 
 @chat_tool({"name": "add_child", "description": "Add a child to this account.",
             "input_schema": {"type": "object", "properties": {
-                "name": {"type": "string"}, "sex": {"type": "string", "enum": ["male", "female"]},
+                "name": {"type": "string"}, "sex": _SEX,
                 "birth_date": _DATE}, "required": ["name", "sex", "birth_date"], "additionalProperties": False}})
 def _t_add_child(user, args):
     k = _call(create_child, _call(ChildIn, **args), user=user)
@@ -465,7 +466,7 @@ def _t_add_child(user, args):
 
 @chat_tool({"name": "update_child", "description": "Change a child's name, sex or birth date (only the given fields).",
             "input_schema": {"type": "object", "properties": {
-                "child_id": _CID, "name": {"type": "string"}, "sex": {"type": "string", "enum": ["male", "female"]},
+                "child_id": _CID, "name": {"type": "string"}, "sex": _SEX,
                 "birth_date": _DATE}, "required": ["child_id"], "additionalProperties": False}})
 def _t_update_child(user, args):
     cid = int(args.pop("child_id"))
@@ -518,7 +519,7 @@ def _t_get_forecast(user, args):
 @chat_tool({"name": "compute_percentile", "description": "Percentile and z-score of a height or weight at an age "
             "(WHO under 24 months, CDC from 24 months), e.g. for a value that is not saved.",
             "input_schema": {"type": "object", "properties": {
-                "sex": {"type": "string", "enum": ["male", "female"]},
+                "sex": _SEX,
                 "age_months": {"type": "number", "description": "0-240"},
                 "measure": {"type": "string", "enum": ["height", "weight", "bmi"]}, "value": {"type": "number"}},
                 "required": ["sex", "age_months", "measure", "value"], "additionalProperties": False}})
