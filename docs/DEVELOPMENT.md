@@ -152,8 +152,9 @@ the reference tables); height 30-230 cm, weight 0.5-250 kg; a forecast target be
 ```
 backend/
   app.py              FastAPI server: accounts, sessions, children/measurement CRUD, forecasts, static files
-  agent.py            agent classes for the three providers + provider selection + .env loading
-  chat.py             chat assistant: tool registry, system prompt, tool-use loop for the three providers
+  providers.py        the one tool-use loop (run_tool_loop) + Anthropic / Gemini / Ollama backends, rate limiter, .env loading
+  agent.py            forecast agent (ForecastAgent + one thin class per provider), prompts, validation, provider selection
+  chat.py             chat assistant: tool registry, system prompt, ChatAgent on the shared loop
   tools.py            tool schemas for the agent, TIERS, the run_tool() executor, the submit_forecast output schema
   growth_ref.py       LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
   baselines.py        keep_z / keep_z_mean3 / z_trend, the non-LLM baselines, plus knn_z (retrieval)
@@ -211,15 +212,28 @@ docs/                 design doc, this guide, screenshots
   error JSON for the model instead of crashing the loop.
 - The app's front end offers agent tiers 0/1/2/4 (see `METHODS` in `frontend/app.js`); the API accepts 0-4.
 
-### 5.3 agent.py: the agent loop
+### 5.3 agent.py and providers.py: the agent loop
 
-The three classes share one interface: `forecast(sex, records, target_ages, language) -> AgentResult`.
+The tool-use loop exists **once**, in `providers.run_tool_loop()`. Both agents are written once on top of it:
+`agent.ForecastAgent` (the forecast) and `chat.ChatAgent` (the assistant). Each only says what to do with a model turn
+(run the tools, check `submit_forecast`, send a reminder, or stop). A provider is a `Backend` that only knows its API:
 
-| Class | Provider | Notes |
+| `Backend` method | Does |
+|---|---|
+| `start(system, tools, history)` | builds the provider-format conversation and tool declarations |
+| `send(conv)` | one model call; appends the reply and returns a provider-neutral `Turn` (tool calls, text, stop reason, tokens) |
+| `add_tool_results(conv, calls, results)` / `add_user_text(conv, text)` | append what the agent sends back |
+| `errors` / `describe_error(e)` | API errors the loop catches, turned into an infrastructure error text |
+
+So "only the model changes between providers" holds by construction, not by keeping copies in sync.
+The provider classes below only build a backend; they share one interface,
+`forecast(sex, records, target_ages, language) -> AgentResult`.
+
+| Class | Provider (backend) | Notes |
 |---|---|---|
-| `GrowthAgent` | anthropic | `client.beta.messages.create`, adaptive thinking (`thinking=False` turns it off; the app does this), `max_tokens=16000`; `use_fallbacks=True` turns on the server-side refusal fallback (app only; off in the evaluation so every scored answer comes from the model under test) |
-| `GeminiGrowthAgent` | gemini | google-genai SDK with automatic function calling off; global rate limit + 429/5xx retries; switches once to an available model on 404; `thinking=False` asks for no or minimal thinking (tries `thinking_level` minimal/low and `thinking_budget=0`, moving to the next on HTTP 400) |
-| `OllamaGrowthAgent` | ollama | `/api/chat` over the standard library's HTTP client, `num_ctx=16384`, no extra dependency |
+| `GrowthAgent` | anthropic (`AnthropicBackend`) | `client.beta.messages.create`, adaptive thinking (`thinking=False` turns it off; the app does this), `max_tokens=16000`; `use_fallbacks=True` turns on the server-side refusal fallback (app only; off in the evaluation so every scored answer comes from the model under test) |
+| `GeminiGrowthAgent` | gemini (`GeminiBackend`) | google-genai SDK with automatic function calling off; global rate limit + 429/5xx retries; switches once to an available model on 404; `thinking=False` asks for no or minimal thinking (tries `thinking_level` minimal/low and `thinking_budget=0`, moving to the next on HTTP 400) |
+| `OllamaGrowthAgent` | ollama (`OllamaBackend`) | `/api/chat` over the standard library's HTTP client, `num_ctx=16384`, no extra dependency |
 
 **Gemini rate limit (`RateLimiter`).** One limiter is shared by all Gemini calls in the process: at most
 `TINYTREND_GEMINI_RPM` calls in any 60 s window, sent at once while there is room. `wait(priority=True)` may use
@@ -230,7 +244,7 @@ priority (`GeminiChat.priority = True`); the evaluation keeps `reserve=0`, so it
 (`TINYTREND_APP_THINKING`, default off); the evaluation runner and notebook keep the default (on), so results stay
 comparable with earlier runs.
 
-Loop rules shared by all three (keep them in sync when changing one):
+Loop rules (in `ForecastAgent.forecast()` and `run_tool_loop()`, the same for every provider):
 
 1. Same `SYSTEM_PROMPT` and `format_user_prompt()`.
 2. At most `MAX_TURNS = 12` turns.
@@ -330,8 +344,9 @@ add children and measurements and ask questions in plain language, e.g. "Leo was
   are put in the system prompt, so the model can save a measurement without looking them up first. Thinking is off
   by default (`TINYTREND_CHAT_THINKING`). With Gemini, chat calls have priority in the shared rate limiter, so a reply
   does not wait behind AI forecasts that are running.
-- **Loop.** At most `chat.MAX_TURNS = 8` model calls per message. `GeminiChat` subclasses `GeminiGrowthAgent`, so it
-  shares its rate limiter, retries and model switching. The system prompt gives today's date (for "today",
+- **Loop.** At most `chat.MAX_TURNS = 8` model calls per message, on the same `run_tool_loop()` and backends as the
+  forecast agent (`ChatAgent`; `AnthropicChat` / `GeminiChat` / `OllamaChat` only build the backend), so the chat
+  shares Gemini's rate limiter, retries and model switching. The system prompt gives today's date (for "today",
   "yesterday"), the open child, unit conversion (in, lb, jin) and tells the model to ask instead of guessing.
 - **Adding a chat tool** (e.g. a guideline search for answering parents' questions):
 
@@ -449,10 +464,10 @@ Run the full test suite before every commit.
 
 ### 8.2 Add a model provider
 
-1. Write a class in `agent.py` that takes `tier` and implements
-   `forecast(sex, records, target_ages, language) -> AgentResult`, reusing `SYSTEM_PROMPT`, `format_user_prompt()`,
-   `tools_for_tier()`, `run_tool()` and `_validate()`, and following the loop rules in section 5.3.
-2. Network and server errors must go into `res.error` with one of the shared prefixes. A new prefix has to be added in
+1. Write a `Backend` subclass in `providers.py` (the methods in section 5.3). Do not write a loop: the forecast
+   agent and the chat get it from `run_tool_loop()`. Then add a thin class in `agent.py`
+   (`class XGrowthAgent(ForecastAgent)` that builds the backend) and one in `chat.py` (`class XChat(ChatAgent)`).
+2. List the API's exception types in `Backend.errors`; `describe_error()` must return text with one of the shared prefixes. A new prefix has to be added in
    **both** `INFRA_ERROR_PREFIXES` definitions, in `evaluation/runner.py` and `evaluation/metrics.py` (they are duplicated).
 3. Update `PROVIDERS`, `provider()`, `has_credentials()`, `current_model()` and `make_agent()`.
 4. Write a fake client in `tests/fake_client.py` and add a "with tools it equals keep_z" test to `test_all.py`.

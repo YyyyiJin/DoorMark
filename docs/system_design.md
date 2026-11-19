@@ -14,9 +14,10 @@ flowchart LR
     API[Children / measurements / forecast /<br/>reference / accuracy / demo API]
     CHATAPI[Chat API<br/>/api/chat + chat tools]
   end
-  CHAT[chat.py<br/>chat assistant, tool-use loop]
+  CHAT[chat.py<br/>chat assistant]
   DB[(SQLite<br/>backend/data/app.db)]
-  AGENT[agent.py<br/>LLM agent, tool-use loop]
+  AGENT[agent.py<br/>forecast agent]
+  PROV[providers.py<br/>run_tool_loop + backends]
   TOOLS[tools.py<br/>tool schemas, tiers 0-4, run_tool]
   RET[retrieval.py<br/>similar-trajectory search]
   GR[growth_ref.py<br/>WHO / CDC LMS z-scores]
@@ -30,7 +31,7 @@ flowchart LR
   UI --> API
   UI -- conversation --> CHATAPI
   CHATAPI --> CHAT
-  CHAT <--> LLM
+  CHAT --> PROV
   CHAT -- tools call the same endpoint functions --> API
   AUTH --> DB
   API --> DB
@@ -38,7 +39,8 @@ flowchart LR
   API --> BASE
   API -- demo data --> NB
   AGENT --> TOOLS
-  AGENT <--> LLM
+  AGENT --> PROV
+  PROV <--> LLM
   TOOLS --> GR
   TOOLS --> RET
   BASE --> RET
@@ -59,8 +61,8 @@ flowchart LR
 |---|---|---|
 | Web UI | `frontend/index.html`, `app.js`, `style.css` | Login screen, child list, measurement table, forecast cards above the growth chart, accuracy page, chat assistant panel. No build step; installable as a PWA. |
 | App server | `backend/app.py` | FastAPI. Serves the UI and a JSON API. Stores accounts, children and measurements in SQLite. |
-| Agent | `backend/agent.py` | One agent class per provider (Claude, Gemini, Ollama) with the same prompts, tools, tiers and output validation. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
-| Chat assistant | `backend/chat.py` (+ chat tools in `app.py`) | Tool-use loop for each provider that lets a parent add and look up data in plain language. Its tools call the app's own endpoint functions. See "Chat assistant" below. |
+| Agent | `backend/agent.py` | One forecast agent (`ForecastAgent`) that runs on any provider backend (Claude, Gemini, Ollama) from `backend/providers.py` through the shared `run_tool_loop()`, so prompts, tools, tiers, loop rules and output validation are the same by construction. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
+| Chat assistant | `backend/chat.py` (+ chat tools in `app.py`) | One chat agent (`ChatAgent`) on the same loop and backends that lets a parent add and look up data in plain language. Its tools call the app's own endpoint functions. See "Chat assistant" below. |
 | Growth tools | `backend/tools.py` | Tool schemas for the agent, grouped into tiers 0-4 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
 | Growth maths | `backend/growth_ref.py` | The only z-score implementation: LMS maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables from `backend/data/lms_tables.json`. Both the tools and the baselines call it. |
 | Retrieval | `backend/retrieval.py` | Finds the k children in the Berkeley dev split whose z-score history is most like this child's around the current age and reports how their z-scores changed up to each target age. Used by the tier 4 tool `find_similar_children` and the `knn_z` baseline. The pool is the dev split only, and the evaluation runner excludes the child being forecast, so retrieval never sees test children or the answer. |
