@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 import anthropic
 
+# Some of these are only re-exported: app.py, the notebook and the tests import them from `agent`.
 from providers import (GEMINI_API_VERSION, GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_HOST, OLLAMA_MODEL,  # noqa: F401
                        AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn, _GEMINI_LIMITER,
                        _Http, _resolved_gemini_model, gemini_client, gemini_thinking_off_options, list_gemini_models,
