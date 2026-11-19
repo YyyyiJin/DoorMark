@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_notebook_runs_with_fake_agent():
     nb = nbformat.read(ROOT / "notebooks" / "evaluation.ipynb", 4)
-    i = next(k for k, c in enumerate(nb.cells) if "from agent import" in c.source)
+    i = next(k for k, c in enumerate(nb.cells) if "from agents.agent import" in c.source)
     nb.cells.insert(i + 1, nbformat.v4.new_code_cell(
         'import os, sys\n'
         'os.environ["ANTHROPIC_API_KEY"] = "fake"\n'

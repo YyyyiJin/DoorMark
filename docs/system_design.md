@@ -60,13 +60,13 @@ flowchart LR
 | Component | File(s) | Role |
 |---|---|---|
 | Web UI | `frontend/index.html`, `app.js`, `style.css` | Login screen, child list, measurement table, forecast cards above the growth chart, accuracy page, chat assistant panel. No build step; installable as a PWA. |
-| App server | `backend/app.py` + `storage.py`, `accounts.py`, `api.py`, `chat_api.py` | FastAPI. Serves the UI and a JSON API (one router per module). Stores accounts, children and measurements in SQLite (`storage.py`). |
-| Agent | `backend/agent.py` | One forecast agent (`ForecastAgent`) that runs on any provider backend (Claude, Gemini, Ollama) from `backend/providers/` through the shared `run_tool_loop()`, so prompts, tools, tiers, loop rules and output validation are the same by construction. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
-| Chat assistant | `backend/chat.py` (+ chat tools in `chat_api.py`) | One chat agent (`ChatAgent`) on the same loop and backends that lets a parent add and look up data in plain language. Its tools call the app's own endpoint functions. See "Chat assistant" below. |
-| Growth tools | `backend/tools.py` | Tool schemas for the agent, grouped into tiers 0-4 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
-| Growth maths | `backend/growth_ref.py` | The only z-score implementation: LMS maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables from `backend/data/lms_tables.json`. Both the tools and the baselines call it. |
-| Retrieval | `backend/retrieval.py` | Finds the k children in the Berkeley dev split whose z-score history is most like this child's around the current age and reports how their z-scores changed up to each target age. Used by the tier 4 tool `find_similar_children` and the `knn_z` baseline. The pool is the dev split only, and the evaluation runner excludes the child being forecast, so retrieval never sees test children or the answer. |
-| Baselines | `backend/baselines.py` | `keep_z` (stay on the same percentile) and two variants, plus the retrieval baseline `knn_z` (last z + neighbours' mean z change, no LLM). The app falls back to `keep_z` when no model is available or the agent's answer is invalid, and says so. |
+| App server | `backend/app.py` + `backend/web/` (`storage.py`, `accounts.py`, `api.py`, `chat_api.py`) | FastAPI. Serves the UI and a JSON API (one router per module). Stores accounts, children and measurements in SQLite (`storage.py`). |
+| Agent | `backend/agents/agent.py` | One forecast agent (`ForecastAgent`) that runs on any provider backend (Claude, Gemini, Ollama) from `backend/agents/providers/` through the shared `run_tool_loop()`, so prompts, tools, tiers, loop rules and output validation are the same by construction. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
+| Chat assistant | `backend/agents/chat.py` (+ chat tools in `chat_api.py`) | One chat agent (`ChatAgent`) on the same loop and backends that lets a parent add and look up data in plain language. Its tools call the app's own endpoint functions. See "Chat assistant" below. |
+| Growth tools | `backend/agents/tools.py` | Tool schemas for the agent, grouped into tiers 0-4 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
+| Growth maths | `backend/growth/growth_ref.py` | The only z-score implementation: LMS maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables from `backend/data/lms_tables.json`. Both the tools and the baselines call it. |
+| Retrieval | `backend/growth/retrieval.py` | Finds the k children in the Berkeley dev split whose z-score history is most like this child's around the current age and reports how their z-scores changed up to each target age. Used by the tier 4 tool `find_similar_children` and the `knn_z` baseline. The pool is the dev split only, and the evaluation runner excludes the child being forecast, so retrieval never sees test children or the answer. |
+| Baselines | `backend/growth/baselines.py` | `keep_z` (stay on the same percentile) and two variants, plus the retrieval baseline `knn_z` (last z + neighbours' mean z change, no LLM). The app falls back to `keep_z` when no model is available or the agent's answer is invalid, and says so. |
 | Evaluation | `backend/evaluation/`, `notebooks/evaluation.ipynb` | Hidden-future tasks on the Berkeley Growth Study (`backend/data/berkeley.csv`), resumable runs, metrics with child-level bootstrap CIs. Writes `results/<run>/` and `results/latest_summary.json`, which the app's Accuracy page shows. The app's "load demo data" button also reads two children through `evaluation/tasks.py`. |
 
 ## Accounts and data storage
@@ -140,7 +140,7 @@ A side panel lets a parent add data and ask questions in plain language. It uses
 forecast agent and adds no storage: the browser keeps the conversation and sends it with each message.
 
 1. The browser posts the conversation (last 20 messages are used) and the open child's id to `POST /api/chat`.
-2. `backend/chat.py` runs the shared tool-use loop from `backend/providers/` (at most 8 model calls). Its tools are registered in `chat_api.py` and call the
+2. `backend/agents/chat.py` runs the shared tool-use loop from `backend/agents/providers/` (at most 8 model calls). Its tools are registered in `chat_api.py` and call the
    same endpoint functions as the web forms, so every chat action is validated and limited to the logged-in account
    exactly like the forms. There are no delete tools.
 3. The response holds the reply text and one action card per change (e.g. "Measurement added"); the browser shows the

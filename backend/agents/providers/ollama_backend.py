@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 
-from error_codes import OLLAMA_ERROR, run_error
+from agents.error_codes import OLLAMA_ERROR, run_error
 
 from .loop import Backend, Conversation, ToolCall, Turn
 

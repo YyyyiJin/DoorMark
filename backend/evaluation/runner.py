@@ -9,10 +9,10 @@ import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-import growth_ref as gr
-from error_codes import INVALID_FORECAST, is_infra_error, run_error  # is_infra_error is also used by the tests
-from baselines import BASELINES, baseline_forecast
-from retrieval import exclude_children
+from growth import growth_ref as gr
+from agents.error_codes import INVALID_FORECAST, is_infra_error, run_error  # is_infra_error is also used by the tests
+from growth.baselines import BASELINES, baseline_forecast
+from growth.retrieval import exclude_children
 from evaluation.tasks import Task
 
 def score_rows(task: Task, method: str, rep: int, forecast: dict) -> list[dict]:
@@ -90,7 +90,7 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
               method_name: str | None = None, agent_factory=None, log_path: Path | None = None,
               progress: bool = True) -> dict:
     """Run the LLM agent at one tool tier. `agent_factory(tier)` lets tests inject a fake client."""
-    from agent import make_agent
+    from agents.agent import make_agent
 
     method = method_name or f"agent_tier{tier}"
     factory = agent_factory or (lambda t: make_agent(tier=t))

@@ -36,7 +36,7 @@ cp .env.example .env                                    # then put your API key 
 - Versions in `requirements.txt` are pinned (the ones used for the committed results). Run the tests before upgrading
   any dependency.
 - `.env` is in `.gitignore`: **never commit it**. The app and the notebook read `.env` in the repository root;
-  variables already exported in the shell win over `.env` (see `load_dotenv()` in `backend/providers/env.py`).
+  variables already exported in the shell win over `.env` (see `load_dotenv()` in `backend/agents/providers/env.py`).
 - You can develop without any key: the app falls back to the keep-percentile baseline, and the tests use fake clients
   with no network access.
 
@@ -49,7 +49,7 @@ cp .env.example .env                                    # then put your API key 
 | `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini model. If the key cannot use it, an available flash model is picked automatically and a message is printed | `GeminiBackend` |
 | `TINYTREND_GEMINI_RPM` | `8` | Maximum requests in any 60 s window (free keys have a low limit; a paid key can use e.g. 60). Requests go out at once while there is room; in the app 2 slots are kept for chat replies. `<= 0` disables the limit | `RateLimiter` |
 | `TINYTREND_GEMINI_RETRIES` | `6` | Retries on HTTP 429/5xx | `GeminiBackend` |
-| `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `providers/gemini_backend.py` |
+| `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `agents/providers/gemini_backend.py` |
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
 | `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
 | `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
@@ -63,10 +63,10 @@ cp .env.example .env                                    # then put your API key 
 List the Gemini models your key can use:
 
 ```bash
-cd backend && python agent.py --list-models
+cd backend && python -m agents.agent --list-models
 ```
 
-Running `python agent.py` with no arguments makes one tier 2 forecast for a small built-in example with the current
+Running `python -m agents.agent` with no arguments makes one tier 2 forecast for a small built-in example with the current
 provider and prints the full result, which is a quick way to check the key and the network.
 
 ### 2.2 Local Ollama (free)
@@ -83,8 +83,8 @@ rate and the model name next to any result.
 
 ## 3. Running the app
 
-**Start it from inside `backend/`.** The backend modules import each other by top-level name (`import growth_ref`,
-`from agent import ...`); they are not a Python package:
+**Start it from inside `backend/`.** `backend/` itself is not a package: its folders `growth/`, `agents/`, `web/`
+and `evaluation/` are imported from there (`from growth import growth_ref`, `from agents.agent import ...`):
 
 ```bash
 cd backend
@@ -152,20 +152,23 @@ the reference tables); height 30-230 cm, weight 0.5-250 kg; a forecast target be
 
 ```
 backend/
-  app.py              FastAPI app: includes the routers below and serves the front end (static files)
-  storage.py          SQLite connection and schema; owned_child() / owned_record() / child_records()
-  accounts.py         sign-up, log-in, sessions, account changes; current_user()
-  api.py              children and measurement CRUD, forecasts, reference curves, accuracy, demo data
-  chat_api.py         the chat assistant's tools (they call api.py's endpoint functions) and /api/chat
-  providers/          loop.py: the one tool-use loop (run_tool_loop), Turn, Backend; anthropic_backend.py,
+  app.py              FastAPI app: includes the routers in web/ and serves the front end (static files)
+  growth/             growth curves and baselines (no LLM)
+    growth_ref.py     LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
+    baselines.py      keep_z / keep_z_mean3 / z_trend, the non-LLM baselines, plus knn_z (retrieval)
+    retrieval.py      similar-trajectory search over the Berkeley dev split (tier 4 tool and knn_z)
+  agents/             the LLM agents
+    agent.py          forecast agent (ForecastAgent + one thin class per provider), prompts, validation, provider selection
+    chat.py           chat assistant: tool registry, system prompt, ChatAgent on the shared loop
+    tools.py          tool schemas for the agent, TIERS, the run_tool() executor, the submit_forecast output schema
+    error_codes.py    error conventions: run error codes (infrastructure vs invalid output), tool error format
+    providers/        loop.py: the one tool-use loop (run_tool_loop), Turn, Backend; anthropic_backend.py,
                       gemini_backend.py (rate limiter, retries), ollama_backend.py; env.py: .env loading
-  agent.py            forecast agent (ForecastAgent + one thin class per provider), prompts, validation, provider selection
-  chat.py             chat assistant: tool registry, system prompt, ChatAgent on the shared loop
-  error_codes.py      error conventions: run error codes (infrastructure vs invalid output), tool error format
-  tools.py            tool schemas for the agent, TIERS, the run_tool() executor, the submit_forecast output schema
-  growth_ref.py       LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
-  baselines.py        keep_z / keep_z_mean3 / z_trend, the non-LLM baselines, plus knn_z (retrieval)
-  retrieval.py        similar-trajectory search over the Berkeley dev split (tier 4 tool and knn_z)
+  web/                the app server's parts (FastAPI routers)
+    storage.py        SQLite connection and schema; owned_child() / owned_record() / child_records()
+    accounts.py       sign-up, log-in, sessions, account changes; current_user()
+    api.py            children and measurement CRUD, forecasts, reference curves, accuracy, demo data
+    chat_api.py       the chat assistant's tools (they call api.py's endpoint functions) and /api/chat
   data_prep.py        re-downloads Berkeley and rebuilds the LMS tables (reproduces data/ byte for byte)
   data/
     berkeley.csv      Berkeley Growth Study (136 children, 0-21 y)
@@ -195,7 +198,7 @@ docs/                 design doc, this guide, screenshots
 
 ## 5. Core modules
 
-### 5.1 growth_ref.py: the single source of all arithmetic
+### 5.1 growth/growth_ref.py: the single source of all arithmetic
 
 - LMS method: `compute_zscore()`, `value_from_zscore()`, `lms()`. Ages are always in **months**.
 - Reference switch: WHO below 24 months, CDC from 24 months (`SWITCH_AGE_M = 24.0`); `reference="who"|"cdc"` overrides it.
@@ -206,7 +209,7 @@ docs/                 design doc, this guide, screenshots
 - Both the tools and the baselines call these functions, so accuracy differences between methods cannot come from
   different arithmetic. **Do not write a second z-score implementation anywhere else.**
 
-### 5.2 tools.py: tools and tiers
+### 5.2 agents/tools.py: tools and tiers
 
 | Tier | Tools |
 |---|---|
@@ -222,9 +225,9 @@ docs/                 design doc, this guide, screenshots
   tool error (`{"error": ...}`, see section 5.8) for the model instead of crashing the loop.
 - The app's front end offers agent tiers 0/1/2/4 (see `METHODS` in `frontend/app.js`); the API accepts 0-4.
 
-### 5.3 agent.py and providers/: the agent loop
+### 5.3 agents/agent.py and agents/providers/: the agent loop
 
-The tool-use loop exists **once**, in `providers.run_tool_loop()` (`providers/loop.py`). Both agents are written once on top of it:
+The tool-use loop exists **once**, in `providers.run_tool_loop()` (`agents/providers/loop.py`). Both agents are written once on top of it:
 `agent.ForecastAgent` (the forecast) and `chat.ChatAgent` (the assistant). Each only says what to do with a model turn
 (run the tools, check `submit_forecast`, send a reminder, or stop). A provider is a `Backend` that only knows its API:
 
@@ -269,7 +272,7 @@ code is an invalid model output.
 `make_agent(tier, use_fallbacks)` picks the class from `provider()`; `has_credentials()` says whether the current
 provider can be used (for Ollama it actually probes `/api/tags`).
 
-### 5.4 baselines.py
+### 5.4 growth/baselines.py
 
 | Method | Rule |
 |---|---|
@@ -281,7 +284,7 @@ provider can be used (for Ollama it actually probes `/api/tags`).
 When L < 0 an LMS curve has an upper bound on z of `1/(-L·S)`; extrapolations are capped at 95 % of it so they never
 become infinite. The app uses `keep_z` when no model is available or the agent's answer is invalid.
 
-### 5.4.1 retrieval.py: similar-trajectory search (RAG)
+### 5.4.1 growth/retrieval.py: similar-trajectory search (RAG)
 
 `find_similar(sex, records, measure, target_ages, k=5)` compares the child's z-scores at its last visit and 6 and 12
 months earlier (weights 2/1/1, linear interpolation between visits at most 13 months apart) with every pool child of
@@ -300,9 +303,9 @@ the mean and SD of those changes.
 
 ### 5.5 The app server and the database
 
-`app.py` only puts the server together. The endpoints are FastAPI routers: `accounts.py` (log-in, sessions),
+`app.py` only puts the server together. The endpoints are FastAPI routers in `web/`: `accounts.py` (log-in, sessions),
 `api.py` (children, measurements, forecasts, reference curves, accuracy, demo data) and `chat_api.py` (chat).
-A new group of endpoints gets its own module with a `router = APIRouter()`, added to the loop in `app.py`.
+A new group of endpoints gets its own module in `web/` with a `router = APIRouter()`, added to the loop in `app.py`.
 
 The schema is in [system_design.md](system_design.md#accounts-and-data-storage). What matters when developing:
 
@@ -332,7 +335,7 @@ The schema is in [system_design.md](system_design.md#accounts-and-data-storage).
 - To offer another method, add `{id, label, body: {method, tier}, color, agent}` to the `METHODS` array (`agent: true` for AI
   versions; `menu: true` puts a non-AI method in the dropdown too).
 
-### 5.7 chat.py: the chat assistant
+### 5.7 agents/chat.py: the chat assistant
 
 A panel on the right of the app (the **✦ Assistant** button in the top bar; full screen on a phone) where a parent can
 add children and measurements and ask questions in plain language, e.g. "Leo was 102 cm and 16.5 kg today" or
@@ -373,9 +376,9 @@ add children and measurements and ask questions in plain language, e.g. "Leo was
   `"_action": {"title", "detail", "child_id"}` to its result; it is shown as a card and removed before the model sees
   the result. Add a test to `tests/test_chat.py`.
 
-### 5.8 error_codes.py: error conventions
+### 5.8 agents/error_codes.py: error conventions
 
-Every error text the agents produce, and how it is classified, is defined in `backend/error_codes.py`. There are
+Every error text the agents produce, and how it is classified, is defined in `backend/agents/error_codes.py`. There are
 three kinds of errors, each with one format:
 
 | Kind | Where | Format | Built with |
@@ -521,8 +524,8 @@ Run the full test suite before every commit.
 
 ### 8.2 Add a model provider
 
-1. Write a `Backend` subclass in a new `providers/<name>_backend.py` (the methods in section 5.3) and export it from
-   `providers/__init__.py`. Do not write a loop: the forecast
+1. Write a `Backend` subclass in a new `agents/providers/<name>_backend.py` (the methods in section 5.3) and export
+   it from `agents/providers/__init__.py`. Do not write a loop: the forecast
    agent and the chat get it from `run_tool_loop()`. Then add a thin class in `agent.py`
    (`class XGrowthAgent(ForecastAgent)` that builds the backend) and one in `chat.py` (`class XChat(ChatAgent)`).
 2. List exactly the provider's own failure types in `Backend.errors`: the SDK's API errors, plus the HTTP library's
@@ -578,6 +581,6 @@ the Children page (1280 px wide), the Accuracy page, and the Children page on a 
 | `ModuleNotFoundError: No module named 'growth_ref'` | The server was not started from `backend/`; see section 3 |
 | The app says "No model available for provider 'ollama'" | With no key the provider defaults to Ollama, which is not running; put a key in `.env` and set `TINYTREND_PROVIDER` |
 | Gemini keeps returning 429 | Free-tier limit; lower `TINYTREND_GEMINI_RPM` or wait for the quota, then re-run (the notebook resumes) |
-| "Gemini model '...' is not available for this key" | It switched models automatically; run `python agent.py --list-models` and set `TINYTREND_GEMINI_MODEL` |
+| "Gemini model '...' is not available for this key" | It switched models automatically; run `python -m agents.agent --list-models` and set `TINYTREND_GEMINI_MODEL` |
 | The evaluation stops after 5 API/server errors in a row | Check the network, key or Ollama; finished work is saved, so re-run the cell to continue |
 | A front-end change does not show | Rare (versioned URLs and no-cache); check that you edited the file under `frontend/` and the server is running |

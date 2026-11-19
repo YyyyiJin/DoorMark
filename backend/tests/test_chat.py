@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 def _fresh_app(tmp):
     os.environ["TINYTREND_DB"] = os.path.join(tmp, "app.db")
     try:
-        for m in ("app", "storage", "accounts", "api", "chat_api"):   # storage reads TINYTREND_DB at import
+        for m in ("app", "web.storage", "web.accounts", "web.api", "web.chat_api"):   # storage reads TINYTREND_DB at import
             sys.modules.pop(m, None)
         return importlib.import_module("app")
     finally:
@@ -82,8 +82,8 @@ def _setup(tmp):
 
 
 def test_chat_adds_measurement_on_every_provider():
-    import chat
-    from agent import RateLimiter
+    from agents import chat
+    from agents.agent import RateLimiter
     runners = {
         "anthropic": lambda: chat.AnthropicChat(client=FakeAnthropic()),
         "ollama": lambda: chat.OllamaChat(http=FakeOllamaHttp()),
@@ -108,7 +108,7 @@ def test_chat_adds_measurement_on_every_provider():
 
 
 def test_chat_tools_are_per_account_and_validated():
-    import chat
+    from agents import chat
     with tempfile.TemporaryDirectory() as tmp:
         mod, c, kid = _setup(tmp)
         ann = mod.db().execute("SELECT * FROM users WHERE username='ann'").fetchone()
@@ -153,7 +153,7 @@ def test_chat_endpoint_needs_login_and_model():
 
 
 def test_chat_prompt_lists_children_and_thinking_is_off():
-    import chat
+    from agents import chat
     with tempfile.TemporaryDirectory() as tmp:
         mod, c, kid = _setup(tmp)
         mod.chat_api.has_credentials = lambda: True

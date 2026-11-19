@@ -9,8 +9,8 @@ knn_z         : last z + the mean z change of the 5 most similar children in the
 """
 from __future__ import annotations
 
-import growth_ref as gr
-import retrieval
+from growth import growth_ref as gr
+from growth import retrieval
 
 BASELINES = ("keep_z", "keep_z_mean3", "z_trend")
 RETRIEVAL_BASELINES = ("knn_z",)

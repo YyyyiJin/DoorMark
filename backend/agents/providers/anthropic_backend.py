@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import anthropic
 
-from error_codes import API_ERROR, CONNECTION_ERROR, run_error
+from agents.error_codes import API_ERROR, CONNECTION_ERROR, run_error
 
 from .loop import Backend, Conversation, ToolCall, Turn
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
-from error_codes import STOP_CODES, TOO_MANY_TURNS, run_error
+from agents.error_codes import STOP_CODES, TOO_MANY_TURNS, run_error
 
 
 @dataclass

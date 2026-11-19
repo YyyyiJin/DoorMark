@@ -13,12 +13,12 @@ from dataclasses import dataclass, field
 
 import anthropic
 
-from providers import (GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_MODEL, AnthropicBackend, Backend, GeminiBackend,
+from agents.providers import (GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_MODEL, AnthropicBackend, Backend, GeminiBackend,
                        OllamaBackend, RateLimiter, Turn, gemini_client, list_gemini_models, ollama_available,
                        pick_gemini_model, run_tool_loop, _resolved_gemini_model)
-from providers import _GEMINI_LIMITER  # noqa: F401  (re-exported: app.py reserves chat slots through agent)
-from error_codes import INVALID_FORECAST, NO_SUBMIT, run_error, tool_error_message
-from tools import check_tier, run_tool, tools_for_tier
+from agents.providers import _GEMINI_LIMITER  # noqa: F401  (re-exported: app.py reserves chat slots through agent)
+from agents.error_codes import INVALID_FORECAST, NO_SUBMIT, run_error, tool_error_message
+from agents.tools import check_tier, run_tool, tools_for_tier
 
 DEFAULT_MODEL = os.environ.get("TINYTREND_MODEL", "claude-opus-5-5")
 DEFAULT_EFFORT = os.environ.get("TINYTREND_EFFORT", "medium")

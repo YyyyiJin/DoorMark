@@ -21,9 +21,9 @@ from typing import Callable
 
 import anthropic
 
-from agent import DEFAULT_MODEL, env_flag, provider
-from error_codes import bad_arguments, tool_error
-from providers import (GEMINI_RETRIES, AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn,
+from agents.agent import DEFAULT_MODEL, env_flag, provider
+from agents.error_codes import bad_arguments, tool_error
+from agents.providers import (GEMINI_RETRIES, AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn,
                        run_tool_loop)
 
 MAX_TURNS = 8

@@ -3,8 +3,9 @@
 Run:  cd backend && uvicorn app:app --reload
 Then open http://localhost:8000
 
-Modules: storage.py (database), accounts.py (log-in, sessions), api.py (children, measurements, forecasts),
-chat_api.py (chat assistant tools and /api/chat). This file only puts them together and serves the front end.
+The parts are in web/: storage.py (database), accounts.py (log-in, sessions), api.py (children, measurements,
+forecasts) and chat_api.py (chat assistant tools, /api/chat). This file only puts them together and serves the
+front end.
 """
 from __future__ import annotations
 
@@ -14,13 +15,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-import accounts
-import agent as agentmod
-import api
-import chat as chatmod  # noqa: F401  (tests replace chatmod.make_chat)
-import chat_api
-import storage
-from storage import db  # noqa: F401  (tests query the database through app.db())
+from agents import agent as agentmod
+from agents import chat as chatmod  # noqa: F401  (tests replace chatmod.make_chat)
+from web import accounts, api, chat_api, storage
+from web.storage import db  # noqa: F401  (tests query the database through app.db())
 
 ROOT = Path(__file__).resolve().parents[1]
 

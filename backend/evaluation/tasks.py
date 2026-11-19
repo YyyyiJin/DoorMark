@@ -15,7 +15,7 @@ import random
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-import growth_ref as gr
+from growth import growth_ref as gr
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "berkeley.csv"
 DEFAULT_CUTOFFS_YEARS = (0.75, 1.25, 4, 7, 10, 12, 14, 16)

@@ -11,7 +11,7 @@ from contextlib import closing
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from storage import db
+from web.storage import db
 
 SESSION_COOKIE = "tt_session"
 SESSION_DAYS = 30

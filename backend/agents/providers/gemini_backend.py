@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from error_codes import API_ERROR, CONNECTION_ERROR, run_error
+from agents.error_codes import API_ERROR, CONNECTION_ERROR, run_error
 
 from .loop import Backend, Conversation, ToolCall, Turn
 
@@ -171,7 +171,7 @@ class GeminiBackend(Backend):
         if not new or new == self.model:
             return False
         print(f"Gemini model '{self.model}' is not available for this key; using '{new}' instead "
-              f"(set TINYTREND_GEMINI_MODEL to choose; `python agent.py --list-models` lists the options)", flush=True)
+              f"(set TINYTREND_GEMINI_MODEL to choose; `python -m agents.agent --list-models` lists the options)", flush=True)
         _resolved_gemini_model[self.model] = new
         self.model = new
         return True

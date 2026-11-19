@@ -34,8 +34,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-import growth_ref as gr  # noqa: E402
-from baselines import BASELINES  # noqa: E402
+from growth import growth_ref as gr  # noqa: E402
+from growth.baselines import BASELINES  # noqa: E402
 from evaluation import metrics as M  # noqa: E402
 from evaluation.runner import run_baselines  # noqa: E402
 from evaluation.tasks import add_noise, build_adult_tasks, build_tasks, shuffle_histories  # noqa: E402

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 
-def load_dotenv(path: Path = Path(__file__).resolve().parents[2] / ".env") -> None:
+def load_dotenv(path: Path = Path(__file__).resolve().parents[3] / ".env") -> None:
     """Read KEY=value lines from the repo's .env file (gitignored). Variables already set in the shell win."""
     if not path.exists():
         return
