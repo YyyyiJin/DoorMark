@@ -17,7 +17,7 @@ from providers import (GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_MODEL, AnthropicBack
                        OllamaBackend, RateLimiter, Turn, gemini_client, list_gemini_models, ollama_available,
                        pick_gemini_model, run_tool_loop, _resolved_gemini_model)
 from providers import _GEMINI_LIMITER  # noqa: F401  (re-exported: app.py reserves chat slots through agent)
-from error_codes import INVALID_FORECAST, NO_SUBMIT, STOP_CODES, TOO_MANY_TURNS, run_error, tool_error_message
+from error_codes import INVALID_FORECAST, NO_SUBMIT, run_error, tool_error_message
 from tools import check_tier, run_tool, tools_for_tier
 
 DEFAULT_MODEL = os.environ.get("TINYTREND_MODEL", "claude-opus-5-5")
@@ -139,12 +139,7 @@ class ForecastAgent:
         out = run_tool_loop(self.backend, conv, handle, MAX_TURNS)
         res.turns, res.served_model = out.turns, out.served_model
         res.input_tokens, res.output_tokens = out.input_tokens, out.output_tokens
-        if out.error:
-            res.error = out.error
-        elif out.stop:
-            res.error = run_error(STOP_CODES[out.stop], out.stop_detail)
-        elif out.too_many_turns:
-            res.error = run_error(TOO_MANY_TURNS)
+        res.error = out.run_error() or res.error   # res.error: set by handle() (invalid forecast, no submit)
         res.seconds = round(time.time() - t0, 2)
         return res
 

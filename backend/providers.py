@@ -26,7 +26,7 @@ from typing import Callable
 
 import anthropic
 
-from error_codes import API_ERROR, CONNECTION_ERROR, OLLAMA_ERROR, run_error
+from error_codes import API_ERROR, CONNECTION_ERROR, OLLAMA_ERROR, STOP_CODES, TOO_MANY_TURNS, run_error
 
 
 def load_dotenv(path: Path = Path(__file__).resolve().parents[1] / ".env") -> None:
@@ -84,6 +84,16 @@ class LoopOutcome:
     stop_detail: str | None = None
     error: str | None = None         # infrastructure run error (error_codes.INFRA_CODES)
     too_many_turns: bool = False
+
+    def run_error(self) -> str | None:
+        """Why the loop ended without the handler finishing it, as a run error; None if the handler finished it."""
+        if self.error:
+            return self.error
+        if self.stop:
+            return run_error(STOP_CODES[self.stop], self.stop_detail)
+        if self.too_many_turns:
+            return run_error(TOO_MANY_TURNS)
+        return None
 
 
 class Backend:
