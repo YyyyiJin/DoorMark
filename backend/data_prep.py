@@ -36,10 +36,10 @@ def download_berkeley(dest: Path = DATA_DIR / "berkeley.csv") -> "pd.DataFrame":
             raw = _fetch(url)
             print(f"downloaded {len(raw):,} bytes from {url}")
             break
-        except Exception as e:  # try the next source
+        except OSError as e:  # network, HTTP (urllib.error.URLError) or timeout error: try the next source
             err = e
     if raw is None:
-        raise RuntimeError(f"could not download the Berkeley data: {err}")
+        raise RuntimeError(f"could not download the Berkeley data: {err}") from err
 
     with tempfile.NamedTemporaryFile(suffix=".rda") as f:
         f.write(raw)

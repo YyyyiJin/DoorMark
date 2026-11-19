@@ -147,7 +147,7 @@ def run_tool_loop(backend: Backend, conv: Conversation, handle: Callable[[Turn],
 
 # ---------------------------------------------------------------- Anthropic
 class AnthropicBackend(Backend):
-    errors = (anthropic.APIStatusError, anthropic.APIConnectionError)
+    errors = (anthropic.APIError,)   # status, connection, timeout and malformed-response errors of the SDK
 
     def __init__(self, client, model: str, max_tokens: int, effort: str, thinking: bool, fallbacks: bool):
         self.client, self.model, self.max_tokens, self.effort = client, model, max_tokens, effort
@@ -193,7 +193,9 @@ class AnthropicBackend(Backend):
     def describe_error(self, e):
         if isinstance(e, anthropic.APIStatusError):
             return run_error(API_ERROR, f"HTTP {e.status_code}: {getattr(e, 'message', e)}")
-        return run_error(CONNECTION_ERROR, e)
+        if isinstance(e, anthropic.APIConnectionError):   # includes timeouts
+            return run_error(CONNECTION_ERROR, e)
+        return run_error(API_ERROR, e)
 
 
 # ---------------------------------------------------------------- Ollama (free, local)
@@ -251,7 +253,7 @@ def ollama_available(timeout: float = 1.5) -> bool:
 
 
 class OllamaBackend(Backend):
-    errors = (OSError, ValueError)   # connection problems, HTTP errors, bad JSON
+    errors = (OSError, json.JSONDecodeError)   # connection problems and HTTP errors (_Http raises OSError), bad JSON
 
     def __init__(self, model: str | None = None, host: str | None = None, http=None):
         self.model = model or os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)
@@ -348,7 +350,7 @@ def _retry_delay(e, attempt: int) -> float:
         for d in (e.details or {}).get("error", {}).get("details", []):
             if str(d.get("@type", "")).endswith("RetryInfo") and d.get("retryDelay"):
                 return float(str(d["retryDelay"]).rstrip("s")) + 1
-    except Exception:
+    except (AttributeError, TypeError, ValueError):   # unexpected shape of the error details: use the back-off
         pass
     return min(120.0, 5.0 * 2 ** attempt)
 
@@ -402,9 +404,12 @@ class GeminiBackend(Backend):
 
     def __init__(self, model: str | None = None, client=None, limiter: RateLimiter | None = None,
                  retries: int = GEMINI_RETRIES, sleep=time.sleep, thinking: bool = True, priority: bool = False):
+        import httpx
         from google.genai import errors, types
         self.types, self._api_errors = types, errors
-        self.errors = (errors.APIError, OSError)
+        # APIError: the API answered with an error. httpx.TransportError: no answer (network, timeout); the SDK
+        # sends requests with httpx and does not wrap these, and they are not OSError.
+        self.errors = (errors.APIError, httpx.TransportError, OSError)
         self.limiter = limiter or _GEMINI_LIMITER
         self.retries, self.sleep, self.priority = retries, sleep, priority
         self.client = client or gemini_client()
@@ -448,7 +453,7 @@ class GeminiBackend(Backend):
             return False
         try:
             new = pick_gemini_model(list_gemini_models(self.client))
-        except Exception:
+        except self.errors:   # cannot list the models either: keep the 404, which is reported as an api error
             return False
         if not new or new == self.model:
             return False
