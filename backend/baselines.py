@@ -10,23 +10,14 @@ knn_z         : last z + the mean z change of the 5 most similar children in the
 from __future__ import annotations
 
 import growth_ref as gr
+import retrieval
 
 BASELINES = ("keep_z", "keep_z_mean3", "z_trend")
 RETRIEVAL_BASELINES = ("knn_z",)
 
 
-def _z_history(sex: str, records: list[dict], measure: str) -> list[tuple[float, float]]:
-    key = "height_cm" if measure == "height" else "weight_kg"
-    out = []
-    for r in sorted(records, key=lambda r: r["age_months"]):
-        v = r.get(key)
-        if v:
-            out.append((r["age_months"], gr.compute_zscore(sex, r["age_months"], measure, v)["z"]))
-    return out
-
-
 def predict_baseline(method: str, sex: str, records: list[dict], measure: str, target_age_months: float) -> float | None:
-    zs = _z_history(sex, records, measure)
+    zs = gr.z_series(sex, records, measure)
     if not zs:
         return None
     if method == "keep_z":
@@ -47,7 +38,6 @@ def predict_baseline(method: str, sex: str, records: list[dict], measure: str, t
             z = last[-1][1] + 0.5 * slope * (target_age_months - last[-1][0])
             z = max(-4.0, min(4.0, z))  # long horizons can extrapolate the trend off the chart
     elif method == "knn_z":
-        import retrieval
         z = zs[-1][1]
         try:
             s = retrieval.find_similar(sex, records, measure, [target_age_months])["summary"][0]
@@ -69,10 +59,5 @@ def baseline_forecast(method: str, sex: str, records: list[dict], target_ages: l
     for t in target_ages:
         h = predict_baseline(method, sex, records, "height", t)
         w = predict_baseline(method, sex, records, "weight", t)
-        hc = gr.height_category(gr.compute_zscore(sex, t, "height", h)["z"]) if h else "unknown"
-        bc = "unknown"
-        if h and w and t >= gr.SWITCH_AGE_M:
-            bc = gr.bmi_category(gr.compute_zscore(sex, t, "bmi", w / (h / 100) ** 2)["z"])
-        preds.append({"target_age_months": t, "height_cm": h, "weight_kg": w,
-                      "height_category": hc, "bmi_category": bc})
+        preds.append({"target_age_months": t, "height_cm": h, "weight_kg": w, **gr.categories(sex, t, h, w)})
     return {"method": method, "predictions": preds, "explanation": None, "valid": True}

@@ -24,6 +24,7 @@ MEASURES = ("height", "weight", "bmi")
 SEXES = ("male", "female")
 MIN_AGE_M, MAX_AGE_M = 0.0, 240.0
 SWITCH_AGE_M = 24.0
+MEASURE_KEY = {"height": "height_cm", "weight": "weight_kg"}   # record field of each measured quantity
 _ND = NormalDist()
 
 
@@ -54,9 +55,6 @@ def _check(sex: str, measure: str, age_months: float, reference: str | None) -> 
         raise GrowthRefError("WHO table in this tool only covers 0-24 months")
     if ref == "cdc" and age_months < SWITCH_AGE_M:
         raise GrowthRefError("CDC table in this tool only covers 24-240 months")
-    if measure == "bmi" and ref == "who":
-        # Table exists but BMI flags are only defined >= 2 y in this project.
-        pass
     return ref
 
 
@@ -101,6 +99,22 @@ def value_from_zscore(sex: str, age_months: float, measure: str, z: float, refer
             raise GrowthRefError("z is outside the range the LMS curve can invert")
         v = M * base ** (1 / L)
     return {"value": v, "percentile": 100 * _ND.cdf(z), "reference": ref}
+
+
+def z_series(sex: str, records: list[dict], measure: str) -> list[tuple[float, float]]:
+    """(age_months, z) of one measure over a child's records, oldest first. Records without that measure, or with a
+    value the reference cannot score (e.g. an age beyond 240 months), are skipped."""
+    out = []
+    for r in sorted(records, key=lambda r: r["age_months"]):
+        v = r.get(MEASURE_KEY[measure])
+        if not v:
+            continue
+        age = float(r["age_months"])
+        try:
+            out.append((age, compute_zscore(sex, age, measure, float(v))["z"]))
+        except GrowthRefError:
+            continue
+    return out
 
 
 def percentile_to_z(p: float) -> float:
@@ -155,6 +169,20 @@ def bmi_category(z: float) -> str:
     return "healthy"
 
 
+def bmi(height_cm: float, weight_kg: float) -> float:
+    return weight_kg / (height_cm / 100) ** 2
+
+
+def categories(sex: str, age_months: float, height_cm: float | None, weight_kg: float | None) -> dict:
+    """Height and BMI category of one measurement; "unknown" without a height, and for BMI before 24 months."""
+    out = {"height_category": "unknown", "bmi_category": "unknown"}
+    if height_cm:
+        out["height_category"] = height_category(compute_zscore(sex, age_months, "height", height_cm)["z"])
+    if height_cm and weight_kg and age_months >= SWITCH_AGE_M:
+        out["bmi_category"] = bmi_category(compute_zscore(sex, age_months, "bmi", bmi(height_cm, weight_kg))["z"])
+    return out
+
+
 def check_growth_flags(sex: str, age_months: float, height_cm: float | None = None, weight_kg: float | None = None,
                        previous: dict | None = None) -> dict:
     """Threshold-based screening flags. `previous` = {age_months, height_cm?, weight_kg?} to detect jumps."""
@@ -171,17 +199,17 @@ def check_growth_flags(sex: str, age_months: float, height_cm: float | None = No
         if wz < Z_P3:
             out["flags"].append(f"weight-for-age below 3rd centile (z={wz:.2f})")
     if height_cm and weight_kg and age_months >= SWITCH_AGE_M:
-        bmi = weight_kg / (height_cm / 100) ** 2
-        bz = compute_zscore(sex, age_months, "bmi", bmi)["z"]
-        out["bmi"] = round(bmi, 2)
+        b = bmi(height_cm, weight_kg)
+        bz = compute_zscore(sex, age_months, "bmi", b)["z"]
+        out["bmi"] = round(b, 2)
         out["bmi_z"] = round(bz, 3)
         out["bmi_category"] = bmi_category(bz)
         if out["bmi_category"] != "healthy":
             out["flags"].append(f"BMI {out['bmi_category']} (z={bz:.2f})")
     if previous:
         pa = previous.get("age_months")
-        for m, key in (("height", "height_cm"), ("weight", "weight_kg")):
-            pv, cv = previous.get(key), {"height": height_cm, "weight": weight_kg}[m]
+        for m, cv in (("height", height_cm), ("weight", weight_kg)):
+            pv = previous.get(MEASURE_KEY[m])
             if pa is None or not pv or not cv:
                 continue
             pz = compute_zscore(sex, pa, m, pv)["z"]

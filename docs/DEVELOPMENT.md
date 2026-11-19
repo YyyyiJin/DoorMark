@@ -195,6 +195,9 @@ docs/                 design doc, this guide, screenshots
 - LMS method: `compute_zscore()`, `value_from_zscore()`, `lms()`. Ages are always in **months**.
 - Reference switch: WHO below 24 months, CDC from 24 months (`SWITCH_AGE_M = 24.0`); `reference="who"|"cdc"` overrides it.
 - Valid range 0-240 months; out-of-range or invalid input raises `GrowthRefError` (a subclass of `ValueError`).
+- Shared helpers: `z_series()` (a child's z-scores for one measure, used by the baselines and retrieval),
+  `categories()` (height and BMI category of one measurement, used for forecasts and for the truth in scoring),
+  `bmi()` and `MEASURE_KEY` (measure name -> record field).
 - Both the tools and the baselines call these functions, so accuracy differences between methods cannot come from
   different arithmetic. **Do not write a second z-score implementation anywhere else.**
 
@@ -401,7 +404,7 @@ useful with it:
   turn handling propagates, so a bug is never mistaken for a provider failure.
 - Tool executors (`tools.run_tool()`, `chat.run_chat_tool()`) turn `GrowthRefError` / `ToolError` into a readable
   tool error and `KeyError` / `TypeError` / `ValueError` into `bad_arguments()`, so the model can correct its call.
-- Code that skips or falls back on purpose (a measurement outside the reference in `retrieval._z_series()`, `knn_z`
+- Code that skips or falls back on purpose (a measurement outside the reference in `growth_ref.z_series()`, `knn_z`
   falling back to `keep_z`) catches only `GrowthRefError` and says why in a comment.
 - `except Exception` is only for optional steps in the notebook (asking for a key, re-downloading the data), where
   the run must go on with the committed files.

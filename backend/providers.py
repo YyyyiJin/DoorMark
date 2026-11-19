@@ -166,10 +166,10 @@ class AnthropicBackend(Backend):
             kwargs["betas"] = ["server-side-fallback-2026-07-01"]
             kwargs["fallbacks"] = "default"
         resp = self.client.beta.messages.create(**kwargs)
-        usage = getattr(resp, "usage", None)
+        usage = getattr(resp, "usage", None)   # getattr(None, ..., 0) is 0: no usage counts as 0 tokens
         turn = Turn(served_model=getattr(resp, "model", None),
-                    input_tokens=(getattr(usage, "input_tokens", 0) or 0) if usage is not None else 0,
-                    output_tokens=(getattr(usage, "output_tokens", 0) or 0) if usage is not None else 0)
+                    input_tokens=getattr(usage, "input_tokens", 0) or 0,
+                    output_tokens=getattr(usage, "output_tokens", 0) or 0)
         if resp.stop_reason in ("refusal", "max_tokens"):
             turn.stop = resp.stop_reason
             return turn
@@ -472,10 +472,10 @@ class GeminiBackend(Backend):
     def send(self, conv):
         resp = self._generate(conv)
         um = getattr(resp, "usage_metadata", None)
-        turn = Turn(served_model=getattr(resp, "model_version", None) or self.model)
-        if um is not None:
-            turn.input_tokens = getattr(um, "prompt_token_count", 0) or 0
-            turn.output_tokens = (getattr(um, "candidates_token_count", 0) or 0) + (getattr(um, "thoughts_token_count", 0) or 0)
+        turn = Turn(served_model=getattr(resp, "model_version", None) or self.model,
+                    input_tokens=getattr(um, "prompt_token_count", 0) or 0,
+                    output_tokens=(getattr(um, "candidates_token_count", 0) or 0)
+                    + (getattr(um, "thoughts_token_count", 0) or 0))
         if not resp.candidates or resp.candidates[0].content is None:
             feedback = getattr(resp, "prompt_feedback", None)
             turn.stop, turn.stop_detail = "no_answer", (str(feedback) if feedback is not None else None)

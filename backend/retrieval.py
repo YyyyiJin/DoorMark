@@ -22,7 +22,6 @@ from functools import lru_cache
 
 import growth_ref as gr
 
-MEASURE_KEY = {"height": "height_cm", "weight": "weight_kg"}
 OFFSETS_MONTHS = (0.0, -6.0, -12.0)        # where the histories are compared, relative to the child's last visit
 OFFSET_WEIGHTS = {0.0: 2.0, -6.0: 1.0, -12.0: 1.0}
 MAX_GAP_MONTHS = 13.0                       # interpolate only between visits at most this far apart
@@ -40,19 +39,6 @@ def exclude_children(child_ids):
         yield
     finally:
         _excluded.reset(token)
-
-
-def _z_series(sex: str, records: list[dict], measure: str) -> list[tuple[float, float]]:
-    key = MEASURE_KEY[measure]
-    out = []
-    for r in sorted(records, key=lambda r: r["age_months"]):
-        v = r.get(key)
-        if v:
-            try:
-                out.append((float(r["age_months"]), gr.compute_zscore(sex, float(r["age_months"]), measure, float(v))["z"]))
-            except gr.GrowthRefError:
-                continue
-    return out
 
 
 def _interp(series: list[tuple[float, float]], age: float) -> float | None:
@@ -75,7 +61,7 @@ def _pool() -> tuple[dict, ...]:
         if split_of(cid) != POOL_SPLIT:
             continue
         out.append({"id": cid, "sex": kid["sex"], "records": kid["records"],
-                    "z": {m: _z_series(kid["sex"], kid["records"], m) for m in MEASURE_KEY}})
+                    "z": {m: gr.z_series(kid["sex"], kid["records"], m) for m in gr.MEASURE_KEY}})
     return tuple(out)
 
 
@@ -88,7 +74,7 @@ def _same_child(query: list[dict], cand_records: list[dict]) -> bool:
     by_age = {round(r["age_months"], 1): r for r in cand_records}
     hits = total = 0
     for q in query:
-        for key in MEASURE_KEY.values():
+        for key in gr.MEASURE_KEY.values():
             if q.get(key):
                 total += 1
                 c = by_age.get(round(float(q["age_months"]), 1))
@@ -100,12 +86,12 @@ def _same_child(query: list[dict], cand_records: list[dict]) -> bool:
 def find_similar(sex: str, records: list[dict], measure: str, target_ages: list[float],
                  k: int = DEFAULT_K) -> dict:
     """Neighbours for one measure. `records` = [{age_months, height_cm?, weight_kg?}], `target_ages` in months."""
-    if sex not in ("male", "female"):
-        raise gr.GrowthRefError("sex must be 'male' or 'female'")
-    if measure not in MEASURE_KEY:
-        raise gr.GrowthRefError("measure must be 'height' or 'weight'")
+    if sex not in gr.SEXES:
+        raise gr.GrowthRefError(f"sex must be one of {gr.SEXES}, got {sex!r}")
+    if measure not in gr.MEASURE_KEY:
+        raise gr.GrowthRefError(f"measure must be one of {tuple(gr.MEASURE_KEY)}, got {measure!r}")
     k = max(1, min(int(k), 10))
-    q = _z_series(sex, records, measure)
+    q = gr.z_series(sex, records, measure)
     if not q:
         raise gr.GrowthRefError(f"no {measure} measurements in the history")
     now = q[-1][0]
@@ -124,8 +110,8 @@ def find_similar(sex: str, records: list[dict], measure: str, target_ages: list[
         z_now = _interp(series, now)
         if z_now is None:
             continue
-        changes = [_interp(series, t) for t in targets]
-        if any(z is None for z in changes):
+        z_targets = [_interp(series, t) for t in targets]
+        if any(z is None for z in z_targets):
             continue
         num = den = 0.0
         for off, zq in feats.items():
@@ -136,7 +122,7 @@ def find_similar(sex: str, records: list[dict], measure: str, target_ages: list[
             num += w * (zq - zc) ** 2
             den += w
         cands.append({"distance": math.sqrt(num / den), "z_now": z_now,
-                      "z_change": [z - z_now for z in changes]})
+                      "z_change": [z - z_now for z in z_targets]})
     cands.sort(key=lambda c: c["distance"])
     top = cands[:k]
 

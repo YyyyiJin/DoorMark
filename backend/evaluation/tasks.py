@@ -12,15 +12,17 @@ from __future__ import annotations
 import csv
 import hashlib
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+import growth_ref as gr
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "berkeley.csv"
 DEFAULT_CUTOFFS_YEARS = (0.75, 1.25, 4, 7, 10, 12, 14, 16)
 CROSSING_CUTOFFS_YEARS = (1.5, 1.75)
 HORIZONS_MONTHS = (6, 12)
 TOLERANCE_MONTHS = 1.2
-MAX_AGE_MONTHS = 240  # CDC reference ends at 20 y
+CUTOFF_TOLERANCE_MONTHS = 0.6   # the last visible visit must be this close to the cutoff
 DEV_FRACTION = 0.3
 
 
@@ -60,6 +62,14 @@ def split_of(child_id: str) -> str:
     return "dev" if h < DEV_FRACTION * 1000 else "test"
 
 
+def _history_at(records: list[dict], cutoff_months: float) -> list[dict] | None:
+    """The records up to the cutoff, or None when there is no visit at the cutoff."""
+    hist = [r for r in records if r["age_months"] <= cutoff_months + 1e-6]
+    if not hist or abs(hist[-1]["age_months"] - cutoff_months) > CUTOFF_TOLERANCE_MONTHS:
+        return None
+    return hist
+
+
 def build_tasks(cutoffs_years=DEFAULT_CUTOFFS_YEARS, include_crossing: bool = False) -> list[Task]:
     kids = load_children()
     cutoffs = list(cutoffs_years) + (list(CROSSING_CUTOFFS_YEARS) if include_crossing else [])
@@ -68,15 +78,13 @@ def build_tasks(cutoffs_years=DEFAULT_CUTOFFS_YEARS, include_crossing: bool = Fa
         recs = kid["records"]
         for cy in cutoffs:
             cm = cy * 12
-            hist = [r for r in recs if r["age_months"] <= cm + 1e-6]
-            if not hist or abs(hist[-1]["age_months"] - cm) > 0.6:
-                continue  # need a visit at the cutoff
-            if sum(1 for r in hist if r["height_cm"]) < 1 or sum(1 for r in hist if r["weight_kg"]) < 1:
+            hist = _history_at(recs, cm)
+            if not hist or not any(r["height_cm"] for r in hist) or not any(r["weight_kg"] for r in hist):
                 continue
             targets = []
             for h in HORIZONS_MONTHS:
                 want = cm + h
-                if want > MAX_AGE_MONTHS:
+                if want > gr.MAX_AGE_M:   # the CDC reference ends at 20 years
                     continue
                 cands = [r for r in recs if r["age_months"] > cm + 1e-6 and abs(r["age_months"] - want) <= TOLERANCE_MONTHS]
                 if not cands:
@@ -88,7 +96,7 @@ def build_tasks(cutoffs_years=DEFAULT_CUTOFFS_YEARS, include_crossing: bool = Fa
                                 "height_cm": r["height_cm"], "weight_kg": r["weight_kg"]})
             if not targets:
                 continue
-            crosses = any((cm < 24) != (t["age_months"] < 24) for t in targets)
+            crosses = any((cm < gr.SWITCH_AGE_M) != (t["age_months"] < gr.SWITCH_AGE_M) for t in targets)
             if crosses and not include_crossing:
                 continue
             tasks.append(Task(task_id=f"{cid}@{cy:g}y", child_id=cid, sex=kid["sex"], cutoff_months=cm,
@@ -113,8 +121,8 @@ def build_adult_tasks(cutoffs_years=ADULT_CUTOFFS_YEARS) -> list[Task]:
         a = adult[0]
         for cy in cutoffs_years:
             cm = cy * 12
-            hist = [r for r in recs if r["age_months"] <= cm + 1e-6]
-            if not hist or abs(hist[-1]["age_months"] - cm) > 0.6 or not any(r["height_cm"] for r in hist):
+            hist = _history_at(recs, cm)
+            if not hist or not any(r["height_cm"] for r in hist):
                 continue
             tasks.append(Task(task_id=f"{cid}@{cy:g}y->18y", child_id=cid, sex=kid["sex"], cutoff_months=cm,
                               history=hist, targets=[{"horizon": int(round(a["age_months"] - cm)),
@@ -137,7 +145,7 @@ def add_noise(tasks: list[Task], height_sd_cm: float, weight_sd_kg: float, seed:
             if r["weight_kg"] and weight_sd_kg:
                 r["weight_kg"] = round(max(0.5, r["weight_kg"] + rng.gauss(0, weight_sd_kg)), 2)
             hist.append(r)
-        out.append(Task(**{**t.__dict__, "history": hist}))
+        out.append(replace(t, history=hist))
     return out
 
 
@@ -156,7 +164,7 @@ def shuffle_histories(tasks: list[Task], seed: int = 0) -> list[Task]:
         rng.shuffle(order)
         # one cycle through the shuffled group: every task gets the next child's history, never its own
         for k, t in enumerate(order):
-            out.append(Task(**{**t.__dict__, "history": order[(k + 1) % len(order)].history}))
+            out.append(replace(t, history=order[(k + 1) % len(order)].history))
     return out
 
 
