@@ -6,7 +6,6 @@ Rows are appended to a JSONL file, so an interrupted LLM run can be resumed: fin
 from __future__ import annotations
 
 import json
-import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -16,26 +15,13 @@ from baselines import BASELINES, baseline_forecast
 from retrieval import exclude_children
 from evaluation.tasks import Task
 
-MEASURE_KEY = {"height": "height_cm", "weight": "weight_kg"}
-
-
-def _true_categories(sex: str, t: dict) -> dict:
-    out = {"height_category": "unknown", "bmi_category": "unknown"}
-    if t["height_cm"]:
-        out["height_category"] = gr.height_category(gr.compute_zscore(sex, t["age_months"], "height", t["height_cm"])["z"])
-    if t["height_cm"] and t["weight_kg"] and t["age_months"] >= gr.SWITCH_AGE_M:
-        bmi = t["weight_kg"] / (t["height_cm"] / 100) ** 2
-        out["bmi_category"] = gr.bmi_category(gr.compute_zscore(sex, t["age_months"], "bmi", bmi)["z"])
-    return out
-
-
 def score_rows(task: Task, method: str, rep: int, forecast: dict) -> list[dict]:
     rows = []
     preds = {p["target_age_months"]: p for p in forecast.get("predictions") or []}
     for t in task.targets:
         p = preds.get(t["age_months"]) if forecast.get("valid") else None
-        truth_cat = _true_categories(task.sex, t)
-        for measure, key in MEASURE_KEY.items():
+        truth_cat = gr.categories(task.sex, t["age_months"], t["height_cm"], t["weight_kg"])
+        for measure, key in gr.MEASURE_KEY.items():
             true = t[key]
             if true is None:
                 continue
@@ -60,6 +46,7 @@ def score_rows(task: Task, method: str, rep: int, forecast: dict) -> list[dict]:
                 row["pred_bmi_category"] = p.get("bmi_category")
             elif p is not None:
                 row["valid"] = False
+                row["error"] = row["error"] or run_error(INVALID_FORECAST, f"no {measure} at {t['age_months']} months")
             rows.append(row)
     return rows
 
@@ -112,7 +99,6 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
     log_path = log_path or out_path.with_name(out_path.stem + "_agent_log.jsonl")
     done = _done_keys(out_path)
     jobs = [(task, rep) for rep in range(reps) for task in tasks if (method, rep, task.task_id) not in done]
-    lock = threading.Lock()
     stats = {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0}
     consecutive_infra = 0
 
@@ -125,33 +111,33 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
     with open(out_path, "a") as f, open(log_path, "a") as lg, ThreadPoolExecutor(max_workers=workers) as ex:
         futs = [ex.submit(work, t, r) for t, r in jobs]
         for i, fut in enumerate(as_completed(futs), 1):
+            # results are handled here, in this thread only, so the files need no lock
             task, rep, res, rows = fut.result()
-            with lock:
-                infra = is_infra_error(res.error)
-                if not infra:  # infrastructure failures are not model answers: don't score, retry next run
-                    for row in rows:
-                        f.write(json.dumps(row) + "\n")
-                lg.write(json.dumps({"method": method, "rep": rep, "task_id": task.task_id, "infra_error": infra,
-                                     **{k: v for k, v in res.to_dict().items() if k != "predictions"}},
-                                    default=str) + "\n")
-                f.flush()
-                lg.flush()
-                if infra:
-                    stats["infra_errors"] += 1
-                    consecutive_infra += 1
-                    if consecutive_infra >= MAX_CONSECUTIVE_INFRA_ERRORS:
-                        for other in futs:
-                            other.cancel()
-                        raise RuntimeError(
-                            f"{consecutive_infra} API/server errors in a row (last: {res.error}). Stopped; finished "
-                            f"work is saved. Fix the connection (is Ollama running? is the API key valid?) and "
-                            f"re-run this cell to continue.")
-                    continue
-                consecutive_infra = 0
-                stats["calls"] += 1
-                stats["invalid"] += int(not res.valid)
-                stats["input_tokens"] += res.input_tokens
-                stats["output_tokens"] += res.output_tokens
-                if progress and (i % 10 == 0 or i == len(futs)):
-                    print(f"[{method}] {i}/{len(futs)} done, invalid so far: {stats['invalid']}", flush=True)
+            infra = is_infra_error(res.error)
+            if not infra:  # infrastructure failures are not model answers: don't score, retry next run
+                for row in rows:
+                    f.write(json.dumps(row) + "\n")
+            lg.write(json.dumps({"method": method, "rep": rep, "task_id": task.task_id, "infra_error": infra,
+                                 **{k: v for k, v in res.to_dict().items() if k != "predictions"}},
+                                default=str) + "\n")
+            f.flush()
+            lg.flush()
+            if infra:
+                stats["infra_errors"] += 1
+                consecutive_infra += 1
+                if consecutive_infra >= MAX_CONSECUTIVE_INFRA_ERRORS:
+                    for other in futs:
+                        other.cancel()
+                    raise RuntimeError(
+                        f"{consecutive_infra} API/server errors in a row (last: {res.error}). Stopped; finished "
+                        f"work is saved. Fix the connection (is Ollama running? is the API key valid?) and "
+                        f"re-run this cell to continue.")
+                continue
+            consecutive_infra = 0
+            stats["calls"] += 1
+            stats["invalid"] += int(not res.valid)
+            stats["input_tokens"] += res.input_tokens
+            stats["output_tokens"] += res.output_tokens
+            if progress and (i % 10 == 0 or i == len(futs)):
+                print(f"[{method}] {i}/{len(futs)} done, invalid so far: {stats['invalid']}", flush=True)
     return stats

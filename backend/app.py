@@ -86,6 +86,10 @@ def _hash_pw(password: str, salt: bytes) -> str:
     return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32).hex()
 
 
+def _password_ok(user_row: sqlite3.Row, password: str) -> bool:
+    return hmac.compare_digest(user_row["pw_hash"], _hash_pw(password, bytes.fromhex(user_row["pw_salt"])))
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -136,7 +140,7 @@ def login(a: AuthIn, response: Response):
     name = a.username.strip().lower()
     with closing(db()) as con, con:
         u = con.execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone()
-        if not u or not hmac.compare_digest(u["pw_hash"], _hash_pw(a.password, bytes.fromhex(u["pw_salt"]))):
+        if not u or not _password_ok(u, a.password):
             raise HTTPException(401, "wrong username or password")
         _start_session(con, u["id"], response)
     return {"username": u["username"]}
@@ -168,7 +172,7 @@ def update_account(a: AccountIn, request: Request, user=Depends(current_user)):
     """Change username and/or password. Needs the current password; a new password logs out other devices."""
     with closing(db()) as con, con:
         u = con.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-        if not hmac.compare_digest(u["pw_hash"], _hash_pw(a.current_password, bytes.fromhex(u["pw_salt"]))):
+        if not _password_ok(u, a.current_password):
             raise HTTPException(403, "current password is wrong")
         name = u["username"]
         if a.username is not None and a.username.strip().lower() != name:
@@ -197,6 +201,11 @@ class RecordIn(BaseModel):
     weight_kg: float | None = Field(default=None, gt=0.5, lt=250)
 
 
+def _require_value(r: RecordIn) -> None:
+    if r.height_cm is None and r.weight_kg is None:
+        raise HTTPException(422, "enter height or weight")
+
+
 class ForecastIn(BaseModel):
     method: Literal["agent", "keep_z", "knn_z"] = "agent"
     tier: int = Field(default=2, ge=0, le=4)
@@ -206,6 +215,14 @@ def _child(con, cid: int, user) -> sqlite3.Row:
     row = con.execute("SELECT * FROM children WHERE id = ? AND user_id = ?", (cid, user["id"])).fetchone()
     if not row:
         raise HTTPException(404, "child not found")
+    return row
+
+
+def _owned_record(con, rid: int, user) -> sqlite3.Row:
+    row = con.execute("SELECT r.* FROM records r JOIN children c ON c.id = r.child_id "
+                      "WHERE r.id = ? AND c.user_id = ?", (rid, user["id"])).fetchone()
+    if not row:
+        raise HTTPException(404, "measurement not found")
     return row
 
 
@@ -284,8 +301,7 @@ def get_records(cid: int, user=Depends(current_user)):
 
 @app.post("/api/children/{cid}/records")
 def add_record(cid: int, r: RecordIn, user=Depends(current_user)):
-    if r.height_cm is None and r.weight_kg is None:
-        raise HTTPException(422, "enter height or weight")
+    _require_value(r)
     with closing(db()) as con, con:
         child = _child(con, cid, user)
         _check_age(child["birth_date"], r.date.isoformat())
@@ -296,14 +312,9 @@ def add_record(cid: int, r: RecordIn, user=Depends(current_user)):
 
 @app.put("/api/records/{rid}")
 def update_record(rid: int, r: RecordIn, user=Depends(current_user)):
-    if r.height_cm is None and r.weight_kg is None:
-        raise HTTPException(422, "enter height or weight")
+    _require_value(r)
     with closing(db()) as con, con:
-        row = con.execute("SELECT r.child_id FROM records r JOIN children c ON c.id = r.child_id "
-                          "WHERE r.id = ? AND c.user_id = ?", (rid, user["id"])).fetchone()
-        if not row:
-            raise HTTPException(404, "measurement not found")
-        child = _child(con, row["child_id"], user)
+        child = _child(con, _owned_record(con, rid, user)["child_id"], user)
         _check_age(child["birth_date"], r.date.isoformat())
         con.execute("UPDATE records SET date = ?, height_cm = ?, weight_kg = ? WHERE id = ?",
                     (r.date.isoformat(), r.height_cm, r.weight_kg, rid))
@@ -407,6 +418,10 @@ def _call(fn, *args, **kw):
         raise ToolError("; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()))
 
 
+def _fmt_child(k: dict) -> str:
+    return f"{k['name']} · {'boy' if k['sex'] == 'male' else 'girl'} · born {k['birth_date']}"
+
+
 def _fmt_rec(r: dict) -> str:
     parts = [f"{r['height_cm']} cm" if r.get("height_cm") else None, f"{r['weight_kg']} kg" if r.get("weight_kg") else None]
     return f"{r['date']} · " + ", ".join(p for p in parts if p)
@@ -445,8 +460,7 @@ def _t_get_measurements(user, args):
                 "birth_date": _DATE}, "required": ["name", "sex", "birth_date"], "additionalProperties": False}})
 def _t_add_child(user, args):
     k = _call(create_child, _call(ChildIn, **args), user=user)
-    return {"child": k, "_action": {"title": "Child added", "child_id": k["id"],
-                                    "detail": f"{k['name']} · {'boy' if k['sex'] == 'male' else 'girl'} · born {k['birth_date']}"}}
+    return {"child": k, "_action": {"title": "Child added", "child_id": k["id"], "detail": _fmt_child(k)}}
 
 
 @chat_tool({"name": "update_child", "description": "Change a child's name, sex or birth date (only the given fields).",
@@ -458,8 +472,7 @@ def _t_update_child(user, args):
     with closing(db()) as con:
         old = dict(_call(_child, con, cid, user))
     k = _call(update_child, cid, _call(ChildIn, **{**old, **args}), user=user)
-    return {"child": k, "_action": {"title": "Child updated", "child_id": cid,
-                                    "detail": f"{k['name']} · {'boy' if k['sex'] == 'male' else 'girl'} · born {k['birth_date']}"}}
+    return {"child": k, "_action": {"title": "Child updated", "child_id": cid, "detail": _fmt_child(k)}}
 
 
 @chat_tool({"name": "add_measurement", "description": "Save a height and/or weight measurement for a child. "
@@ -484,10 +497,7 @@ def _t_add_measurement(user, args):
 def _t_update_measurement(user, args):
     rid = int(args.pop("record_id"))
     with closing(db()) as con:
-        row = con.execute("SELECT r.* FROM records r JOIN children c ON c.id = r.child_id "
-                          "WHERE r.id = ? AND c.user_id = ?", (rid, user["id"])).fetchone()
-        if not row:
-            raise ToolError("measurement not found")
+        row = _call(_owned_record, con, rid, user)
         name = _child(con, row["child_id"], user)["name"]
     merged = {"date": row["date"], "height_cm": row["height_cm"], "weight_kg": row["weight_kg"], **args}
     recs = _call(update_record, rid, _call(RecordIn, **merged), user=user)

@@ -19,8 +19,7 @@ from error_codes import is_infra_error
 HIT_THRESHOLDS = {"height": (1.0, 2.0), "weight": (0.5, 1.0)}
 Z_HIT = 0.25
 N_BOOT = 1000
-
-
+NORMAL_CATEGORIES = ("normal", "healthy")
 
 
 def load_predictions(path: Path | str) -> pd.DataFrame:
@@ -121,13 +120,12 @@ def classification_table(df: pd.DataFrame) -> pd.DataFrame:
             t, p = truth[mask], pred[mask].fillna("missing")
             if len(t) == 0:
                 continue
-            labels = sorted(t.unique())
-            recalls = [(p[t == c] == c).mean() for c in labels]
+            recalls = [(p[t == c] == c).mean() for c in sorted(t.unique())]
+            abnormal = ~t.isin(NORMAL_CATEGORIES)
             rows.append({"method": method, "category": cat, "n": len(t),
                          "accuracy": (p == t).mean(), "balanced_accuracy": float(np.mean(recalls)),
-                         "n_abnormal_true": int((~t.isin(["normal", "healthy"])).sum()),
-                         "recall_abnormal": float((p[~t.isin(["normal", "healthy"])] == t[~t.isin(["normal", "healthy"])]).mean())
-                         if (~t.isin(["normal", "healthy"])).any() else float("nan")})
+                         "n_abnormal_true": int(abnormal.sum()),
+                         "recall_abnormal": float((p[abnormal] == t[abnormal]).mean()) if abnormal.any() else float("nan")})
     return pd.DataFrame(rows)
 
 
@@ -143,10 +141,11 @@ def tool_usage(log_path: Path | str) -> pd.DataFrame:
                      "n_tool_errors": sum(1 for c in calls if c.get("error")), "nudged": r.get("nudged"),
                      "input_tokens": r.get("input_tokens", 0), "output_tokens": r.get("output_tokens", 0),
                      "seconds": r.get("seconds", 0)})
-    d = pd.DataFrame(rows)
-    return d.groupby("method").agg(runs=("valid", "size"), invalid_rate=("valid", lambda s: 1 - s.mean()),
-                                   mean_turns=("turns", "mean"), mean_tool_calls=("n_tool_calls", "mean"),
-                                   total_tool_calls=("n_tool_calls", "sum"), total_tool_errors=("n_tool_errors", "sum"),
-                                   nudged_rate=("nudged", "mean"), mean_input_tokens=("input_tokens", "mean"),
-                                   mean_output_tokens=("output_tokens", "mean"), mean_seconds=("seconds", "mean")).reset_index().assign(
-        tool_error_rate=lambda x: x.total_tool_errors / x.total_tool_calls.where(x.total_tool_calls > 0))
+    out = pd.DataFrame(rows).groupby("method").agg(
+        runs=("valid", "size"), invalid_rate=("valid", lambda s: 1 - s.mean()),
+        mean_turns=("turns", "mean"), mean_tool_calls=("n_tool_calls", "mean"),
+        total_tool_calls=("n_tool_calls", "sum"), total_tool_errors=("n_tool_errors", "sum"),
+        nudged_rate=("nudged", "mean"), mean_input_tokens=("input_tokens", "mean"),
+        mean_output_tokens=("output_tokens", "mean"), mean_seconds=("seconds", "mean")).reset_index()
+    out["tool_error_rate"] = out.total_tool_errors / out.total_tool_calls.where(out.total_tool_calls > 0)
+    return out

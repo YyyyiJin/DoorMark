@@ -13,11 +13,10 @@ from dataclasses import dataclass, field
 
 import anthropic
 
-# Some of these are only re-exported: app.py, the notebook and the tests import them from `agent`.
-from providers import (GEMINI_API_VERSION, GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_HOST, OLLAMA_MODEL,  # noqa: F401
-                       AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn, _GEMINI_LIMITER,
-                       _Http, _resolved_gemini_model, gemini_client, gemini_thinking_off_options, list_gemini_models,
-                       load_dotenv, ollama_available, pick_gemini_model, run_tool_loop)
+from providers import (GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_MODEL, AnthropicBackend, Backend, GeminiBackend,
+                       OllamaBackend, RateLimiter, Turn, gemini_client, list_gemini_models, ollama_available,
+                       pick_gemini_model, run_tool_loop, _resolved_gemini_model)
+from providers import _GEMINI_LIMITER  # noqa: F401  (re-exported: app.py reserves chat slots through agent)
 from error_codes import INVALID_FORECAST, NO_SUBMIT, STOP_CODES, TOO_MANY_TURNS, run_error, tool_error_message
 from tools import check_tier, run_tool, tools_for_tier
 

@@ -1,4 +1,6 @@
 const $ = (s) => document.querySelector(s);
+const showError = (sel, err) => { $(sel).textContent = err.message; $(sel).classList.remove("hidden"); };
+const recordBody = (date, h, w) => ({ date, height_cm: h ? +h : null, weight_kg: w ? +w : null });
 const api = async (path, opts = {}) => {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   const body = await res.json().catch(() => ({}));
@@ -103,25 +105,23 @@ $("#edit-kid-form").onsubmit = async (e) => {
     const k = await api(`/api/children/${state.kid.id}`, { method: "PUT", body: JSON.stringify(f) });
     closeEditKid();
     await loadKids(k.id);
-  } catch (err) {
-    $("#edit-kid-error").textContent = err.message;
-    $("#edit-kid-error").classList.remove("hidden");
-  }
+  } catch (err) { showError("#edit-kid-error", err); }
 };
 
 $("#del-kid").onclick = async () => {
   if (!confirm(`Delete ${state.kid.name} and all measurements?`)) return;
-  await api(`/api/children/${state.kid.id}`, { method: "DELETE" });
-  state.kid = null;
-  await loadKids();
-  let open = false;
-  try { open = localStorage.getItem("tt_chat_open") === "1"; } catch {}
-  if (open) setChatOpen(true);
+  try {
+    await api(`/api/children/${state.kid.id}`, { method: "DELETE" });
+    state.kid = null;
+    await loadKids();
+  } catch (err) { alert(err.message); }
 };
 
 $("#demo-btn").onclick = async () => {
-  const r = await api("/api/demo", { method: "POST" });
-  await loadKids(r.created[0]);
+  try {
+    const r = await api("/api/demo", { method: "POST" });
+    await loadKids(r.created[0]);
+  } catch (err) { alert(err.message); }
 };
 
 // ------------------------------------------------------------ records
@@ -161,32 +161,25 @@ function editRecordRow(tr, r) {
   q("date").value = r.date; q("height_cm").value = r.height_cm ?? ""; q("weight_kg").value = r.weight_kg ?? "";
   tr.querySelector(".rec-cancel").onclick = renderRecords;
   tr.querySelector(".rec-save").onclick = async () => {
-    const h = q("height_cm").value, w = q("weight_kg").value;
-    const body = { date: q("date").value, height_cm: h ? +h : null, weight_kg: w ? +w : null };
+    const body = recordBody(q("date").value, q("height_cm").value, q("weight_kg").value);
     $("#rec-error").classList.add("hidden");
     try {
       state.records = await api(`/api/records/${r.id}`, { method: "PUT", body: JSON.stringify(body) });
       recordsChanged();
-    } catch (err) {
-      $("#rec-error").textContent = err.message;
-      $("#rec-error").classList.remove("hidden");
-    }
+    } catch (err) { showError("#rec-error", err); }
   };
 }
 
 $("#rec-form").onsubmit = async (e) => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
-  const body = { date: f.date, height_cm: f.height_cm ? +f.height_cm : null, weight_kg: f.weight_kg ? +f.weight_kg : null };
+  const body = recordBody(f.date, f.height_cm, f.weight_kg);
   $("#rec-error").classList.add("hidden");
   try {
     state.records = await api(`/api/children/${state.kid.id}/records`, { method: "POST", body: JSON.stringify(body) });
     e.target.reset();
     recordsChanged();
-  } catch (err) {
-    $("#rec-error").textContent = err.message;
-    $("#rec-error").classList.remove("hidden");
-  }
+  } catch (err) { showError("#rec-error", err); }
 };
 
 // ------------------------------------------------------------ chart
@@ -594,10 +587,7 @@ $("#auth-form").onsubmit = async (e) => {
     const u = await api(signup ? "/api/auth/signup" : "/api/auth/login", { method: "POST", body: JSON.stringify(f) });
     e.target.reset();
     await enterApp(u.username);
-  } catch (err) {
-    $("#auth-error").textContent = err.message;
-    $("#auth-error").classList.remove("hidden");
-  }
+  } catch (err) { showError("#auth-error", err); }
 };
 $("#logout-btn").onclick = async () => {
   await api("/api/auth/logout", { method: "POST" });
@@ -646,8 +636,7 @@ async function enterApp(username) {
 // ------------------------------------------------------------ tabs
 document.querySelectorAll(".tab").forEach((t) => {
   t.onclick = () => {
-    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
-    for (const v of ["child", "accuracy", "account"]) $(`#view-${v}`).classList.toggle("hidden", t.dataset.view !== v);
+    showTab(t.dataset.view);
     if (t.dataset.view === "accuracy") renderAccuracy();
     if (t.dataset.view === "account") openAccount();
   };
