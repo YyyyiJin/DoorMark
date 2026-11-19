@@ -53,7 +53,7 @@ def predict_baseline(method: str, sex: str, records: list[dict], measure: str, t
             s = retrieval.find_similar(sex, records, measure, [target_age_months])["summary"][0]
             if s["n"]:
                 z += s["mean_z_change"]
-        except gr.GrowthRefError:
+        except gr.GrowthRefError:   # no usable history or target for retrieval: keep the last z (keep_z)
             pass
     else:
         raise ValueError(f"unknown baseline method {method!r}")

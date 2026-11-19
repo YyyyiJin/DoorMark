@@ -114,36 +114,40 @@ def run_tool_loop(backend: Backend, conv: Conversation, handle: Callable[[Turn],
 
     `handle(turn)` returns None when done, a str to send as a user message (e.g. a reminder), or a list with one
     (text, is_error) result per call in `turn.calls`, sent back as tool results. A turn the provider stopped
-    (refusal, max_tokens, no answer) ends the loop without calling `handle`."""
+    (refusal, max_tokens, no answer) ends the loop without calling `handle`.
+
+    Only the model call is guarded: an API error there becomes an infrastructure error. An exception from `handle`
+    (our own code) is a bug and propagates, so it is never mistaken for a provider failure and silently retried."""
     out = LoopOutcome(served_model=backend.model)
-    try:
-        for _ in range(max_turns):
+    for _ in range(max_turns):
+        try:
             turn = backend.send(conv)
-            out.turns += 1
-            out.served_model = turn.served_model or out.served_model
-            out.input_tokens += turn.input_tokens
-            out.output_tokens += turn.output_tokens
-            if turn.stop:
-                out.stop, out.stop_detail = turn.stop, turn.stop_detail
-                return out
-            if turn.again:
-                continue
-            reply = handle(turn)
-            if reply is None:
-                return out
-            if isinstance(reply, str):
-                backend.add_user_text(conv, reply)
-            else:
-                backend.add_tool_results(conv, turn.calls, reply)
-        out.too_many_turns = True
-    except backend.errors as e:
-        out.error = backend.describe_error(e)
+        except backend.errors as e:
+            out.error = backend.describe_error(e)
+            return out
+        out.turns += 1
+        out.served_model = turn.served_model or out.served_model
+        out.input_tokens += turn.input_tokens
+        out.output_tokens += turn.output_tokens
+        if turn.stop:
+            out.stop, out.stop_detail = turn.stop, turn.stop_detail
+            return out
+        if turn.again:
+            continue
+        reply = handle(turn)
+        if reply is None:
+            return out
+        if isinstance(reply, str):
+            backend.add_user_text(conv, reply)
+        else:
+            backend.add_tool_results(conv, turn.calls, reply)
+    out.too_many_turns = True
     return out
 
 
 # ---------------------------------------------------------------- Anthropic
 class AnthropicBackend(Backend):
-    errors = (anthropic.APIStatusError, anthropic.APIConnectionError)
+    errors = (anthropic.APIError,)   # status, connection, timeout and malformed-response errors of the SDK
 
     def __init__(self, client, model: str, max_tokens: int, effort: str, thinking: bool, fallbacks: bool):
         self.client, self.model, self.max_tokens, self.effort = client, model, max_tokens, effort
@@ -189,7 +193,9 @@ class AnthropicBackend(Backend):
     def describe_error(self, e):
         if isinstance(e, anthropic.APIStatusError):
             return run_error(API_ERROR, f"HTTP {e.status_code}: {getattr(e, 'message', e)}")
-        return run_error(CONNECTION_ERROR, e)
+        if isinstance(e, anthropic.APIConnectionError):   # includes timeouts
+            return run_error(CONNECTION_ERROR, e)
+        return run_error(API_ERROR, e)
 
 
 # ---------------------------------------------------------------- Ollama (free, local)
@@ -247,7 +253,7 @@ def ollama_available(timeout: float = 1.5) -> bool:
 
 
 class OllamaBackend(Backend):
-    errors = (OSError, ValueError)   # connection problems, HTTP errors, bad JSON
+    errors = (OSError, json.JSONDecodeError)   # connection problems and HTTP errors (_Http raises OSError), bad JSON
 
     def __init__(self, model: str | None = None, host: str | None = None, http=None):
         self.model = model or os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)
@@ -344,7 +350,7 @@ def _retry_delay(e, attempt: int) -> float:
         for d in (e.details or {}).get("error", {}).get("details", []):
             if str(d.get("@type", "")).endswith("RetryInfo") and d.get("retryDelay"):
                 return float(str(d["retryDelay"]).rstrip("s")) + 1
-    except Exception:
+    except (AttributeError, TypeError, ValueError):   # unexpected shape of the error details: use the back-off
         pass
     return min(120.0, 5.0 * 2 ** attempt)
 
@@ -398,9 +404,12 @@ class GeminiBackend(Backend):
 
     def __init__(self, model: str | None = None, client=None, limiter: RateLimiter | None = None,
                  retries: int = GEMINI_RETRIES, sleep=time.sleep, thinking: bool = True, priority: bool = False):
+        import httpx
         from google.genai import errors, types
         self.types, self._api_errors = types, errors
-        self.errors = (errors.APIError, OSError)
+        # APIError: the API answered with an error. httpx.TransportError: no answer (network, timeout); the SDK
+        # sends requests with httpx and does not wrap these, and they are not OSError.
+        self.errors = (errors.APIError, httpx.TransportError, OSError)
         self.limiter = limiter or _GEMINI_LIMITER
         self.retries, self.sleep, self.priority = retries, sleep, priority
         self.client = client or gemini_client()
@@ -444,7 +453,7 @@ class GeminiBackend(Backend):
             return False
         try:
             new = pick_gemini_model(list_gemini_models(self.client))
-        except Exception:
+        except self.errors:   # cannot list the models either: keep the 404, which is reported as an api error
             return False
         if not new or new == self.model:
             return False

@@ -394,6 +394,18 @@ Run error codes:
 - Programming errors (unknown tier or baseline method, missing data file) are ordinary exceptions (`ValueError`,
   `RuntimeError`), not run errors: they should stop the program, not be scored.
 
+**Catching exceptions.** Catch the narrowest type that the failure can raise, at the place that can do something
+useful with it:
+
+- `run_tool_loop()` guards only the model call (`backend.send()`) with `Backend.errors`. An exception from our own
+  turn handling propagates, so a bug is never mistaken for a provider failure.
+- Tool executors (`tools.run_tool()`, `chat.run_chat_tool()`) turn `GrowthRefError` / `ToolError` into a readable
+  tool error and `KeyError` / `TypeError` / `ValueError` into `bad_arguments()`, so the model can correct its call.
+- Code that skips or falls back on purpose (a measurement outside the reference in `retrieval._z_series()`, `knn_z`
+  falling back to `keep_z`) catches only `GrowthRefError` and says why in a comment.
+- `except Exception` is only for optional steps in the notebook (asking for a key, re-downloading the data), where
+  the run must go on with the committed files.
+
 ---
 
 ## 6. Evaluation
@@ -500,8 +512,10 @@ Run the full test suite before every commit.
 1. Write a `Backend` subclass in `providers.py` (the methods in section 5.3). Do not write a loop: the forecast
    agent and the chat get it from `run_tool_loop()`. Then add a thin class in `agent.py`
    (`class XGrowthAgent(ForecastAgent)` that builds the backend) and one in `chat.py` (`class XChat(ChatAgent)`).
-2. List the API's exception types in `Backend.errors`; `describe_error()` must return
-   `run_error(<infrastructure code>, detail)`. A new kind of failure gets a new code in `error_codes.py` (section 5.8).
+2. List exactly the provider's own failure types in `Backend.errors`: the SDK's API errors, plus the HTTP library's
+   network errors if the SDK does not wrap them (Gemini: `httpx.TransportError`). Never a broad type such as
+   `ValueError` or `Exception`: anything listed there is recorded as an infrastructure error and silently retried.
+   `describe_error()` must return `run_error(<infrastructure code>, detail)`. A new kind of failure gets a new code in `error_codes.py` (section 5.8).
 3. Update `PROVIDERS`, `provider()`, `has_credentials()`, `current_model()` and `make_agent()`.
 4. Write a fake client in `tests/fake_client.py` and add a "with tools it equals keep_z" test to `test_all.py`.
 5. Update `.env.example`, the provider table in the README, section 0 of `scripts/make_notebook.py` (`PROVIDER`

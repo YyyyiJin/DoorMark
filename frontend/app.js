@@ -654,15 +654,21 @@ document.querySelectorAll(".tab").forEach((t) => {
 });
 
 (async () => {
-  const s = await api("/api/status");
-  state.llm = s.llm_available;
-  state.provider = s.provider;
-  buildPicker();
   try {
-    const u = await api("/api/auth/me");
-    await enterApp(u.username);
-  } catch {
-    setMode(false);
-    showAuth(true);
+    const s = await api("/api/status");
+    state.llm = s.llm_available;
+    state.provider = s.provider;
+  } catch (err) {
+    console.error("could not read /api/status:", err);   // carry on as if no model is available
   }
+  buildPicker();
+  let user = null;
+  try {
+    user = await api("/api/auth/me");
+  } catch {
+    // not logged in (or the server is unreachable): show the log-in screen
+  }
+  if (user) return enterApp(user.username).catch((err) => alert(err.message));
+  setMode(false);
+  showAuth(true);
 })();
