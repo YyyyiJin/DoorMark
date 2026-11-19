@@ -26,11 +26,12 @@ backend/
   growth_ref.py        LMS z-score maths, WHO (0-24 m) / CDC (24-240 m) reference, centile curves, growth flags
   tools.py             tool schemas the agent can call, grouped into ablation tiers 0-4
   retrieval.py         similar-trajectory search over the Berkeley dev split (tier 4 tool, knn_z baseline)
-  agent.py             LLM agent for Gemini, Claude or Ollama (manual tool-use loop, outputs through a strict
+  providers.py         Claude / Gemini / Ollama backends and the one tool-use loop both agents run on
+  agent.py             forecast agent (written once, runs on any provider; outputs through a strict
                        `submit_forecast` tool)
   baselines.py         keep_z (main baseline), keep_z_mean3, z_trend, knn_z (retrieval)
   app.py               FastAPI server for the app: accounts, per-account children and measurements (SQLite)
-  chat.py              chat assistant: tool-use loop whose tools call the app's own API (add / look up data)
+  chat.py              chat assistant on the same loop; its tools call the app's own API (add / look up data)
   evaluation/
     tasks.py           builds hidden-future forecasting tasks from Berkeley data, dev/test split, noise and
                        shuffled-history controls

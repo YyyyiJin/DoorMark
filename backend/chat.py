@@ -7,7 +7,8 @@ Extending: register a new tool with `@chat_tool(spec)` anywhere that is imported
 `(user, args)` and returns a JSON-serialisable dict. A handler that changes data adds an `"_action"` entry
 ({"title", "detail", "child_id"}); it is removed before the model sees the result and shown in the UI as a card.
 
-The same loop runs on every provider (Anthropic, Gemini, Ollama), chosen like the forecast agent (agent.provider()).
+The assistant is written once (`ChatAgent`) and runs on every provider (Anthropic, Gemini, Ollama) through the shared
+`providers.run_tool_loop()`, chosen like the forecast agent (agent.provider()).
 """
 from __future__ import annotations
 
@@ -20,7 +21,9 @@ from typing import Callable
 
 import anthropic
 
-from agent import (DEFAULT_MODEL, GeminiGrowthAgent, OLLAMA_HOST, OLLAMA_MODEL, _Http, env_flag, provider)
+from agent import DEFAULT_MODEL, env_flag, provider
+from providers import (GEMINI_RETRIES, AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn,
+                       run_tool_loop)
 
 MAX_TURNS = 8
 CHAT_EFFORT = os.environ.get("TINYTREND_CHAT_EFFORT", "low")
@@ -124,150 +127,70 @@ class ChatResult:
         return f"{self.reply}\n[Done: {done}]"
 
 
-def _call_tools(calls, user, res: ChatResult) -> list[tuple[str, str, bool]]:
-    out = []
-    for name, args in calls:
-        text, is_err, action = run_chat_tool(name, args, user)
-        res.tool_calls += 1
-        if action:
-            res.actions.append(action)
-        out.append((name, text, is_err))
-    return out
+# Turn.stop codes -> the error shown in the chat panel
+_STOP_ERRORS = {"refusal": "the model declined to answer", "no_answer": "no answer from the model",
+                "max_tokens": "the reply was too long and was cut off"}
 
 
-# ---------------------------------------------------------------- Anthropic
-class AnthropicChat:
-    def __init__(self, model: str = DEFAULT_MODEL, client=None, thinking: bool = CHAT_THINKING):
-        self.model, self.thinking = model, thinking
-        self.client = client or anthropic.Anthropic(max_retries=4)
+class ChatAgent:
+    """The chat assistant, identical on every provider: only `backend` differs. A turn with tool calls runs them
+    for this user and sends the results back; a turn without tool calls is the reply. At most MAX_TURNS model calls."""
+
+    def __init__(self, backend: Backend):
+        self.backend = backend
+
+    @property
+    def model(self) -> str:
+        return self.backend.model
 
     def run(self, history: list[dict], user, system: str) -> ChatResult:
         res = ChatResult()
-        messages = [{"role": m["role"], "content": m["content"]} for m in history]
-        try:
-            for _ in range(MAX_TURNS):
-                extra = {"thinking": {"type": "adaptive"}} if self.thinking else {}
-                resp = self.client.beta.messages.create(
-                    model=self.model, max_tokens=8000, system=system, tools=tool_specs(), messages=messages,
-                    output_config={"effort": CHAT_EFFORT}, betas=["server-side-fallback-2026-07-01"],
-                    fallbacks="default", **extra)
-                res.served_model = getattr(resp, "model", None)
-                if resp.stop_reason == "refusal":
-                    res.error = "the model declined to answer"
-                    break
-                messages.append({"role": "assistant", "content": resp.content})
-                if resp.stop_reason == "pause_turn":
-                    continue
-                uses = [b for b in resp.content if b.type == "tool_use"]
-                if not uses:
-                    res.reply = "".join(b.text for b in resp.content if b.type == "text").strip()
-                    break
-                done = _call_tools([(b.name, b.input) for b in uses], user, res)
-                messages.append({"role": "user", "content": [
-                    {"type": "tool_result", "tool_use_id": b.id, "content": text, "is_error": err}
-                    for b, (_, text, err) in zip(uses, done)]})
-            else:
-                res.error = "too many steps"
-        except anthropic.APIStatusError as e:
-            res.error = f"api error {e.status_code}: {getattr(e, 'message', e)}"
-        except anthropic.APIConnectionError as e:
-            res.error = f"connection error: {e}"
+        conv = self.backend.start(system, tool_specs(), history)
+
+        def handle(turn: Turn):
+            if not turn.calls:
+                res.reply = turn.text.strip()
+                return None
+            results = []
+            for c in turn.calls:
+                text, is_err, action = run_chat_tool(c.name, c.args, user)
+                res.tool_calls += 1
+                if action:
+                    res.actions.append(action)
+                results.append((text, is_err))
+            return results
+
+        out = run_tool_loop(self.backend, conv, handle, MAX_TURNS)
+        res.served_model = out.served_model
+        if out.error:
+            res.error = out.error
+        elif out.stop:
+            res.error = _STOP_ERRORS.get(out.stop, out.stop)
+        elif out.too_many_turns:
+            res.error = "too many steps"
         return res
 
 
-# ---------------------------------------------------------------- Gemini
-class GeminiChat(GeminiGrowthAgent):
-    """Reuses the forecast agent's Gemini client, rate limiter, retries and model fallback; only the tools differ.
-    Chat calls have priority in the shared rate limiter, so a reply does not wait behind running forecasts."""
-
-    priority = True
-
-    def __init__(self, client=None, thinking: bool = CHAT_THINKING, **kw):
-        super().__init__(tier=0, client=client, thinking=thinking, **kw)
-        T = self.types
-        self._decls = [T.FunctionDeclaration(name=t["name"], description=t["description"],
-                                             parameters_json_schema=t["input_schema"]) for t in tool_specs()]
-
-    def run(self, history: list[dict], user, system: str) -> ChatResult:
-        from google.genai import errors
-        T = self.types
-        self.config = self._with_thinking(T.GenerateContentConfig(
-            system_instruction=system, tools=[T.Tool(function_declarations=self._decls)],
-            automatic_function_calling=T.AutomaticFunctionCallingConfig(disable=True)))
-        res = ChatResult(served_model=self.model)
-        contents = [T.Content(role="model" if m["role"] == "assistant" else "user",
-                              parts=[T.Part.from_text(text=m["content"])]) for m in history]
-        try:
-            for _ in range(MAX_TURNS):
-                resp = self._generate(contents)
-                res.served_model = getattr(resp, "model_version", None) or self.model
-                if not resp.candidates or resp.candidates[0].content is None:
-                    res.error = "no answer from the model"
-                    break
-                contents.append(resp.candidates[0].content)
-                calls = resp.function_calls or []
-                if not calls:
-                    res.reply = "".join(p.text or "" for p in resp.candidates[0].content.parts or []
-                                        if not getattr(p, "thought", False)).strip()
-                    break
-                done = _call_tools([(c.name, dict(c.args or {})) for c in calls], user, res)
-                parts = []
-                for name, text, _ in done:
-                    data = json.loads(text)
-                    parts.append(T.Part.from_function_response(
-                        name=name, response=data if isinstance(data, dict) else {"result": data}))
-                contents.append(T.Content(role="user", parts=parts))
-            else:
-                res.error = "too many steps"
-        except errors.APIError as e:
-            res.error = f"api error {getattr(e, 'code', '')}: {getattr(e, 'message', e)}"
-        except OSError as e:
-            res.error = f"connection error: {e}"
-        return res
+# ---------------------------------------------------------------- one class per provider (constructors only)
+class AnthropicChat(ChatAgent):
+    def __init__(self, model: str = DEFAULT_MODEL, client=None, thinking: bool = CHAT_THINKING):
+        super().__init__(AnthropicBackend(client or anthropic.Anthropic(max_retries=4), model, max_tokens=8000,
+                                          effort=CHAT_EFFORT, thinking=thinking, fallbacks=True))
 
 
-# ---------------------------------------------------------------- Ollama
-class OllamaChat:
+class GeminiChat(ChatAgent):
+    """Shares the forecast agent's Gemini rate limiter, retries and model fallback (GeminiBackend). Chat calls have
+    priority in the shared rate limiter, so a reply does not wait behind running forecasts."""
+
+    def __init__(self, client=None, thinking: bool = CHAT_THINKING, model: str | None = None,
+                 limiter: RateLimiter | None = None, retries: int = GEMINI_RETRIES, sleep=time.sleep):
+        super().__init__(GeminiBackend(model=model, client=client, limiter=limiter, retries=retries, sleep=sleep,
+                                       thinking=thinking, priority=True))
+
+
+class OllamaChat(ChatAgent):
     def __init__(self, model: str | None = None, host: str | None = None, http=None):
-        self.model = model or os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)
-        self.host = (host or os.environ.get("OLLAMA_HOST", OLLAMA_HOST)).rstrip("/")
-        if not self.host.startswith("http"):
-            self.host = "http://" + self.host
-        self.http = http or _Http(timeout=600)
-
-    def run(self, history: list[dict], user, system: str) -> ChatResult:
-        res = ChatResult(served_model=self.model)
-        tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
-                                                   "parameters": t["input_schema"]}} for t in tool_specs()]
-        messages = [{"role": "system", "content": system}] + [dict(m) for m in history]
-        try:
-            for _ in range(MAX_TURNS):
-                r = self.http.post(f"{self.host}/api/chat", json={
-                    "model": self.model, "messages": messages, "tools": tools, "stream": False,
-                    "options": {"num_ctx": 16384}})
-                r.raise_for_status()
-                msg = r.json().get("message") or {}
-                messages.append(msg)
-                calls = []
-                for c in msg.get("tool_calls") or []:
-                    fn = c.get("function") or {}
-                    args = fn.get("arguments") or {}
-                    if isinstance(args, str):
-                        try:
-                            args = json.loads(args)
-                        except json.JSONDecodeError:
-                            args = {}
-                    calls.append((fn.get("name"), args if isinstance(args, dict) else {}))
-                if not calls:
-                    res.reply = (msg.get("content") or "").strip()
-                    break
-                for name, text, _ in _call_tools(calls, user, res):
-                    messages.append({"role": "tool", "tool_name": name, "content": text})
-            else:
-                res.error = "too many steps"
-        except (OSError, ValueError) as e:
-            res.error = f"ollama error: {e}"
-        return res
+        super().__init__(OllamaBackend(model=model, host=host, http=http))
 
 
 def make_chat():
