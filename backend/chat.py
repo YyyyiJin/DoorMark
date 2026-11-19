@@ -22,7 +22,7 @@ from typing import Callable
 import anthropic
 
 from agent import DEFAULT_MODEL, env_flag, provider
-from error_codes import STOP_CODES, TOO_MANY_TURNS, bad_arguments, run_error, tool_error
+from error_codes import bad_arguments, tool_error
 from providers import (GEMINI_RETRIES, AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn,
                        run_tool_loop)
 
@@ -158,13 +158,7 @@ class ChatAgent:
             return results
 
         out = run_tool_loop(self.backend, conv, handle, MAX_TURNS)
-        res.served_model = out.served_model
-        if out.error:
-            res.error = out.error
-        elif out.stop:
-            res.error = run_error(STOP_CODES[out.stop], out.stop_detail)
-        elif out.too_many_turns:
-            res.error = run_error(TOO_MANY_TURNS)
+        res.served_model, res.error = out.served_model, out.run_error()
         return res
 
 

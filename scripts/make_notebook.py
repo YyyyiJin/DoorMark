@@ -24,7 +24,7 @@ about 6 and 12 months later.
 | `keep_z` | **main baseline**: last z-score carried forward |
 | `keep_z_mean3` | mean z of the last 3 visits carried forward |
 | `z_trend` | linear z trend over the last 3 visits, slope halved |
-| `agent_tier0` | Claude agent, no calculation tools |
+| `agent_tier0` | LLM agent (`PROVIDER` below), no calculation tools |
 | `agent_tier1` | + `compute_zscore`, `value_from_zscore` |
 | `agent_tier2` | + `get_reference_curve` |
 | `agent_tier3` | + `check_growth_flags` (scored by **classification accuracy**, not MAE) |
@@ -46,7 +46,7 @@ md("""
    Cells marked **CHECK** print `PASS` or stop with an error.
 3. With a key, section 3b runs the agent on **one** task, prints every tool call next to the true value, and
    estimates the cost of the full run before you start it.
-4. Expected baseline numbers (dev split, 10 children) are in the README; `keep_z` height MAE at 12 months should be
+4. Expected baseline numbers (dev split, 10 children): `keep_z` height MAE at 12 months should be
    about 1 cm, and the shuffled-history control should be several times worse.
 """)
 

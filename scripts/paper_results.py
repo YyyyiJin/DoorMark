@@ -44,8 +44,8 @@ SEED = 0
 BASE = list(BASELINES)
 AGENTS = ["agent_tier0", "agent_tier1", "agent_tier2"]
 LABEL = {"keep_z": "keep-percentile", "keep_z_mean3": "mean-of-3 z", "z_trend": "z-trend",
-         "agent_tier0": "LLM, no tools", "agent_tier1": "LLM + z tools", "agent_tier2": "LLM + z + curves",
-         "agent_tier3": "LLM + flags"}
+         "agent_tier0": "LLM, no tools", "agent_tier1": "LLM + z tools", "agent_tier2": "LLM + z + curves"}
+CONDS = [("height", 6), ("height", 12), ("weight", 6), ("weight", 12)]   # (measure, horizon) table columns
 COLORS = {"keep_z": "#4C566A", "keep_z_mean3": "#A3ABB9", "z_trend": "#7B8494",
           "agent_tier0": "#E8A33D", "agent_tier1": "#3D8FD1", "agent_tier2": "#1F5FA0"}
 
@@ -82,6 +82,9 @@ def main():
         d.mkdir(parents=True, exist_ok=True)
     run_dir = ROOT / "results" / args.run if args.run else None
 
+    def agent_file(name: str) -> Path | None:
+        return run_dir / name if run_dir else None
+
     all_tasks = build_tasks(include_crossing=True)
     split_tasks = [t for t in all_tasks if t.split == args.split]
     main_tasks = [t for t in split_tasks if not t.crosses_24m]
@@ -89,24 +92,25 @@ def main():
 
     # The agent may have been run on a subset of children (MAX_CHILDREN). Restrict baselines to the same
     # children so every comparison is on identical targets.
-    agent_main = run_dir / "main.jsonl" if run_dir else None
-    if agent_main and agent_main.exists():
-        kids = set(M.load_predictions(agent_main).child_id)
-        main_tasks = [t for t in main_tasks if t.child_id in kids]
-        cross_tasks = [t for t in cross_tasks if t.child_id in kids]
+    agent_main = agent_file("main.jsonl")
+    agent_kids = set(M.load_predictions(agent_main).child_id) if agent_main and agent_main.exists() else None
 
-    df = with_agents(baseline_frame(main_tasks, work / "main.jsonl"), agent_main)
-    dfx = with_agents(baseline_frame(cross_tasks, work / "crossing.jsonl"), run_dir / "crossing.jsonl" if run_dir else None)
-    dfn = with_agents(baseline_frame(add_noise(main_tasks, 1.0, 0.3, seed=1), work / "noise.jsonl"),
-                      run_dir / "noise.jsonl" if run_dir else None)
-    dfs = with_agents(baseline_frame(shuffle_histories(main_tasks, seed=2), work / "shuffled.jsonl"),
-                      run_dir / "shuffled.jsonl" if run_dir else None)
+    def same_children(tasks):
+        return tasks if agent_kids is None else [t for t in tasks if t.child_id in agent_kids]
+
+    def frame(tasks, name: str) -> pd.DataFrame:
+        """Baselines on these tasks, plus the agent rows from results/<run>/<name> if there are any."""
+        return with_agents(baseline_frame(tasks, work / name), agent_file(name))
+
+    main_tasks, cross_tasks = same_children(main_tasks), same_children(cross_tasks)
+    df = frame(main_tasks, "main.jsonl")
+    dfx = frame(cross_tasks, "crossing.jsonl")
+    dfn = frame(add_noise(main_tasks, 1.0, 0.3, seed=1), "noise.jsonl")
+    dfs = frame(shuffle_histories(main_tasks, seed=2), "shuffled.jsonl")
 
     # supplementary: adult height at 18 y (height only; reported separately from the main result)
-    adult_tasks = [t for t in build_adult_tasks() if t.split == args.split]
-    if agent_main and agent_main.exists():
-        adult_tasks = [t for t in adult_tasks if t.child_id in kids]
-    dfa = with_agents(baseline_frame(adult_tasks, work / "adult.jsonl"), run_dir / "adult.jsonl" if run_dir else None)
+    adult_tasks = same_children([t for t in build_adult_tasks() if t.split == args.split])
+    dfa = frame(adult_tasks, "adult.jsonl")
     dfa = dfa[dfa.measure == "height"].assign(horizon=0)
     sa = M.summary_table(dfa, seed=SEED)
     pa = pd.concat([M.paired_compare(dfa, m, "keep_z", seed=SEED) for m in sorted(set(dfa.method)) if m != "keep_z"],
@@ -142,6 +146,10 @@ def main():
         r = table[(table.method == method) & (table.measure == measure) & (table.horizon_m == h)]
         return r.iloc[0].to_dict() if len(r) else None
 
+    def prow(a, b, measure, h):
+        r = paired[(paired.a == a) & (paired.b == b) & (paired.measure == measure) & (paired.horizon_m == h)]
+        return r.iloc[0] if len(r) else None
+
     numbers = {
         "split": args.split, "agent_run": args.run,
         "n_children": int(df.child_id.nunique()), "n_tasks_main": len(main_tasks),
@@ -170,7 +178,7 @@ def main():
     for m in BASE + AGENTS:
         cells = []
         inval = None
-        for meas, h in [("height", 6), ("height", 12), ("weight", 6), ("weight", 12)]:
+        for meas, h in CONDS:
             r = srow(summary, m, meas, h)
             if r is None:
                 cells.append("TBD")
@@ -185,9 +193,9 @@ def main():
                  [("agent_tier1", "agent_tier0"), ("agent_tier2", "agent_tier1")]
     for a, b in want_pairs:
         cells = []
-        for meas, h in [("height", 6), ("height", 12), ("weight", 6), ("weight", 12)]:
-            r = paired[(paired.a == a) & (paired.b == b) & (paired.measure == meas) & (paired.horizon_m == h)]
-            cells.append("TBD" if r.empty else f"{r.iloc[0].mean_diff:+.2f} [{r.iloc[0].CI_low:+.2f}, {r.iloc[0].CI_high:+.2f}]")
+        for meas, h in CONDS:
+            r = prow(a, b, meas, h)
+            cells.append("TBD" if r is None else f"{r.mean_diff:+.2f} [{r.CI_low:+.2f}, {r.CI_high:+.2f}]")
         lines.append(f"| {LABEL[a]} vs {LABEL[b]} | " + " | ".join(cells) + " |")
     lines += ["", "**Table 3.** Controls: 12-month MAE under each condition (height cm / weight kg).", "",
               "| Method | Own history | Noisy history | Other child's history | Crossing 24 m: 6-month height bias |",
@@ -242,19 +250,17 @@ def main():
 
     # Figure 2: paired differences vs keep_z
     fig, ax = plt.subplots(figsize=(7.2, 2.6))
-    comps = [m for m in ["keep_z_mean3", "z_trend"] + AGENTS]
-    conds = [("height", 6), ("height", 12), ("weight", 6), ("weight", 12)]
+    comps = ["keep_z_mean3", "z_trend"] + AGENTS
     for i, m in enumerate(comps):
-        for j, (meas, h) in enumerate(conds):
+        for j, (meas, h) in enumerate(CONDS):
             y = i + (j - 1.5) * 0.18
-            r = paired[(paired.a == m) & (paired.b == "keep_z") & (paired.measure == meas) & (paired.horizon_m == h)]
+            r = prow(m, "keep_z", meas, h)
             mk = "o" if meas == "height" else "s"
             fc = COLORS[m] if h == 12 else "white"
-            if r.empty:
+            if r is None:
                 if j == 0:
                     ax.text(0.01, i, "TBD (agent not run yet)", fontsize=7, color="#999", va="center")
                 continue
-            r = r.iloc[0]
             ax.errorbar(r.mean_diff, y, xerr=[[r.mean_diff - r.CI_low], [r.CI_high - r.mean_diff]], fmt=mk,
                         color=COLORS[m], mfc=fc, ms=4, capsize=2, lw=1)
     ax.axvline(0, color="#333", lw=0.8)
