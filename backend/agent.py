@@ -17,7 +17,8 @@ from providers import (GEMINI_API_VERSION, GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_
                        AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn, _GEMINI_LIMITER,
                        _Http, _resolved_gemini_model, gemini_client, gemini_thinking_off_options, list_gemini_models,
                        load_dotenv, ollama_available, pick_gemini_model, run_tool_loop)
-from tools import TIERS, run_tool, tools_for_tier
+from error_codes import INVALID_FORECAST, NO_SUBMIT, STOP_CODES, TOO_MANY_TURNS, run_error
+from tools import check_tier, run_tool, tools_for_tier
 
 DEFAULT_MODEL = os.environ.get("TINYTREND_MODEL", "claude-opus-5-5")
 DEFAULT_EFFORT = os.environ.get("TINYTREND_EFFORT", "medium")
@@ -88,24 +89,17 @@ def _validate(inp: dict, target_ages: list[float]) -> tuple[list[dict] | None, s
     return out, None
 
 
-def _check_tier(tier: int) -> None:
-    if tier not in TIERS:
-        raise ValueError(f"tier must be one of {list(TIERS)}")
-
-
-# Turn.stop codes -> AgentResult.error. All of them are invalid model outputs (not infrastructure errors).
-_STOP_ERRORS = {"refusal": "refusal", "max_tokens": "max_tokens"}
-
-
 class ForecastAgent:
     """The forecast agent, identical on every provider: only `backend` differs.
+
+    `AgentResult.error` is a run error (see error_codes.py).
 
     Loop rules: tool calls are executed (only the tier's tools) and their results sent back; a `submit_forecast`
     call is checked by `_validate()` and ends the loop; a turn with no tool call gets one reminder, a second one is
     invalid; at most MAX_TURNS model calls."""
 
     def __init__(self, backend: Backend, tier: int):
-        _check_tier(tier)
+        check_tier(tier)
         self.backend, self.tier = backend, tier
         self.tools = tools_for_tier(tier)
 
@@ -124,13 +118,13 @@ class ForecastAgent:
             if submit is not None:
                 preds, err = _validate(submit.args, target_ages)
                 if err:
-                    res.error = f"invalid forecast: {err}"
+                    res.error = run_error(INVALID_FORECAST, err)
                 else:
                     res.valid, res.predictions, res.explanation = True, preds, submit.args.get("explanation")
                 return None
             if not turn.calls:
                 if res.nudged:
-                    res.error = "no submit_forecast call"
+                    res.error = run_error(NO_SUBMIT)
                     return None
                 res.nudged = True
                 return NUDGE
@@ -147,9 +141,9 @@ class ForecastAgent:
         if out.error:
             res.error = out.error
         elif out.stop:
-            res.error = _STOP_ERRORS.get(out.stop) or f"no answer from the model ({out.stop_detail})"
+            res.error = run_error(STOP_CODES[out.stop], out.stop_detail)
         elif out.too_many_turns:
-            res.error = "too many turns"
+            res.error = run_error(TOO_MANY_TURNS)
         res.seconds = round(time.time() - t0, 2)
         return res
 
@@ -162,7 +156,7 @@ class GrowthAgent(ForecastAgent):
 
     def __init__(self, tier: int = 2, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
                  use_fallbacks: bool = False, client=None, thinking: bool = True):
-        _check_tier(tier)
+        check_tier(tier)   # before a client is created
         backend = AnthropicBackend(client or anthropic.Anthropic(max_retries=4), model, max_tokens=16000,
                                    effort=effort, thinking=thinking, fallbacks=use_fallbacks)
         super().__init__(backend, tier)
@@ -172,7 +166,7 @@ class OllamaGrowthAgent(ForecastAgent):
     """A local model through Ollama's /api/chat."""
 
     def __init__(self, tier: int = 2, model: str | None = None, host: str | None = None, http=None, **_ignored):
-        _check_tier(tier)
+        check_tier(tier)   # before a client is created
         super().__init__(OllamaBackend(model=model, host=host, http=http), tier)
 
 
@@ -181,7 +175,7 @@ class GeminiGrowthAgent(ForecastAgent):
 
     def __init__(self, tier: int = 2, model: str | None = None, client=None, limiter: RateLimiter | None = None,
                  retries: int = GEMINI_RETRIES, sleep=time.sleep, thinking: bool = True, **_ignored):
-        _check_tier(tier)
+        check_tier(tier)   # before a client is created
         super().__init__(GeminiBackend(model=model, client=client, limiter=limiter, retries=retries, sleep=sleep,
                                        thinking=thinking), tier)
 

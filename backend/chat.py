@@ -22,6 +22,7 @@ from typing import Callable
 import anthropic
 
 from agent import DEFAULT_MODEL, env_flag, provider
+from error_codes import STOP_CODES, TOO_MANY_TURNS, bad_arguments, run_error, tool_error
 from providers import (GEMINI_RETRIES, AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn,
                        run_tool_loop)
 
@@ -59,13 +60,13 @@ def run_chat_tool(name: str, args: dict, user) -> tuple[str, bool, dict | None]:
     """Execute a tool for this user. Returns (json_text for the model, is_error, action card or None)."""
     tool = TOOLS.get(name)
     if tool is None:
-        return json.dumps({"error": f"unknown tool {name}"}), True, None
+        return (*tool_error(f"unknown tool {name}"), None)
     try:
         out = tool.handler(user, args if isinstance(args, dict) else {})
     except ToolError as e:
-        return json.dumps({"error": str(e)}), True, None
+        return (*tool_error(str(e)), None)
     except (KeyError, TypeError, ValueError) as e:
-        return json.dumps({"error": f"bad arguments: {e}"}), True, None
+        return (*bad_arguments(e), None)
     action = out.pop("_action", None) if isinstance(out, dict) else None
     return json.dumps(out, default=str), False, action
 
@@ -127,14 +128,10 @@ class ChatResult:
         return f"{self.reply}\n[Done: {done}]"
 
 
-# Turn.stop codes -> the error shown in the chat panel
-_STOP_ERRORS = {"refusal": "the model declined to answer", "no_answer": "no answer from the model",
-                "max_tokens": "the reply was too long and was cut off"}
-
-
 class ChatAgent:
     """The chat assistant, identical on every provider: only `backend` differs. A turn with tool calls runs them
-    for this user and sends the results back; a turn without tool calls is the reply. At most MAX_TURNS model calls."""
+    for this user and sends the results back; a turn without tool calls is the reply. At most MAX_TURNS model calls.
+    `ChatResult.error` is a run error (error_codes.py); the app shows it with `error_codes.user_message()`."""
 
     def __init__(self, backend: Backend):
         self.backend = backend
@@ -165,9 +162,9 @@ class ChatAgent:
         if out.error:
             res.error = out.error
         elif out.stop:
-            res.error = _STOP_ERRORS.get(out.stop, out.stop)
+            res.error = run_error(STOP_CODES[out.stop], out.stop_detail)
         elif out.too_many_turns:
-            res.error = "too many steps"
+            res.error = run_error(TOO_MANY_TURNS)
         return res
 
 

@@ -14,16 +14,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from error_codes import is_infra_error
+
 HIT_THRESHOLDS = {"height": (1.0, 2.0), "weight": (0.5, 1.0)}
 Z_HIT = 0.25
 N_BOOT = 1000
 
 
-INFRA_ERROR_PREFIXES = ("api error", "connection error", "ollama error")
-
-
-def _is_infra(err) -> bool:
-    return isinstance(err, str) and err.startswith(INFRA_ERROR_PREFIXES)
 
 
 def load_predictions(path: Path | str) -> pd.DataFrame:
@@ -31,7 +28,7 @@ def load_predictions(path: Path | str) -> pd.DataFrame:
     they say nothing about the model. Retried runs of the same task are kept."""
     with open(path) as f:
         df = pd.DataFrame([json.loads(l) for l in f])
-    infra = df["error"].map(_is_infra)
+    infra = df["error"].map(is_infra_error)
     if infra.any():
         print(f"{path}: ignoring {int(infra.sum())} rows from API/server failures")
         df = df[~infra].reset_index(drop=True)
@@ -138,7 +135,7 @@ def tool_usage(log_path: Path | str) -> pd.DataFrame:
     """From the agent log: tool calls per run, tool error rate, turns, tokens."""
     with open(log_path) as f:
         logs = [json.loads(l) for l in f]
-    logs = [r for r in logs if not (r.get("infra_error") or _is_infra(r.get("error")))]
+    logs = [r for r in logs if not (r.get("infra_error") or is_infra_error(r.get("error")))]
     rows = []
     for r in logs:
         calls = r.get("tool_calls") or []

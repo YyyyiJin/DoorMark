@@ -28,6 +28,7 @@ import agent as agentmod
 from agent import current_model, env_flag, has_credentials, make_agent, provider
 from baselines import baseline_forecast
 from chat import ToolError, chat_tool
+from error_codes import user_message
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = Path(os.environ.get("TINYTREND_DB") or Path(__file__).parent / "data" / "app.db")
@@ -317,6 +318,10 @@ def delete_record(rid: int, user=Depends(current_user)):
     return {"ok": True}
 
 
+def no_model_message() -> str:
+    return f"No model available for provider '{provider()}' (set an API key in .env, or start Ollama)"
+
+
 @app.post("/api/children/{cid}/forecast")
 def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
     with closing(db()) as con:
@@ -341,8 +346,7 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
                     "tool_calls": res.tool_calls, "served_model": res.served_model, "notice": None}
         notice = f"The agent did not return a valid forecast ({res.error}); showing the keep-percentile baseline instead."
     elif f.method == "agent":
-        notice = (f"No model available for provider '{provider()}' (set an API key in .env, or start Ollama); "
-                  "showing the keep-percentile baseline instead.")
+        notice = f"{no_model_message()}; showing the keep-percentile baseline instead."
     fc = baseline_forecast("keep_z", child["sex"], history, targets)
     return {"method": "keep_z", "predictions": fc["predictions"], "explanation": None, "tool_calls": [],
             "served_model": None, "notice": notice}
@@ -528,7 +532,7 @@ def chat_endpoint(c: ChatIn, user=Depends(current_user)):
     if c.messages[-1].role != "user":
         raise HTTPException(422, "the last message must be from the user")
     if not has_credentials():
-        raise HTTPException(503, f"No model available for provider '{provider()}' (set an API key in .env, or start Ollama).")
+        raise HTTPException(503, no_model_message() + ".")
     open_child = None
     if c.child_id is not None:
         with closing(db()) as con:
@@ -537,7 +541,7 @@ def chat_endpoint(c: ChatIn, user=Depends(current_user)):
             open_child = dict(row) if row else None
     kids = _t_list_children(user, {})["children"]   # in the prompt, so the model rarely needs to look them up
     res = chatmod.chat([m.model_dump() for m in c.messages[-20:]], user, open_child, children=kids)
-    return {"reply": res.reply, "memo": res.memo(), "actions": res.actions, "error": res.error,
+    return {"reply": res.reply, "memo": res.memo(), "actions": res.actions, "error": user_message(res.error),
             "changed_children": sorted({a["child_id"] for a in res.actions if a.get("child_id")}),
             "served_model": res.served_model}
 
