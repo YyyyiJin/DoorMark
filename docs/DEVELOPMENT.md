@@ -36,7 +36,7 @@ cp .env.example .env                                    # then put your API key 
 - Versions in `requirements.txt` are pinned (the ones used for the committed results). Run the tests before upgrading
   any dependency.
 - `.env` is in `.gitignore`: **never commit it**. The app and the notebook read `.env` in the repository root;
-  variables already exported in the shell win over `.env` (see `load_dotenv()` in `backend/agent.py`).
+  variables already exported in the shell win over `.env` (see `load_dotenv()` in `backend/providers.py`).
 - You can develop without any key: the app falls back to the keep-percentile baseline, and the tests use fake clients
   with no network access.
 
@@ -46,18 +46,18 @@ cp .env.example .env                                    # then put your API key 
 |---|---|---|---|
 | `TINYTREND_PROVIDER` | empty | `anthropic` / `gemini` / `ollama`. If empty: Anthropic if it has a key, else Gemini if it has a key, else Ollama | `agent.provider()` |
 | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | – | Gemini key from https://aistudio.google.com/apikey; the free tier works | `agent.py` |
-| `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini model. If the key cannot use it, an available flash model is picked automatically and a message is printed | `GeminiGrowthAgent` |
+| `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini model. If the key cannot use it, an available flash model is picked automatically and a message is printed | `GeminiBackend` |
 | `TINYTREND_GEMINI_RPM` | `8` | Maximum requests in any 60 s window (free keys have a low limit; a paid key can use e.g. 60). Requests go out at once while there is room; in the app 2 slots are kept for chat replies. `<= 0` disables the limit | `RateLimiter` |
-| `TINYTREND_GEMINI_RETRIES` | `6` | Retries on HTTP 429/5xx | `GeminiGrowthAgent` |
-| `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `agent.py` |
+| `TINYTREND_GEMINI_RETRIES` | `6` | Retries on HTTP 429/5xx | `GeminiBackend` |
+| `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `providers.py` |
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
 | `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
 | `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
 | `TINYTREND_APP_THINKING` | `off` | Extended thinking for the app's AI forecasts. Off is much faster. The evaluation is not affected (it keeps the agents' default, thinking on) | `app.py` |
 | `TINYTREND_CHAT_THINKING` | `off` | Extended thinking for the chat assistant | `chat.py` |
 | `TINYTREND_CHAT_EFFORT` | `low` | Claude effort for the chat assistant (lower = faster replies) | `chat.AnthropicChat` |
-| `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model; must support tool calling | `OllamaGrowthAgent` |
-| `OLLAMA_HOST` | `http://localhost:11434` | Ollama address | `OllamaGrowthAgent` |
+| `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model; must support tool calling | `OllamaBackend` |
+| `OLLAMA_HOST` | `http://localhost:11434` | Ollama address | `OllamaBackend` |
 | `TINYTREND_DB` | `backend/data/app.db` | SQLite file path (the tests point it at a temporary file) | `app.py` |
 
 List the Gemini models your key can use:
@@ -238,7 +238,7 @@ The provider classes below only build a backend; they share one interface,
 **Gemini rate limit (`RateLimiter`).** One limiter is shared by all Gemini calls in the process: at most
 `TINYTREND_GEMINI_RPM` calls in any 60 s window, sent at once while there is room. `wait(priority=True)` may use
 `reserve` extra slots that normal calls leave free. The app sets `reserve=2` at start-up and the chat calls with
-priority (`GeminiChat.priority = True`); the evaluation keeps `reserve=0`, so it gets the full rate.
+priority (`GeminiChat` builds its `GeminiBackend` with `priority=True`); the evaluation keeps `reserve=0`, so it gets the full rate.
 
 **Thinking.** `make_agent(..., thinking=False)` turns extended thinking off. The app does this for its forecasts
 (`TINYTREND_APP_THINKING`, default off); the evaluation runner and notebook keep the default (on), so results stay
@@ -432,7 +432,8 @@ cd backend && python -m pytest -q tests
 
 - No API key or network is needed: `FakeClient`, `FakeGeminiClient` and `FakeOllamaHttp` in `tests/fake_client.py`
   stand in for the three providers. The fake agent computes the last z-score, keeps it at each target age and submits,
-  so with tools its forecast must **equal `keep_z`**; that is how the tests check the agent loop.
+  so with tools its forecast must **equal `keep_z`**; that is how the tests check the agent loop. Because every
+  provider runs the same `run_tool_loop()`, these tests mostly check each backend's request and response conversion.
 - `test_all.py`: LMS maths, agreement with `rcpchgrowth`, tier gating, retrieval (dev-only pool, leave-one-out, knn_z), invalid outputs, the end-to-end evaluation
   pipeline, provider switching, infrastructure errors not being scored, the rate limiter (sliding window and
   priority), Gemini model switching, and the Gemini thinking-off fallback.

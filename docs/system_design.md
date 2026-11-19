@@ -140,7 +140,7 @@ A side panel lets a parent add data and ask questions in plain language. It uses
 forecast agent and adds no storage: the browser keeps the conversation and sends it with each message.
 
 1. The browser posts the conversation (last 20 messages are used) and the open child's id to `POST /api/chat`.
-2. `backend/chat.py` runs a tool-use loop (at most 8 model calls). Its tools are registered in `app.py` and call the
+2. `backend/chat.py` runs the shared tool-use loop from `backend/providers.py` (at most 8 model calls). Its tools are registered in `app.py` and call the
    same endpoint functions as the web forms, so every chat action is validated and limited to the logged-in account
    exactly like the forms. There are no delete tools.
 3. The response holds the reply text and one action card per change (e.g. "Measurement added"); the browser shows the
