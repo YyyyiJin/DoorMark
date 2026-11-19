@@ -17,7 +17,7 @@ from providers import (GEMINI_API_VERSION, GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_
                        AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn, _GEMINI_LIMITER,
                        _Http, _resolved_gemini_model, gemini_client, gemini_thinking_off_options, list_gemini_models,
                        load_dotenv, ollama_available, pick_gemini_model, run_tool_loop)
-from error_codes import INVALID_FORECAST, NO_SUBMIT, STOP_CODES, TOO_MANY_TURNS, run_error
+from error_codes import INVALID_FORECAST, NO_SUBMIT, STOP_CODES, TOO_MANY_TURNS, run_error, tool_error_message
 from tools import check_tier, run_tool, tools_for_tier
 
 DEFAULT_MODEL = os.environ.get("TINYTREND_MODEL", "claude-opus-5-5")
@@ -131,7 +131,8 @@ class ForecastAgent:
             results = []
             for c in turn.calls:
                 text, is_err = run_tool(c.name, c.args, self.tier)
-                res.tool_calls.append({"name": c.name, "input": c.args, "error": text if is_err else None})
+                res.tool_calls.append({"name": c.name, "input": c.args,
+                                       "error": tool_error_message(text) if is_err else None})
                 results.append((text, is_err))
             return results
 

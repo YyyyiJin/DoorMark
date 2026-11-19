@@ -319,7 +319,10 @@ def delete_record(rid: int, user=Depends(current_user)):
 
 
 def no_model_message() -> str:
-    return f"No model available for provider '{provider()}' (set an API key in .env, or start Ollama)"
+    return f"no model available for provider '{provider()}' (set an API key in .env, or start Ollama)"
+
+
+FALLBACK_NOTICE = "Showing the keep-percentile baseline instead: {reason}."
 
 
 @app.post("/api/children/{cid}/forecast")
@@ -344,9 +347,9 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
         if res.valid:
             return {"method": f"agent_tier{f.tier}", "predictions": res.predictions, "explanation": res.explanation,
                     "tool_calls": res.tool_calls, "served_model": res.served_model, "notice": None}
-        notice = f"The agent did not return a valid forecast ({res.error}); showing the keep-percentile baseline instead."
+        notice = FALLBACK_NOTICE.format(reason=f"the agent did not return a valid forecast ({user_message(res.error)})")
     elif f.method == "agent":
-        notice = f"{no_model_message()}; showing the keep-percentile baseline instead."
+        notice = FALLBACK_NOTICE.format(reason=no_model_message())
     fc = baseline_forecast("keep_z", child["sex"], history, targets)
     return {"method": "keep_z", "predictions": fc["predictions"], "explanation": None, "tool_calls": [],
             "served_model": None, "notice": notice}
@@ -532,7 +535,7 @@ def chat_endpoint(c: ChatIn, user=Depends(current_user)):
     if c.messages[-1].role != "user":
         raise HTTPException(422, "the last message must be from the user")
     if not has_credentials():
-        raise HTTPException(503, no_model_message() + ".")
+        raise HTTPException(503, no_model_message())
     open_child = None
     if c.child_id is not None:
         with closing(db()) as con:

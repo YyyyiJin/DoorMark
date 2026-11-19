@@ -4,6 +4,7 @@ There are three kinds of errors, each with one format:
 
 1. Tool errors: what the model sees after a failed tool call. The result text is JSON `{"error": "<message>"}`,
    sent with is_error=True. Build it with `tool_error(message)` or, for bad arguments, `bad_arguments(exc)`.
+   Logs (`AgentResult.tool_calls[i]["error"]`) keep only the message (`tool_error_message()`).
 
 2. Run errors: `AgentResult.error` and `ChatResult.error`, also stored in the evaluation's result files. The text is
    `"<code>"` or `"<code>: <detail>"`, where code is one of the constants below; build it with `run_error()` and read
@@ -13,8 +14,11 @@ There are three kinds of errors, each with one format:
    - every other code: the model's output was invalid. These runs count toward the invalid output rate.
    Codes are stored in result files, so never rename one; add a new one instead.
 
-3. HTTP errors (app API): `HTTPException(status, detail)` with a plain-text `detail`, which the front end shows.
-   For a run error, use `user_message()` to get text meant for a person.
+3. HTTP errors (app API): `HTTPException(status, detail)` with a plain-text `detail` (lower case, no final full
+   stop), which the front end shows. Text that shows a run error to a person goes through `user_message()`.
+
+Programming errors (an unknown tier or baseline method, a missing data file) are ordinary exceptions
+(ValueError, RuntimeError) and are not run errors: they should stop the program, not be scored.
 """
 from __future__ import annotations
 
@@ -78,6 +82,15 @@ def user_message(err: str | None) -> str | None:
 def tool_error(message: str) -> tuple[str, bool]:
     """A failed tool call: (result text for the model, is_error=True)."""
     return json.dumps({"error": message}), True
+
+
+def tool_error_message(text: str) -> str:
+    """The message of a tool error result (the text itself if it is not one)."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return text
+    return str(data["error"]) if isinstance(data, dict) and "error" in data else text
 
 
 def bad_arguments(e: Exception) -> tuple[str, bool]:

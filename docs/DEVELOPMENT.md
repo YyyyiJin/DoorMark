@@ -136,10 +136,11 @@ revealed).
 | GET | `/api/reference` | Percentile curves `?sex=&measure=height\|weight&start=&end=` (months) |
 | GET | `/api/accuracy` | Contents of `results/latest_summary.json`, for the app's Accuracy page |
 | POST | `/api/demo` | Add the two demo children |
-| POST | `/api/chat` | Chat assistant `{messages: [{role: user\|assistant, content}], child_id?}`; returns `{reply, memo, actions, changed_children, error, served_model}`. 503 if no model is available |
+| POST | `/api/chat` | Chat assistant `{messages: [{role: user\|assistant, content}], child_id?}`; returns `{reply, memo, actions, changed_children, error, served_model}`; `error` is null or text for the user (`user_message()`, section 5.8). 503 if no model is available |
 
 The forecast response has a `notice` field: when no model is available or the agent's answer is invalid, the server
-returns the `keep_z` baseline and explains why in `notice`. The front end then marks that agent as failed instead of
+returns the `keep_z` baseline and explains why in `notice` ("Showing the keep-percentile baseline instead: ...", with
+the run error passed through `user_message()`). The front end then marks that agent as failed instead of
 drawing a duplicate line.
 
 Validation: a measurement date cannot be before the birth date and age cannot exceed 240 months (20 years, the end of
@@ -367,9 +368,9 @@ three kinds of errors, each with one format:
 
 | Kind | Where | Format | Built with |
 |---|---|---|---|
-| Tool error | result of a failed tool call, seen by the model | JSON `{"error": "<message>"}`, `is_error=True` | `tool_error(msg)`; `bad_arguments(exc)` gives `missing argument: x` / `bad arguments: ...` |
+| Tool error | result of a failed tool call, seen by the model | JSON `{"error": "<message>"}`, `is_error=True`; the agent log (`tool_calls[i].error`) keeps only the message | `tool_error(msg)`; `bad_arguments(exc)` gives `missing argument: x` / `bad arguments: ...`; `tool_error_message(text)` reads it back |
 | Run error | `AgentResult.error`, `ChatResult.error`, the `error` column of result files | `<code>` or `<code>: <detail>` | `run_error(code, detail)`; read back with `error_code()` |
-| HTTP error | app API | `HTTPException(status, detail)` with a plain-text `detail`, shown by the front end | `user_message(run_error)` turns a run error into text for a parent |
+| HTTP error | app API | `HTTPException(status, detail)` with a plain-text `detail` (lower case, no final full stop), shown by the front end | `user_message(run_error)` turns a run error into text for a parent (chat `error`, forecast `notice`) |
 
 Run error codes:
 
@@ -390,6 +391,8 @@ Run error codes:
 - Every other code is an **invalid model output** and counts toward the invalid output rate.
 - Codes are stored in result files, so never rename one; add a new code instead. `error_code()` also reads the older
   `api error 429: ...` format.
+- Programming errors (unknown tier or baseline method, missing data file) are ordinary exceptions (`ValueError`,
+  `RuntimeError`), not run errors: they should stop the program, not be scored.
 
 ---
 

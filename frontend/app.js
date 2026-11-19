@@ -14,6 +14,8 @@ const state = { kids: [], kid: null, records: [], measure: "height", chart: null
 const SEX = { male: "Boy", female: "Girl" };
 const UNIT = { height: "cm", weight: "kg" };
 const KEY = { height: "height_cm", weight: "weight_kg" };
+// shown when /api/status says no model is available (same wording as the server's no_model_message())
+const NO_MODEL = "no AI model is configured (set an API key in .env, or start Ollama)";
 
 function fmtAge(m) {
   if (m < 24) return `${m.toFixed(1)} mo`;
@@ -396,7 +398,7 @@ function renderForecast() {
     ${rows.some((m) => m.agent && state.forecasts[m.id].status === "working") ? `<p class="tools">The baseline is instant. The AI versions each need several model calls${
       state.provider === "gemini" ? "; a free Gemini key allows only a few calls per minute, so they can take a minute or two" :
       state.provider === "ollama" ? "; a local model answers one call at a time, so they can take a few minutes" : ""}.</p>` : ""}
-    ${state.llm ? "" : `<p class="notice">Only the baseline was run: no AI model is configured (set an API key in .env, or start Ollama).</p>`}
+    ${state.llm ? "" : `<p class="notice">Only the baseline was run: ${NO_MODEL}.</p>`}
     ${details}
     <p class="tools">Click a name in the chart legend to hide or show its line. Forecasts are for information only and do not replace a doctor's assessment.</p>`;
   box.querySelectorAll("[data-t]").forEach((el) => {   // model text goes in as text, never as HTML
@@ -517,7 +519,7 @@ async function sendChat(text) {
   if (!text || chat.busy) return;
   if (!state.llm) {
     chatBubble("user").textContent = text;
-    renderBotReply(chatBubble("bot"), { error: "no AI model is configured (set an API key in .env, or start Ollama)." });
+    renderBotReply(chatBubble("bot"), { error: NO_MODEL });
     return scrollChat();
   }
   chat.busy = true;
