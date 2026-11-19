@@ -41,7 +41,7 @@ NO_ANSWER = "no answer from the model"  # the provider returned no content (e.g.
 MODEL_CODES = (INVALID_FORECAST, NO_SUBMIT, TOO_MANY_TURNS, REFUSAL, MAX_TOKENS, NO_ANSWER)
 _ALL_CODES = sorted(INFRA_CODES + MODEL_CODES, key=len, reverse=True)   # longest first, so a prefix never wins
 
-# Turn.stop (providers.py) -> code
+# Turn.stop (providers/loop.py) -> code
 STOP_CODES = {"refusal": REFUSAL, "max_tokens": MAX_TOKENS, "no_answer": NO_ANSWER}
 
 

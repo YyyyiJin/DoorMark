@@ -10,14 +10,14 @@ flowchart LR
     UI[Web app<br/>frontend/: HTML, CSS, JS, Chart.js]
   end
   subgraph Server["backend/app.py (FastAPI)"]
-    AUTH[Accounts<br/>sign-up, log-in, sessions]
-    API[Children / measurements / forecast /<br/>reference / accuracy / demo API]
-    CHATAPI[Chat API<br/>/api/chat + chat tools]
+    AUTH[accounts.py<br/>sign-up, log-in, sessions]
+    API[api.py<br/>children / measurements / forecast /<br/>reference / accuracy / demo]
+    CHATAPI[chat_api.py<br/>/api/chat + chat tools]
   end
   CHAT[chat.py<br/>chat assistant]
-  DB[(SQLite<br/>backend/data/app.db)]
+  DB[(storage.py: SQLite<br/>backend/data/app.db)]
   AGENT[agent.py<br/>forecast agent]
-  PROV[providers.py<br/>run_tool_loop + backends]
+  PROV[providers/<br/>run_tool_loop + backends]
   TOOLS[tools.py<br/>tool schemas, tiers 0-4, run_tool]
   RET[retrieval.py<br/>similar-trajectory search]
   GR[growth_ref.py<br/>WHO / CDC LMS z-scores]
@@ -60,9 +60,9 @@ flowchart LR
 | Component | File(s) | Role |
 |---|---|---|
 | Web UI | `frontend/index.html`, `app.js`, `style.css` | Login screen, child list, measurement table, forecast cards above the growth chart, accuracy page, chat assistant panel. No build step; installable as a PWA. |
-| App server | `backend/app.py` | FastAPI. Serves the UI and a JSON API. Stores accounts, children and measurements in SQLite. |
-| Agent | `backend/agent.py` | One forecast agent (`ForecastAgent`) that runs on any provider backend (Claude, Gemini, Ollama) from `backend/providers.py` through the shared `run_tool_loop()`, so prompts, tools, tiers, loop rules and output validation are the same by construction. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
-| Chat assistant | `backend/chat.py` (+ chat tools in `app.py`) | One chat agent (`ChatAgent`) on the same loop and backends that lets a parent add and look up data in plain language. Its tools call the app's own endpoint functions. See "Chat assistant" below. |
+| App server | `backend/app.py` + `storage.py`, `accounts.py`, `api.py`, `chat_api.py` | FastAPI. Serves the UI and a JSON API (one router per module). Stores accounts, children and measurements in SQLite (`storage.py`). |
+| Agent | `backend/agent.py` | One forecast agent (`ForecastAgent`) that runs on any provider backend (Claude, Gemini, Ollama) from `backend/providers/` through the shared `run_tool_loop()`, so prompts, tools, tiers, loop rules and output validation are the same by construction. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
+| Chat assistant | `backend/chat.py` (+ chat tools in `chat_api.py`) | One chat agent (`ChatAgent`) on the same loop and backends that lets a parent add and look up data in plain language. Its tools call the app's own endpoint functions. See "Chat assistant" below. |
 | Growth tools | `backend/tools.py` | Tool schemas for the agent, grouped into tiers 0-4 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
 | Growth maths | `backend/growth_ref.py` | The only z-score implementation: LMS maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables from `backend/data/lms_tables.json`. Both the tools and the baselines call it. |
 | Retrieval | `backend/retrieval.py` | Finds the k children in the Berkeley dev split whose z-score history is most like this child's around the current age and reports how their z-scores changed up to each target age. Used by the tier 4 tool `find_similar_children` and the `knn_z` baseline. The pool is the dev split only, and the evaluation runner excludes the child being forecast, so retrieval never sees test children or the answer. |
@@ -140,7 +140,7 @@ A side panel lets a parent add data and ask questions in plain language. It uses
 forecast agent and adds no storage: the browser keeps the conversation and sends it with each message.
 
 1. The browser posts the conversation (last 20 messages are used) and the open child's id to `POST /api/chat`.
-2. `backend/chat.py` runs the shared tool-use loop from `backend/providers.py` (at most 8 model calls). Its tools are registered in `app.py` and call the
+2. `backend/chat.py` runs the shared tool-use loop from `backend/providers/` (at most 8 model calls). Its tools are registered in `chat_api.py` and call the
    same endpoint functions as the web forms, so every chat action is validated and limited to the logged-in account
    exactly like the forms. There are no delete tools.
 3. The response holds the reply text and one action card per change (e.g. "Measurement added"); the browser shows the

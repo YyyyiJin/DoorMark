@@ -1,6 +1,6 @@
 """Chat assistant: a parent talks to the app in plain language to add and look up data.
 
-The model gets a small set of tools that call the app's own API functions (see `register_app_tools` in app.py),
+The model gets a small set of tools that call the app's own API functions (registered in chat_api.py),
 so a chat action goes through exactly the same validation and per-account checks as the web forms.
 
 Extending: register a new tool with `@chat_tool(spec)` anywhere that is imported at start-up. The handler receives

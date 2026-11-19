@@ -12,7 +12,8 @@ from starlette.testclient import TestClient
 def _fresh_app(tmp):
     os.environ["TINYTREND_DB"] = os.path.join(tmp, "app.db")
     try:
-        sys.modules.pop("app", None)
+        for m in ("app", "storage", "accounts", "api", "chat_api"):   # storage reads TINYTREND_DB at import
+            sys.modules.pop(m, None)
         return importlib.import_module("app")
     finally:
         os.environ.pop("TINYTREND_DB")
@@ -91,7 +92,7 @@ def test_chat_adds_measurement_on_every_provider():
     for name, make in runners.items():
         with tempfile.TemporaryDirectory() as tmp:
             mod, c, kid = _setup(tmp)
-            mod.has_credentials = lambda: True
+            mod.chat_api.has_credentials = lambda: True
             mod.chatmod.make_chat = make
             r = c.post("/api/chat", json={"messages": [{"role": "user", "content": "Emma is 98.5 cm and 15.2 kg"}],
                                           "child_id": kid["id"]})
@@ -144,9 +145,9 @@ def test_chat_endpoint_needs_login_and_model():
         mod, c, kid = _setup(tmp)
         msg = {"messages": [{"role": "user", "content": "hi"}]}
         assert TestClient(mod.app).post("/api/chat", json=msg).status_code == 401
-        mod.has_credentials = lambda: False
+        mod.chat_api.has_credentials = lambda: False
         assert c.post("/api/chat", json=msg).status_code == 503
-        mod.has_credentials = lambda: True
+        mod.chat_api.has_credentials = lambda: True
         bad = {"messages": [{"role": "assistant", "content": "hi"}]}
         assert c.post("/api/chat", json=bad).status_code == 422
 
@@ -155,7 +156,7 @@ def test_chat_prompt_lists_children_and_thinking_is_off():
     import chat
     with tempfile.TemporaryDirectory() as tmp:
         mod, c, kid = _setup(tmp)
-        mod.has_credentials = lambda: True
+        mod.chat_api.has_credentials = lambda: True
         fake = FakeAnthropic()
         mod.chatmod.make_chat = lambda: chat.AnthropicChat(client=fake, thinking=False)
         c.post("/api/chat", json={"messages": [{"role": "user", "content": "add 98.5 cm"}]})
