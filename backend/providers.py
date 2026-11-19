@@ -11,8 +11,8 @@ with each model turn; a provider backend only knows how to talk to its API:
 So the loop rules (turn limit, when the loop stops, what is sent back) cannot drift apart between providers: the
 evaluation's "only the model changes" holds by construction.
 
-Infrastructure errors (network, HTTP, quota) are caught by the loop and returned as text that starts with one of the
-prefixes in `evaluation.runner.INFRA_ERROR_PREFIXES` ("api error", "connection error", "ollama error").
+Infrastructure errors (network, HTTP, quota) are caught by the loop and returned as a run error with one of the
+infrastructure codes in error_codes.py (see there for the error conventions).
 """
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Callable
 
 import anthropic
+
+from error_codes import API_ERROR, CONNECTION_ERROR, OLLAMA_ERROR, run_error
 
 
 def load_dotenv(path: Path = Path(__file__).resolve().parents[1] / ".env") -> None:
@@ -80,7 +82,7 @@ class LoopOutcome:
     output_tokens: int = 0
     stop: str | None = None          # Turn.stop of the turn that ended the loop
     stop_detail: str | None = None
-    error: str | None = None         # infrastructure error, with an INFRA_ERROR_PREFIXES prefix
+    error: str | None = None         # infrastructure run error (error_codes.INFRA_CODES)
     too_many_turns: bool = False
 
 
@@ -103,6 +105,7 @@ class Backend:
         raise NotImplementedError
 
     def describe_error(self, e: Exception) -> str:
+        """A run error with one of error_codes.INFRA_CODES."""
         raise NotImplementedError
 
 
@@ -185,8 +188,8 @@ class AnthropicBackend(Backend):
 
     def describe_error(self, e):
         if isinstance(e, anthropic.APIStatusError):
-            return f"api error {e.status_code}: {getattr(e, 'message', e)}"
-        return f"connection error: {e}"
+            return run_error(API_ERROR, f"HTTP {e.status_code}: {getattr(e, 'message', e)}")
+        return run_error(CONNECTION_ERROR, e)
 
 
 # ---------------------------------------------------------------- Ollama (free, local)
@@ -285,7 +288,7 @@ class OllamaBackend(Backend):
         conv.messages.append({"role": "user", "content": text})
 
     def describe_error(self, e):
-        return f"ollama error: {e}"
+        return run_error(OLLAMA_ERROR, e)
 
 
 # ---------------------------------------------------------------- Gemini (Google AI Studio key)
@@ -465,7 +468,8 @@ class GeminiBackend(Backend):
             turn.input_tokens = getattr(um, "prompt_token_count", 0) or 0
             turn.output_tokens = (getattr(um, "candidates_token_count", 0) or 0) + (getattr(um, "thoughts_token_count", 0) or 0)
         if not resp.candidates or resp.candidates[0].content is None:
-            turn.stop, turn.stop_detail = "no_answer", str(getattr(resp, "prompt_feedback", None))
+            feedback = getattr(resp, "prompt_feedback", None)
+            turn.stop, turn.stop_detail = "no_answer", (str(feedback) if feedback is not None else None)
             return turn
         content = resp.candidates[0].content
         conv.messages.append(content)   # keep the model turn unchanged (thought signatures)
@@ -488,5 +492,5 @@ class GeminiBackend(Backend):
 
     def describe_error(self, e):
         if isinstance(e, self._api_errors.APIError):
-            return f"api error {getattr(e, 'code', '')}: {getattr(e, 'message', e)}"
-        return f"connection error: {e}"
+            return run_error(API_ERROR, f"HTTP {getattr(e, 'code', '?')}: {getattr(e, 'message', e)}")
+        return run_error(CONNECTION_ERROR, e)

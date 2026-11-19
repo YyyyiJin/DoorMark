@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import growth_ref as gr
+from error_codes import INVALID_FORECAST, is_infra_error, run_error  # is_infra_error is also used by the tests
 from baselines import BASELINES, baseline_forecast
 from retrieval import exclude_children
 from evaluation.tasks import Task
@@ -53,6 +54,8 @@ def score_rows(task: Task, method: str, rep: int, forecast: dict) -> list[dict]:
                     row["pred_z"] = gr.compute_zscore(task.sex, t["age_months"], measure, row["pred"])["z"]
                 except gr.GrowthRefError:
                     row["valid"] = False
+                    row["error"] = row["error"] or run_error(
+                        INVALID_FORECAST, f"{measure} {row['pred']} at {t['age_months']} months is off the growth reference")
                 row["pred_height_category"] = p.get("height_category")
                 row["pred_bmi_category"] = p.get("bmi_category")
             elif p is not None:
@@ -61,13 +64,9 @@ def score_rows(task: Task, method: str, rep: int, forecast: dict) -> list[dict]:
     return rows
 
 
-# Errors from the API / server, not from the model. These runs are not scored and are retried on the next run.
-INFRA_ERROR_PREFIXES = ("api error", "connection error", "ollama error")
+# Runs that fail with an infrastructure error (error_codes.is_infra_error) are not scored and are retried on the
+# next run. After this many in a row the run stops, since the API or server is probably down.
 MAX_CONSECUTIVE_INFRA_ERRORS = 5
-
-
-def is_infra_error(err) -> bool:
-    return isinstance(err, str) and err.startswith(INFRA_ERROR_PREFIXES)
 
 
 def _done_keys(path: Path) -> set[tuple]:

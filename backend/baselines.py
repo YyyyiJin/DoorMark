@@ -56,7 +56,7 @@ def predict_baseline(method: str, sex: str, records: list[dict], measure: str, t
         except gr.GrowthRefError:
             pass
     else:
-        raise ValueError(method)
+        raise ValueError(f"unknown baseline method {method!r}")
     # With L < 0 the LMS curve has an upper limit on z (1 / (-L*S)); far extrapolations are capped just below it.
     L, _, S, _ = gr.lms(sex, measure, target_age_months)
     if L < 0:

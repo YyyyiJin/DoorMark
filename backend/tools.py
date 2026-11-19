@@ -15,6 +15,7 @@ import json
 
 import growth_ref as gr
 import retrieval
+from error_codes import bad_arguments, tool_error
 
 SEX = {"type": "string", "enum": ["male", "female"]}
 MEASURE = {"type": "string", "enum": ["height", "weight", "bmi"]}
@@ -183,16 +184,21 @@ TIERS = {
 }
 
 
-def tools_for_tier(tier: int) -> list[dict]:
+def check_tier(tier: int) -> None:
     if tier not in TIERS:
-        raise ValueError(f"unknown tier {tier}")
+        raise ValueError(f"tier must be one of {list(TIERS)}, got {tier!r}")
+
+
+def tools_for_tier(tier: int) -> list[dict]:
+    check_tier(tier)
     return [TOOL_SPECS[n] for n in TIERS[tier]] + [SUBMIT_SPEC]
 
 
 def run_tool(name: str, args: dict, tier: int) -> tuple[str, bool]:
-    """Execute a calculation tool. Returns (json_text, is_error). Rejects tools outside the tier."""
+    """Execute a calculation tool. Returns (json_text, is_error); errors follow error_codes.tool_error().
+    Rejects tools outside the tier."""
     if name not in TIERS.get(tier, []):
-        return json.dumps({"error": f"tool {name} is not available"}), True
+        return tool_error(f"tool {name} is not available")
     try:
         if name == "compute_zscore":
             r = gr.compute_zscore(args["sex"], float(args["age_months"]), args["measure"], float(args["value"]),
@@ -212,7 +218,9 @@ def run_tool(name: str, args: dict, tier: int) -> tuple[str, bool]:
             r = retrieval.find_similar(args["sex"], args["history"], args["measure"], args["target_ages"],
                                        int(args.get("k") or retrieval.DEFAULT_K))
         else:
-            return json.dumps({"error": f"unknown tool {name}"}), True
+            return tool_error(f"unknown tool {name}")
         return json.dumps(r), False
-    except (gr.GrowthRefError, KeyError, TypeError, ValueError) as e:
-        return json.dumps({"error": str(e)}), True
+    except gr.GrowthRefError as e:           # a readable message about the values (age out of range, ...)
+        return tool_error(str(e))
+    except (KeyError, TypeError, ValueError) as e:
+        return bad_arguments(e)

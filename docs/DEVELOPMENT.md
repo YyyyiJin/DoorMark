@@ -136,10 +136,11 @@ revealed).
 | GET | `/api/reference` | Percentile curves `?sex=&measure=height\|weight&start=&end=` (months) |
 | GET | `/api/accuracy` | Contents of `results/latest_summary.json`, for the app's Accuracy page |
 | POST | `/api/demo` | Add the two demo children |
-| POST | `/api/chat` | Chat assistant `{messages: [{role: user\|assistant, content}], child_id?}`; returns `{reply, memo, actions, changed_children, error, served_model}`. 503 if no model is available |
+| POST | `/api/chat` | Chat assistant `{messages: [{role: user\|assistant, content}], child_id?}`; returns `{reply, memo, actions, changed_children, error, served_model}`; `error` is null or text for the user (`user_message()`, section 5.8). 503 if no model is available |
 
 The forecast response has a `notice` field: when no model is available or the agent's answer is invalid, the server
-returns the `keep_z` baseline and explains why in `notice`. The front end then marks that agent as failed instead of
+returns the `keep_z` baseline and explains why in `notice` ("Showing the keep-percentile baseline instead: ...", with
+the run error passed through `user_message()`). The front end then marks that agent as failed instead of
 drawing a duplicate line.
 
 Validation: a measurement date cannot be before the birth date and age cannot exceed 240 months (20 years, the end of
@@ -155,6 +156,7 @@ backend/
   providers.py        the one tool-use loop (run_tool_loop) + Anthropic / Gemini / Ollama backends, rate limiter, .env loading
   agent.py            forecast agent (ForecastAgent + one thin class per provider), prompts, validation, provider selection
   chat.py             chat assistant: tool registry, system prompt, ChatAgent on the shared loop
+  error_codes.py      error conventions: run error codes (infrastructure vs invalid output), tool error format
   tools.py            tool schemas for the agent, TIERS, the run_tool() executor, the submit_forecast output schema
   growth_ref.py       LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
   baselines.py        keep_z / keep_z_mean3 / z_trend, the non-LLM baselines, plus knn_z (retrieval)
@@ -208,8 +210,8 @@ docs/                 design doc, this guide, screenshots
 
 - Every tier has `submit_forecast`, the agent's **only** output channel (`strict: true`).
 - No tool returns a forecast; the agent has to decide how the child will grow, which is exactly what is evaluated.
-- `run_tool(name, args, tier)` rejects tools outside the tier and returns `(json_text, is_error)`; exceptions become an
-  error JSON for the model instead of crashing the loop.
+- `run_tool(name, args, tier)` rejects tools outside the tier and returns `(json_text, is_error)`; exceptions become a
+  tool error (`{"error": ...}`, see section 5.8) for the model instead of crashing the loop.
 - The app's front end offers agent tiers 0/1/2/4 (see `METHODS` in `frontend/app.js`); the API accepts 0-4.
 
 ### 5.3 agent.py and providers.py: the agent loop
@@ -223,7 +225,7 @@ The tool-use loop exists **once**, in `providers.run_tool_loop()`. Both agents a
 | `start(system, tools, history)` | builds the provider-format conversation and tool declarations |
 | `send(conv)` | one model call; appends the reply and returns a provider-neutral `Turn` (tool calls, text, stop reason, tokens) |
 | `add_tool_results(conv, calls, results)` / `add_user_text(conv, text)` | append what the agent sends back |
-| `errors` / `describe_error(e)` | API errors the loop catches, turned into an infrastructure error text |
+| `errors` / `describe_error(e)` | API errors the loop catches, turned into a run error with an infrastructure code (section 5.8) |
 
 So "only the model changes between providers" holds by construction, not by keeping copies in sync.
 The provider classes below only build a backend; they share one interface,
@@ -253,11 +255,8 @@ Loop rules (in `ForecastAgent.forecast()` and `run_tool_loop()`, the same for ev
    stop is invalid (`no submit_forecast call`).
 5. `_validate()`: one entry per target age (±0.6 months), height 30-230 cm, weight 1-250 kg.
 
-`AgentResult.error` prefixes follow a convention: `api error`, `connection error` and `ollama error` mark
-**infrastructure errors** (not the model's fault). The evaluation does not score them, retries them on the next run,
-and stops after 5 in a row (`runner.MAX_CONSECUTIVE_INFRA_ERRORS`). Every other error (`invalid forecast: ...`,
-`no submit_forecast call`, `too many turns`, `refusal`, `max_tokens`) is an invalid model output and counts toward the
-invalid output rate.
+`AgentResult.error` is a run error (section 5.8): infrastructure errors are not scored and are retried, every other
+code is an invalid model output.
 
 `make_agent(tier, use_fallbacks)` picks the class from `provider()`; `has_credentials()` says whether the current
 provider can be used (for Ollama it actually probes `/api/tags`).
@@ -361,6 +360,39 @@ add children and measurements and ask questions in plain language, e.g. "Leo was
   Register it in a module imported at start-up (or in `app.py`). A tool that changes data adds
   `"_action": {"title", "detail", "child_id"}` to its result; it is shown as a card and removed before the model sees
   the result. Add a test to `tests/test_chat.py`.
+
+### 5.8 error_codes.py: error conventions
+
+Every error text the agents produce, and how it is classified, is defined in `backend/error_codes.py`. There are
+three kinds of errors, each with one format:
+
+| Kind | Where | Format | Built with |
+|---|---|---|---|
+| Tool error | result of a failed tool call, seen by the model | JSON `{"error": "<message>"}`, `is_error=True`; the agent log (`tool_calls[i].error`) keeps only the message | `tool_error(msg)`; `bad_arguments(exc)` gives `missing argument: x` / `bad arguments: ...`; `tool_error_message(text)` reads it back |
+| Run error | `AgentResult.error`, `ChatResult.error`, the `error` column of result files | `<code>` or `<code>: <detail>` | `run_error(code, detail)`; read back with `error_code()` |
+| HTTP error | app API | `HTTPException(status, detail)` with a plain-text `detail` (lower case, no final full stop), shown by the front end | `user_message(run_error)` turns a run error into text for a parent (chat `error`, forecast `notice`) |
+
+Run error codes:
+
+| Code | Group | Meaning |
+|---|---|---|
+| `api error` | infrastructure | the provider answered with an HTTP error (quota, 5xx, bad request) |
+| `connection error` | infrastructure | no answer from the provider (network, timeout) |
+| `ollama error` | infrastructure | the local Ollama server failed or is not running |
+| `invalid forecast` | invalid output | `submit_forecast` failed `_validate()`, or a value is off the growth reference |
+| `no submit_forecast call` | invalid output | the model stopped twice without submitting |
+| `too many turns` | invalid output | the turn limit was reached |
+| `refusal` | invalid output | the model declined |
+| `max_tokens` | invalid output | the reply hit the output token limit |
+| `no answer from the model` | invalid output | the provider returned no content (e.g. a safety filter) |
+
+- **Infrastructure** errors are not the model's fault (`is_infra_error()`): the evaluation does not score them,
+  retries them on the next run, and stops after 5 in a row (`runner.MAX_CONSECUTIVE_INFRA_ERRORS`).
+- Every other code is an **invalid model output** and counts toward the invalid output rate.
+- Codes are stored in result files, so never rename one; add a new code instead. `error_code()` also reads the older
+  `api error 429: ...` format.
+- Programming errors (unknown tier or baseline method, missing data file) are ordinary exceptions (`ValueError`,
+  `RuntimeError`), not run errors: they should stop the program, not be scored.
 
 ---
 
@@ -468,8 +500,8 @@ Run the full test suite before every commit.
 1. Write a `Backend` subclass in `providers.py` (the methods in section 5.3). Do not write a loop: the forecast
    agent and the chat get it from `run_tool_loop()`. Then add a thin class in `agent.py`
    (`class XGrowthAgent(ForecastAgent)` that builds the backend) and one in `chat.py` (`class XChat(ChatAgent)`).
-2. List the API's exception types in `Backend.errors`; `describe_error()` must return text with one of the shared prefixes. A new prefix has to be added in
-   **both** `INFRA_ERROR_PREFIXES` definitions, in `evaluation/runner.py` and `evaluation/metrics.py` (they are duplicated).
+2. List the API's exception types in `Backend.errors`; `describe_error()` must return
+   `run_error(<infrastructure code>, detail)`. A new kind of failure gets a new code in `error_codes.py` (section 5.8).
 3. Update `PROVIDERS`, `provider()`, `has_credentials()`, `current_model()` and `make_agent()`.
 4. Write a fake client in `tests/fake_client.py` and add a "with tools it equals keep_z" test to `test_all.py`.
 5. Update `.env.example`, the provider table in the README, section 0 of `scripts/make_notebook.py` (`PROVIDER`
