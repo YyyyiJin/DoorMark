@@ -160,13 +160,49 @@ def test_gemini_agent_with_tools_equals_keep_z():
     assert not r1.valid and is_infra_error(r1.error), r1.error
 
 
-def test_rate_limiter_spacing():
+def test_rate_limiter_window_and_priority():
     from agent import RateLimiter
     t, waits = [0.0], []
-    lim = RateLimiter(rpm=6, clock=lambda: t[0], sleep=waits.append)
-    for _ in range(3):
+
+    def sleep(s):
+        waits.append(s)
+        t[0] += s
+    lim = RateLimiter(rpm=6, clock=lambda: t[0], sleep=sleep, reserve=2)
+    for _ in range(4):          # normal calls may use 6 - 2 slots per minute at once
         lim.wait()
-    assert waits == [10.0, 20.0]
+    assert waits == []
+    lim.wait(priority=True)     # an interactive call uses a reserved slot without waiting
+    lim.wait(priority=True)
+    assert waits == []
+    lim.wait()                  # the window is full: wait until the first call is 60 s old
+    assert waits == [60.0]
+    no_limit = RateLimiter(rpm=0, clock=lambda: t[0], sleep=sleep)
+    for _ in range(50):
+        no_limit.wait()
+    assert waits == [60.0]
+
+
+def test_gemini_thinking_off_falls_back_when_a_setting_is_refused():
+    from types import SimpleNamespace as NS
+    from google.genai import errors
+    from agent import GeminiGrowthAgent, RateLimiter
+    from fake_client import FakeGeminiClient
+    cl = FakeGeminiClient()
+    real, seen = cl.models.generate_content, []
+
+    def gen(model, contents, config):
+        tc = config.thinking_config
+        seen.append(None if tc is None else (tc.thinking_level, tc.thinking_budget))
+        if tc is not None and tc.thinking_level is not None:   # like a 2.x model: no thinking_level
+            raise errors.ClientError(400, {"error": {"code": 400, "message": "Thinking level is not supported",
+                                                     "status": "INVALID_ARGUMENT"}})
+        return real(model, contents, config)
+    cl.models.generate_content = gen
+    r = GeminiGrowthAgent(tier=0, model="gemini-flash-latest", client=cl, limiter=RateLimiter(0),
+                          thinking=False).forecast("female", HIST, [60])
+    assert r.valid, r.error
+    assert seen[-1] == (None, 0)          # ended on thinking_budget=0
+    assert GeminiGrowthAgent(tier=0, client=FakeGeminiClient(), limiter=RateLimiter(0)).config.thinking_config is None
 
 
 def test_gemini_unknown_model_switches_to_available_one():

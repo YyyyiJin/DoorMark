@@ -24,7 +24,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 import chat as chatmod
 import growth_ref as gr
-from agent import current_model, has_credentials, make_agent, provider
+import agent as agentmod
+from agent import current_model, env_flag, has_credentials, make_agent, provider
 from baselines import baseline_forecast
 from chat import ToolError, chat_tool
 
@@ -33,6 +34,9 @@ DB = Path(os.environ.get("TINYTREND_DB") or Path(__file__).parent / "data" / "ap
 DAYS_PER_MONTH = 30.4375
 SESSION_COOKIE = "tt_session"
 SESSION_DAYS = 30
+# The app's AI forecasts run without extended thinking (much faster). The evaluation notebook is not affected.
+APP_THINKING = env_flag("TINYTREND_APP_THINKING", False)
+agentmod._GEMINI_LIMITER.set_reserve(2)   # keep 2 Gemini calls per minute free for chat replies
 
 app = FastAPI(title="tinyTrend")
 
@@ -331,7 +335,7 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
         return {"method": "knn_z", "predictions": fc["predictions"], "explanation": None, "tool_calls": [],
                 "served_model": None, "notice": None}
     if f.method == "agent" and has_credentials():
-        res = make_agent(tier=f.tier, use_fallbacks=True).forecast(child["sex"], history, targets, language="English")
+        res = make_agent(tier=f.tier, use_fallbacks=True, thinking=APP_THINKING).forecast(child["sex"], history, targets, language="English")
         if res.valid:
             return {"method": f"agent_tier{f.tier}", "predictions": res.predictions, "explanation": res.explanation,
                     "tool_calls": res.tool_calls, "served_model": res.served_model, "notice": None}
@@ -531,7 +535,8 @@ def chat_endpoint(c: ChatIn, user=Depends(current_user)):
             row = con.execute("SELECT id, name FROM children WHERE id = ? AND user_id = ?",
                               (c.child_id, user["id"])).fetchone()
             open_child = dict(row) if row else None
-    res = chatmod.chat([m.model_dump() for m in c.messages[-20:]], user, open_child)
+    kids = _t_list_children(user, {})["children"]   # in the prompt, so the model rarely needs to look them up
+    res = chatmod.chat([m.model_dump() for m in c.messages[-20:]], user, open_child, children=kids)
     return {"reply": res.reply, "memo": res.memo(), "actions": res.actions, "error": res.error,
             "changed_children": sorted({a["child_id"] for a in res.actions if a.get("child_id")}),
             "served_model": res.served_model}

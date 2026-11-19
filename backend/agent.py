@@ -104,10 +104,11 @@ def _validate(inp: dict, target_ages: list[float]) -> tuple[list[dict] | None, s
 
 class GrowthAgent:
     def __init__(self, tier: int = 2, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
-                 use_fallbacks: bool = False, client=None):
+                 use_fallbacks: bool = False, client=None, thinking: bool = True):
         if tier not in TIERS:
             raise ValueError(f"tier must be one of {list(TIERS)}")
         self.tier, self.model, self.effort, self.use_fallbacks = tier, model, effort, use_fallbacks
+        self.thinking = thinking   # False: no extended thinking (faster; used in the app)
         self.client = client or anthropic.Anthropic(max_retries=4)
         self.tools = tools_for_tier(tier)
 
@@ -118,9 +119,10 @@ class GrowthAgent:
             system=SYSTEM_PROMPT,
             tools=self.tools,
             messages=messages,
-            thinking={"type": "adaptive"},
             output_config={"effort": self.effort},
         )
+        if self.thinking:
+            kwargs["thinking"] = {"type": "adaptive"}
         if self.use_fallbacks:
             # Server-side refusal fallback: on a policy decline the API re-runs the request on another model.
             # Off in the evaluation so every scored answer comes from the model under test.
@@ -307,7 +309,7 @@ def ollama_available(timeout: float = 1.5) -> bool:
 
 # ---------------------------------------------------------------- Gemini backend (Google AI Studio key)
 GEMINI_MODEL = os.environ.get("TINYTREND_GEMINI_MODEL", "gemini-flash-latest")
-# Free-tier keys allow only a few requests per minute. Requests are spaced to stay under GEMINI_RPM, and a
+# Free-tier keys allow only a few requests per minute. At most GEMINI_RPM requests go out per minute, and a
 # 429 / 5xx answer is retried with back-off (the server's suggested retry delay is used when it gives one).
 GEMINI_RPM = float(os.environ.get("TINYTREND_GEMINI_RPM", "8"))
 GEMINI_RETRIES = int(os.environ.get("TINYTREND_GEMINI_RETRIES", "6"))
@@ -315,22 +317,36 @@ RETRYABLE_CODES = {429, 500, 502, 503, 504}
 
 
 class RateLimiter:
-    """Thread-safe: at most `rpm` calls per minute across all threads (rpm <= 0 disables it)."""
+    """Thread-safe: at most `rpm` calls in any 60 s window across all threads (rpm <= 0 disables it).
 
-    def __init__(self, rpm: float, clock=time.monotonic, sleep=time.sleep):
+    Calls go out at once while the window has room, so a short exchange (e.g. a chat message: 2-3 calls) is not
+    spaced out. `wait(priority=True)` is for interactive requests: normal calls leave `reserve` slots of the window
+    free for them (the app sets 2; the evaluation keeps 0), so a chat reply does not queue behind forecasts."""
+
+    def __init__(self, rpm: float, clock=time.monotonic, sleep=time.sleep, reserve: int = 0):
         import threading
-        self.interval = 60.0 / rpm if rpm > 0 else 0.0
-        self.clock, self.sleep, self.lock, self.next_t = clock, sleep, threading.Lock(), 0.0
+        from collections import deque
+        self.rpm = int(rpm) if rpm > 0 else 0
+        self.set_reserve(reserve)
+        self.clock, self.sleep, self.lock, self.calls = clock, sleep, threading.Lock(), deque()
 
-    def wait(self) -> None:
-        if not self.interval:
+    def set_reserve(self, n: int) -> None:
+        self.reserve = min(n, max(self.rpm - 1, 0))
+
+    def wait(self, priority: bool = False) -> None:
+        if not self.rpm:
             return
-        with self.lock:
-            now = self.clock()
-            t = max(now, self.next_t)
-            self.next_t = t + self.interval
-        if t > now:
-            self.sleep(t - now)
+        cap = self.rpm if priority else self.rpm - self.reserve
+        while True:
+            with self.lock:
+                now = self.clock()
+                while self.calls and self.calls[0] <= now - 60:
+                    self.calls.popleft()
+                if len(self.calls) < cap:
+                    self.calls.append(now)
+                    return
+                delay = self.calls[len(self.calls) - cap] + 60 - now   # until enough old calls leave the window
+            self.sleep(max(delay, 0.05))
 
 
 def _retry_delay(e, attempt: int) -> float:
@@ -374,11 +390,23 @@ def list_gemini_models(client) -> list[str]:
     return out
 
 
+def gemini_thinking_off_options(types, model: str) -> list:
+    """Ways to switch thinking off (or as low as the model allows), tried in order: Gemini 3 takes a
+    thinking_level, 2.x a thinking_budget; a model that refuses all of them runs with its default (None)."""
+    budget0 = types.ThinkingConfig(thinking_budget=0)
+    levels = [types.ThinkingConfig(thinking_level=lv) for lv in ("minimal", "low")]
+    first = [budget0, *levels] if re.search(r"gemini-[12]\.", model) else [*levels, budget0]
+    return first + [None]
+
+
 class GeminiGrowthAgent:
-    """Same prompts, tools, tiers, output channel and validation as GrowthAgent, through the google-genai SDK."""
+    """Same prompts, tools, tiers, output channel and validation as GrowthAgent, through the google-genai SDK.
+    thinking=False asks the model not to think (faster; used in the app). The evaluation keeps the default."""
+
+    priority = False   # True: interactive request, may use the rate limiter's reserved slots
 
     def __init__(self, tier: int = 2, model: str | None = None, client=None, limiter: RateLimiter | None = None,
-                 retries: int = GEMINI_RETRIES, sleep=time.sleep, **_ignored):
+                 retries: int = GEMINI_RETRIES, sleep=time.sleep, thinking: bool = True, **_ignored):
         if tier not in TIERS:
             raise ValueError(f"tier must be one of {list(TIERS)}")
         self.limiter = limiter or _GEMINI_LIMITER
@@ -393,20 +421,31 @@ class GeminiGrowthAgent:
         self.model = _resolved_gemini_model.get(self.model, self.model)
         decls = [types.FunctionDeclaration(name=t["name"], description=t["description"],
                                            parameters_json_schema=t["input_schema"]) for t in tools_for_tier(tier)]
-        self.config = types.GenerateContentConfig(
+        self._think = [] if thinking else gemini_thinking_off_options(types, self.model)
+        self.config = self._with_thinking(types.GenerateContentConfig(
             system_instruction=SYSTEM_PROMPT,
             tools=[types.Tool(function_declarations=decls)],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-        )
+        ))
+
+    def _with_thinking(self, config):
+        if self._think and self._think[0] is not None:
+            return config.model_copy(update={"thinking_config": self._think[0]})
+        return config.model_copy(update={"thinking_config": None}) if self._think else config
 
     def _generate(self, contents):
         from google.genai import errors
         for attempt in range(self.retries + 1):
-            self.limiter.wait()
+            self.limiter.wait(priority=self.priority)
             try:
                 return self.client.models.generate_content(model=self.model, contents=contents, config=self.config)
             except errors.APIError as e:
                 if getattr(e, "code", None) == 404 and self._switch_model():
+                    continue
+                if (getattr(e, "code", None) == 400 and len(self._think) > 1
+                        and "think" in str(getattr(e, "message", e)).lower()):
+                    self._think.pop(0)   # this model does not accept that thinking setting: try the next one
+                    self.config = self._with_thinking(self.config)
                     continue
                 if getattr(e, "code", None) not in RETRYABLE_CODES or attempt == self.retries:
                     raise
@@ -522,13 +561,20 @@ def current_model() -> str:
             "ollama": os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)}[provider()]
 
 
-def make_agent(tier: int = 2, use_fallbacks: bool = False):
+def env_flag(name: str, default: bool) -> bool:
+    v = os.environ.get(name, "").strip().lower()
+    return default if not v else v in ("1", "on", "true", "yes")
+
+
+def make_agent(tier: int = 2, use_fallbacks: bool = False, thinking: bool = True):
+    """thinking=False: no extended thinking (Claude) / thinking switched off or minimal (Gemini). Ollama models
+    are used as they are."""
     p = provider()
     if p == "ollama":
         return OllamaGrowthAgent(tier=tier)
     if p == "gemini":
-        return GeminiGrowthAgent(tier=tier)
-    return GrowthAgent(tier=tier, use_fallbacks=use_fallbacks)
+        return GeminiGrowthAgent(tier=tier, thinking=thinking)
+    return GrowthAgent(tier=tier, use_fallbacks=use_fallbacks, thinking=thinking)
 
 
 if __name__ == "__main__" and "--list-models" in __import__("sys").argv:  # Gemini models this key can use

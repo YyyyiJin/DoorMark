@@ -301,7 +301,7 @@ function refreshForecasts() {   // (re)compute every selected method, e.g. after
 function buildPicker() {
   const menu = $("#model-menu");
   menu.innerHTML = METHODS.filter((m) => m.agent || m.menu).map((m) => `
-    <label class="pick"><input type="checkbox" value="${m.id}"><span class="dot" style="background:${m.color}"></span>${m.label}</label>`).join("") +
+    <label class="pick"><input type="checkbox" value="${m.id}"><span class="dot" style="background:${m.color}"></span><span class="pick-label">${m.label}</span><span class="pick-status" data-s="${m.id}"></span></label>`).join("") +
     `<p class="tools pick-note">${state.llm ? "Each AI version takes about 10–60 s." : "Needs an AI model: set an API key in .env, or start Ollama."}</p>`;
   menu.querySelectorAll("input").forEach((box) => {
     box.disabled = !state.llm && !METHODS.find((x) => x.id === box.value).menu;
@@ -323,24 +323,46 @@ function buildPicker() {
 }
 function syncPicker() {
   document.querySelectorAll("#model-menu input").forEach((b) => { b.checked = state.selected.has(b.value); });
+  syncStatus();
+}
+// Progress next to each ticked method in the dropdown and in a line above the chart, so a running or failed
+// forecast is visible without scrolling down to the forecast cards.
+function syncStatus() {
+  const txt = (f) => !f ? "" : f.status === "working" ? "working…" : f.status === "failed" ? "failed" : "✓";
+  document.querySelectorAll("#model-menu .pick-status").forEach((el) => {
+    const f = state.forecasts[el.dataset.s];
+    el.className = `pick-status ${f?.status ?? ""}`;
+    el.innerHTML = f?.status === "working" ? `working… <span class="elapsed" data-id="${el.dataset.s}"></span>` : txt(f);
+  });
   const n = METHODS.filter((m) => (m.agent || m.menu) && state.selected.has(m.id)).length;
-  $("#model-pick summary").textContent = n ? `More forecasts (${n})` : "Add forecast";
+  const running = METHODS.some((m) => m.id !== "keep_z" && state.forecasts[m.id]?.status === "working");
+  $("#model-pick summary").textContent = (n ? `More forecasts (${n})` : "Add forecast") + (running ? " · working…" : "");
+  const line = $("#fc-status");
+  const busy = METHODS.filter((m) => state.forecasts[m.id]?.status === "working" && m.id !== "keep_z");
+  const failed = METHODS.filter((m) => state.forecasts[m.id]?.status === "failed");
+  const parts = busy.map((m) => `<span><span class="dot" style="background:${m.color}"></span>${m.label}: working… <span class="elapsed" data-id="${m.id}"></span></span>`)
+    .concat(failed.map((m) => `<span class="failed"><span class="dot" style="background:${m.color}"></span>${m.label}: failed, see the reason under Forecast</span>`));
+  line.innerHTML = parts.join("");
+  line.classList.toggle("hidden", !parts.length);
+  tickElapsed();
 }
 document.addEventListener("click", (e) => {   // close the dropdown when clicking elsewhere
   const d = $("#model-pick");
   if (d.open && !d.contains(e.target)) d.open = false;
 });
-setInterval(() => {   // elapsed time next to each version still working, so a slow model does not look frozen
+function tickElapsed() {   // elapsed time next to each version still working, so a slow model does not look frozen
   document.querySelectorAll(".elapsed").forEach((el) => {
     const f = state.forecasts[el.dataset.id];
     if (f?.start) el.textContent = `${Math.round((Date.now() - f.start) / 1000)} s`;
   });
-}, 1000);
+}
+setInterval(tickElapsed, 1000);
 
 const CAT = { short: "short (<P3)", normal: "normal", tall: "tall (>P97)", underweight: "underweight", healthy: "healthy",
   overweight: "overweight", obese: "obese", unknown: "–" };
 
 function renderForecast() {
+  syncStatus();
   const box = $("#forecast-box");
   const rows = METHODS.filter((m) => state.forecasts[m.id]);
   if (!rows.length) { box.classList.add("hidden"); return; }

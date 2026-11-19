@@ -104,8 +104,10 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
   and never written to the database, logs or notebook outputs.
 - `TINYTREND_PROVIDER` picks `gemini`, `anthropic` or `ollama`. If it is empty, Anthropic is used when it has a key,
   then Gemini when it has a key, otherwise Ollama (which counts as available only if its server answers).
-- Gemini requests are spaced to `TINYTREND_GEMINI_RPM` per minute and retried on HTTP 429/5xx with the server's
-  suggested delay. In the evaluation, failures caused by the API or server are not scored; they are retried on the next
+- At most `TINYTREND_GEMINI_RPM` Gemini requests go out in any minute (in the app, 2 of them kept for chat replies), and
+  requests are retried on HTTP 429/5xx with the server's suggested delay. The app runs its AI forecasts and the chat
+  without extended thinking for speed (`TINYTREND_APP_THINKING`, `TINYTREND_CHAT_THINKING`); the evaluation keeps
+  thinking on. In the evaluation, failures caused by the API or server are not scored; they are retried on the next
   run, and a run stops after 5 in a row, keeping finished work.
 
 ## Forecast request flow
