@@ -114,30 +114,34 @@ def run_tool_loop(backend: Backend, conv: Conversation, handle: Callable[[Turn],
 
     `handle(turn)` returns None when done, a str to send as a user message (e.g. a reminder), or a list with one
     (text, is_error) result per call in `turn.calls`, sent back as tool results. A turn the provider stopped
-    (refusal, max_tokens, no answer) ends the loop without calling `handle`."""
+    (refusal, max_tokens, no answer) ends the loop without calling `handle`.
+
+    Only the model call is guarded: an API error there becomes an infrastructure error. An exception from `handle`
+    (our own code) is a bug and propagates, so it is never mistaken for a provider failure and silently retried."""
     out = LoopOutcome(served_model=backend.model)
-    try:
-        for _ in range(max_turns):
+    for _ in range(max_turns):
+        try:
             turn = backend.send(conv)
-            out.turns += 1
-            out.served_model = turn.served_model or out.served_model
-            out.input_tokens += turn.input_tokens
-            out.output_tokens += turn.output_tokens
-            if turn.stop:
-                out.stop, out.stop_detail = turn.stop, turn.stop_detail
-                return out
-            if turn.again:
-                continue
-            reply = handle(turn)
-            if reply is None:
-                return out
-            if isinstance(reply, str):
-                backend.add_user_text(conv, reply)
-            else:
-                backend.add_tool_results(conv, turn.calls, reply)
-        out.too_many_turns = True
-    except backend.errors as e:
-        out.error = backend.describe_error(e)
+        except backend.errors as e:
+            out.error = backend.describe_error(e)
+            return out
+        out.turns += 1
+        out.served_model = turn.served_model or out.served_model
+        out.input_tokens += turn.input_tokens
+        out.output_tokens += turn.output_tokens
+        if turn.stop:
+            out.stop, out.stop_detail = turn.stop, turn.stop_detail
+            return out
+        if turn.again:
+            continue
+        reply = handle(turn)
+        if reply is None:
+            return out
+        if isinstance(reply, str):
+            backend.add_user_text(conv, reply)
+        else:
+            backend.add_tool_results(conv, turn.calls, reply)
+    out.too_many_turns = True
     return out
 
 
