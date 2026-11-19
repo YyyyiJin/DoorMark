@@ -86,7 +86,7 @@ You can look up and change this account's data only through the tools. Rules:
 - After a change, confirm in one short sentence what was saved. Percentiles come from the tools (WHO under 2 years,
   CDC from 2 years); do not compute them yourself.
 - Forecasts from get_forecast are the keep-percentile baseline; AI forecasts are added from the chart's
-  "Add AI forecast" menu. Forecasts and percentiles are information, not a diagnosis: suggest a doctor for worries.
+  "Add forecast" menu. Forecasts and percentiles are information, not a diagnosis: suggest a doctor for worries.
 - Reply in the user's language, briefly, in plain text (no Markdown tables)."""
 
 
