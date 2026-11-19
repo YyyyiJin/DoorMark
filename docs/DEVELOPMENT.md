@@ -218,8 +218,17 @@ The three classes share one interface: `forecast(sex, records, target_ages, lang
 | Class | Provider | Notes |
 |---|---|---|
 | `GrowthAgent` | anthropic | `client.beta.messages.create`, adaptive thinking (`thinking=False` turns it off; the app does this), `max_tokens=16000`; `use_fallbacks=True` turns on the server-side refusal fallback (app only; off in the evaluation so every scored answer comes from the model under test) |
-| `GeminiGrowthAgent` | gemini | google-genai SDK with automatic function calling off; global rate limit + 429/5xx retries; switches once to an available model on 404 |
+| `GeminiGrowthAgent` | gemini | google-genai SDK with automatic function calling off; global rate limit + 429/5xx retries; switches once to an available model on 404; `thinking=False` asks for no or minimal thinking (tries `thinking_level` minimal/low and `thinking_budget=0`, moving to the next on HTTP 400) |
 | `OllamaGrowthAgent` | ollama | `/api/chat` over the standard library's HTTP client, `num_ctx=16384`, no extra dependency |
+
+**Gemini rate limit (`RateLimiter`).** One limiter is shared by all Gemini calls in the process: at most
+`TINYTREND_GEMINI_RPM` calls in any 60 s window, sent at once while there is room. `wait(priority=True)` may use
+`reserve` extra slots that normal calls leave free. The app sets `reserve=2` at start-up and the chat calls with
+priority (`GeminiChat.priority = True`); the evaluation keeps `reserve=0`, so it gets the full rate.
+
+**Thinking.** `make_agent(..., thinking=False)` turns extended thinking off. The app does this for its forecasts
+(`TINYTREND_APP_THINKING`, default off); the evaluation runner and notebook keep the default (on), so results stay
+comparable with earlier runs.
 
 Loop rules shared by all three (keep them in sync when changing one):
 
@@ -288,6 +297,13 @@ The schema is in [system_design.md](system_design.md#accounts-and-data-storage).
 - All requests go through the `api()` helper at the top of `app.js`.
 - Opening a child first requests the `keep_z` baseline (no model needed, returns at once). AI versions are ticked in a
   dropdown; each one sends its own request and adds a coloured dashed line.
+- Layout of the child view: header, then the chart panel with the controls (Height/Weight, "More forecasts"), a
+  status line, the **forecast cards**, and the chart below them; the measurement table comes last.
+- Progress: `state.forecasts[id].status` is `working` / `ok` / `failed`. `syncStatus()` shows it in each dropdown
+  row, on the menu button ("· working…") and in the status line (`#fc-status`); `tickElapsed()` updates the seconds.
+  Call `renderForecast()` after changing `state.forecasts`; it also refreshes these.
+- Chat panel: `#chat` in `index.html`, code in the "chat assistant" section of `app.js` (see 5.7). After a reply
+  that changed data, `afterChat()` reloads the child list and, if the open child changed, its records and chart.
 - To offer another method, add `{id, label, body: {method, tier}, color, agent}` to the `METHODS` array (`agent: true` for AI
   versions; `menu: true` puts a non-AI method in the dropdown too).
 
@@ -403,11 +419,13 @@ cd backend && python -m pytest -q tests
   stand in for the three providers. The fake agent computes the last z-score, keeps it at each target age and submits,
   so with tools its forecast must **equal `keep_z`**; that is how the tests check the agent loop.
 - `test_all.py`: LMS maths, agreement with `rcpchgrowth`, tier gating, retrieval (dev-only pool, leave-one-out, knn_z), invalid outputs, the end-to-end evaluation
-  pipeline, provider switching, infrastructure errors not being scored, the rate limiter, Gemini model switching.
+  pipeline, provider switching, infrastructure errors not being scored, the rate limiter (sliding window and
+  priority), Gemini model switching, and the Gemini thinking-off fallback.
 - `test_accounts.py`: sign-up and log-in, account isolation, migration of an old database, editing the account,
   children and records (with `TINYTREND_DB` pointing at a temporary database).
 - `test_chat.py`: the chat loop on all three providers with scripted fakes (adds a measurement through the real
-  API), account isolation and validation of the chat tools, log-in / no-model / bad-request answers of `/api/chat`.
+  API), account isolation and validation of the chat tools, log-in / no-model / bad-request answers of `/api/chat`,
+  and that the children are in the prompt with thinking off.
 - `test_notebook.py`: executes the whole notebook with the fake client, then deletes its temporary results and restores
   `latest_summary.json`. It needs a Jupyter kernel named `python3` (`ipykernel` is in the requirements).
 

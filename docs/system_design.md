@@ -12,7 +12,9 @@ flowchart LR
   subgraph Server["backend/app.py (FastAPI)"]
     AUTH[Accounts<br/>sign-up, log-in, sessions]
     API[Children / measurements / forecast /<br/>reference / accuracy / demo API]
+    CHATAPI[Chat API<br/>/api/chat + chat tools]
   end
+  CHAT[chat.py<br/>chat assistant, tool-use loop]
   DB[(SQLite<br/>backend/data/app.db)]
   AGENT[agent.py<br/>LLM agent, tool-use loop]
   TOOLS[tools.py<br/>tool schemas, tiers 0-4, run_tool]
@@ -26,6 +28,10 @@ flowchart LR
 
   UI -- JSON over HTTP + session cookie --> AUTH
   UI --> API
+  UI -- conversation --> CHATAPI
+  CHATAPI --> CHAT
+  CHAT <--> LLM
+  CHAT -- tools call the same endpoint functions --> API
   AUTH --> DB
   API --> DB
   API --> AGENT
@@ -51,9 +57,10 @@ flowchart LR
 
 | Component | File(s) | Role |
 |---|---|---|
-| Web UI | `frontend/index.html`, `app.js`, `style.css` | Login screen, child list, measurement table, growth chart with forecast, accuracy page. No build step; installable as a PWA. |
+| Web UI | `frontend/index.html`, `app.js`, `style.css` | Login screen, child list, measurement table, forecast cards above the growth chart, accuracy page, chat assistant panel. No build step; installable as a PWA. |
 | App server | `backend/app.py` | FastAPI. Serves the UI and a JSON API. Stores accounts, children and measurements in SQLite. |
 | Agent | `backend/agent.py` | One agent class per provider (Claude, Gemini, Ollama) with the same prompts, tools, tiers and output validation. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
+| Chat assistant | `backend/chat.py` (+ chat tools in `app.py`) | Tool-use loop for each provider that lets a parent add and look up data in plain language. Its tools call the app's own endpoint functions. See "Chat assistant" below. |
 | Growth tools | `backend/tools.py` | Tool schemas for the agent, grouped into tiers 0-4 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
 | Growth maths | `backend/growth_ref.py` | The only z-score implementation: LMS maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables from `backend/data/lms_tables.json`. Both the tools and the baselines call it. |
 | Retrieval | `backend/retrieval.py` | Finds the k children in the Berkeley dev split whose z-score history is most like this child's around the current age and reports how their z-scores changed up to each target age. Used by the tier 4 tool `find_similar_children` and the `knn_z` baseline. The pool is the dev split only, and the evaluation runner excludes the child being forecast, so retrieval never sees test children or the answer. |
@@ -115,10 +122,12 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
 1. When a child is opened, the browser requests the keep-percentile baseline forecast
    (`POST /api/children/{id}/forecast`), which needs no model and returns at once. AI versions (agent at tool tiers
    0, 1, 2 and 4) and the no-AI similar-children forecast (`knn_z`) are added from a dropdown: ticking one sends its own request and adds its coloured dashed line; earlier
-   lines stay. A line disappears only when it is unticked or hidden by clicking its legend item.
+   lines stay. A line disappears only when it is unticked or hidden by clicking its legend item. While a method is
+   running, its dropdown row, the menu button and a status line under the chart controls show "working…" with the
+   elapsed seconds, then ✓ or "failed". The forecast cards (6 and 12 months, one row per method) sit above the chart.
 2. The server checks the session and that the child belongs to the account, loads its measurements, and sets the
    targets at last age + 6 and + 12 months. A target beyond 240 months returns 422.
-3. The agent receives sex and history, may call the growth tools of its tier, and must answer through
+3. The agent (in the app: without extended thinking, `TINYTREND_APP_THINKING`) receives sex and history, may call the growth tools of its tier, and must answer through
    `submit_forecast`. The answer is validated: one entry per target age, height 30-230 cm, weight 1-250 kg.
 4. If no model is available or the answer is invalid, the server answers with the keep-percentile baseline and a
    notice saying so; the UI then shows that agent as failed, with the reason, instead of drawing a duplicate line.
@@ -134,5 +143,8 @@ forecast agent and adds no storage: the browser keeps the conversation and sends
    exactly like the forms. There are no delete tools.
 3. The response holds the reply text and one action card per change (e.g. "Measurement added"); the browser shows the
    cards and reloads the changed children, so the chart and table update at once.
-4. New tools (for example retrieval over growth guidelines) are added with the `@chat_tool` decorator; see
+4. Speed: the account's children are in the system prompt, so saving a measurement takes 2 model calls; thinking is
+   off (`TINYTREND_CHAT_THINKING`); with Gemini, chat calls may use the 2 per-minute slots the app keeps free in the
+   shared rate limiter, so a reply does not wait behind running forecasts.
+5. New tools (for example retrieval over growth guidelines) are added with the `@chat_tool` decorator; see
    `docs/DEVELOPMENT.md` section 5.7.
