@@ -23,17 +23,21 @@ Developer guide (setup, modules, API, tests, how to add a tool or provider): [do
 
 ```
 backend/
-  growth_ref.py        LMS z-score maths, WHO (0-24 m) / CDC (24-240 m) reference, centile curves, growth flags
-  tools.py             tool schemas the agent can call, grouped into ablation tiers 0-4
-  retrieval.py         similar-trajectory search over the Berkeley dev split (tier 4 tool, knn_z baseline)
-  providers/           the one tool-use loop both agents run on (loop.py) and the Claude / Gemini / Ollama
-                       backends (anthropic_backend.py, gemini_backend.py, ollama_backend.py)
-  agent.py             forecast agent (written once, runs on any provider; outputs through a strict
+  app.py               FastAPI server for the app (puts together the modules in web/)
+  growth/              growth curves and baselines, no LLM
+    growth_ref.py      LMS z-score maths, WHO (0-24 m) / CDC (24-240 m) reference, centile curves, growth flags
+    baselines.py       keep_z (main baseline), keep_z_mean3, z_trend, knn_z (retrieval)
+    retrieval.py       similar-trajectory search over the Berkeley dev split (tier 4 tool, knn_z baseline)
+  agents/              the LLM agents
+    agent.py           forecast agent (written once, runs on any provider; outputs through a strict
                        `submit_forecast` tool)
-  baselines.py         keep_z (main baseline), keep_z_mean3, z_trend, knn_z (retrieval)
-  app.py               FastAPI server for the app; puts together storage.py (SQLite), accounts.py (log-in,
-                       sessions), api.py (children, measurements, forecasts) and chat_api.py (chat tools)
-  chat.py              chat assistant on the same loop; its tools call the app's own API (add / look up data)
+    chat.py            chat assistant on the same loop; its tools call the app's own API (add / look up data)
+    tools.py           tool schemas the agent can call, grouped into ablation tiers 0-4
+    error_codes.py     error conventions (infrastructure errors vs invalid outputs)
+    providers/         the one tool-use loop both agents run on (loop.py) and the Claude / Gemini / Ollama
+                       backends (anthropic_backend.py, gemini_backend.py, ollama_backend.py)
+  web/                 the app server's parts: storage.py (SQLite), accounts.py (log-in, sessions),
+                       api.py (children, measurements, forecasts), chat_api.py (chat tools)
   evaluation/
     tasks.py           builds hidden-future forecasting tasks from Berkeley data, dev/test split, noise and
                        shuffled-history controls

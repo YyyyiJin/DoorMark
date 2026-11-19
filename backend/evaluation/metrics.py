@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from error_codes import is_infra_error
+from agents.error_codes import is_infra_error
 
 HIT_THRESHOLDS = {"height": (1.0, 2.0), "weight": (0.5, 1.0)}
 Z_HIT = 0.25

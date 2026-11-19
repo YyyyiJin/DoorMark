@@ -2,10 +2,10 @@ import sys, json, math, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import growth_ref as gr
-from agent import GrowthAgent
-from baselines import baseline_forecast
-from tools import run_tool
+from growth import growth_ref as gr
+from agents.agent import GrowthAgent
+from growth.baselines import baseline_forecast
+from agents.tools import run_tool
 from fake_client import FakeClient
 
 
@@ -82,7 +82,7 @@ def test_pipeline_end_to_end():
 
 
 def test_ollama_agent_with_tools_equals_keep_z():
-    from agent import OllamaGrowthAgent
+    from agents.agent import OllamaGrowthAgent
     from fake_client import FakeOllamaHttp
     r = OllamaGrowthAgent(tier=1, http=FakeOllamaHttp()).forecast("female", HIST, [54, 60])
     assert r.valid, r.error
@@ -95,7 +95,7 @@ def test_ollama_agent_with_tools_equals_keep_z():
 
 
 def test_provider_switch(monkeypatch):
-    import agent
+    from agents import agent
     monkeypatch.setenv("TINYTREND_PROVIDER", "ollama")
     monkeypatch.setenv("TINYTREND_OLLAMA_MODEL", "llama3.1:8b")
     assert agent.current_model() == "llama3.1:8b"
@@ -141,7 +141,7 @@ def test_infra_errors_are_retried_not_scored():
 
 
 def test_gemini_agent_with_tools_equals_keep_z():
-    from agent import GeminiGrowthAgent, RateLimiter
+    from agents.agent import GeminiGrowthAgent, RateLimiter
     from fake_client import FakeGeminiClient
     slept = []
     cl = FakeGeminiClient(fail_first=2)   # two 429s, then answers
@@ -161,7 +161,7 @@ def test_gemini_agent_with_tools_equals_keep_z():
 
 
 def test_rate_limiter_window_and_priority():
-    from agent import RateLimiter
+    from agents.agent import RateLimiter
     t, waits = [0.0], []
 
     def sleep(s):
@@ -185,7 +185,7 @@ def test_rate_limiter_window_and_priority():
 def test_gemini_thinking_off_falls_back_when_a_setting_is_refused():
     from types import SimpleNamespace as NS
     from google.genai import errors
-    from agent import GeminiGrowthAgent, RateLimiter
+    from agents.agent import GeminiGrowthAgent, RateLimiter
     from fake_client import FakeGeminiClient
     cl = FakeGeminiClient()
     real, seen = cl.models.generate_content, []
@@ -206,7 +206,7 @@ def test_gemini_thinking_off_falls_back_when_a_setting_is_refused():
 
 
 def test_gemini_unknown_model_switches_to_available_one():
-    import agent
+    from agents import agent
     from fake_client import FakeGeminiClient
     agent._resolved_gemini_model.clear()
     cl = FakeGeminiClient()
@@ -244,7 +244,7 @@ def test_retrieval_tier_gating():
 
 
 def test_retrieval_pool_is_dev_only_and_leave_one_out():
-    import retrieval
+    from growth import retrieval
     from evaluation.tasks import split_of
     assert retrieval._pool() and all(split_of(c["id"]) == "dev" for c in retrieval._pool())
     cid, sex, hist = _a_dev_child()
@@ -263,7 +263,7 @@ def test_retrieval_pool_is_dev_only_and_leave_one_out():
 
 
 def test_knn_baseline_and_fallback():
-    from baselines import RETRIEVAL_BASELINES
+    from growth.baselines import RETRIEVAL_BASELINES
     assert RETRIEVAL_BASELINES == ("knn_z",)
     k = baseline_forecast("knn_z", "female", HIST, [54, 60])["predictions"]
     assert all(30 < p["height_cm"] < 230 and 1 < p["weight_kg"] < 250 for p in k)

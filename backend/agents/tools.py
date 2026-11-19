@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import json
 
-import growth_ref as gr
-import retrieval
-from error_codes import bad_arguments, tool_error
+from growth import growth_ref as gr
+from growth import retrieval
+from agents.error_codes import bad_arguments, tool_error
 
 SEX = {"type": "string", "enum": ["male", "female"]}
 MEASURE = {"type": "string", "enum": ["height", "weight", "bmi"]}

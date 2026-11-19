@@ -20,7 +20,7 @@ import math
 from contextlib import contextmanager
 from functools import lru_cache
 
-import growth_ref as gr
+from growth import growth_ref as gr
 
 OFFSETS_MONTHS = (0.0, -6.0, -12.0)        # where the histories are compared, relative to the child's last visit
 OFFSET_WEIGHTS = {0.0: 2.0, -6.0: 1.0, -12.0: 1.0}

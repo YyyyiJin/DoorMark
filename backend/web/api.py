@@ -10,14 +10,14 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-import growth_ref as gr
-from accounts import current_user
-from agent import current_model, env_flag, has_credentials, make_agent, provider
-from baselines import baseline_forecast
-from error_codes import user_message
-from storage import DAYS_PER_MONTH, age_months, child_records, db, owned_child, owned_record
+from growth import growth_ref as gr
+from web.accounts import current_user
+from agents.agent import current_model, env_flag, has_credentials, make_agent, provider
+from growth.baselines import baseline_forecast
+from agents.error_codes import user_message
+from web.storage import DAYS_PER_MONTH, age_months, child_records, db, owned_child, owned_record
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 # The app's AI forecasts run without extended thinking (much faster). The evaluation notebook is not affected.
 APP_THINKING = env_flag("TINYTREND_APP_THINKING", False)
 

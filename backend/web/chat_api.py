@@ -11,15 +11,15 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
-import chat as chatmod
-import growth_ref as gr
-from accounts import current_user
-from agent import has_credentials
-from api import (ChildIn, ForecastIn, RecordIn, add_record, create_child, forecast, get_records, list_children,
+from agents import chat as chatmod
+from growth import growth_ref as gr
+from web.accounts import current_user
+from agents.agent import has_credentials
+from web.api import (ChildIn, ForecastIn, RecordIn, add_record, create_child, forecast, get_records, list_children,
                  no_model_message, update_child, update_record)
-from chat import ToolError, chat_tool
-from error_codes import user_message
-from storage import child_records, db, owned_child, owned_record
+from agents.chat import ToolError, chat_tool
+from agents.error_codes import user_message
+from web.storage import child_records, db, owned_child, owned_record
 
 router = APIRouter()
 

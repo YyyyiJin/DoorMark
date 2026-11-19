@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from statistics import NormalDist
 
-DATA = Path(__file__).parent / "data" / "lms_tables.json"
+DATA = Path(__file__).resolve().parents[1] / "data" / "lms_tables.json"
 MEASURES = ("height", "weight", "bmi")
 SEXES = ("male", "female")
 MIN_AGE_M, MAX_AGE_M = 0.0, 240.0

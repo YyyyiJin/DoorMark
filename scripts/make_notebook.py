@@ -85,7 +85,7 @@ if IN_COLAB:
 
 # API key: read from the environment or the repo's .env file, otherwise ask (Enter = skip, baselines only)
 sys.path.insert(0, str((Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()) / "backend"))
-import agent as _agent   # loads .env
+from agents import agent as _agent   # loads .env
 KEY_VAR = {"anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}.get(PROVIDER)
 if KEY_VAR and not (_agent._has_anthropic_key() if PROVIDER == "anthropic" else _agent._has_gemini_key()):
     try:
@@ -105,11 +105,11 @@ ROOT = Path.cwd().resolve().parent if Path.cwd().name == "notebooks" else Path.c
 sys.path.insert(0, str(ROOT / "backend"))
 
 import numpy as np, pandas as pd, matplotlib.pyplot as plt
-import growth_ref as gr
-from agent import make_agent, has_credentials, current_model, provider, DEFAULT_EFFORT
+from growth import growth_ref as gr
+from agents.agent import make_agent, has_credentials, current_model, provider, DEFAULT_EFFORT
 from evaluation.tasks import build_tasks, add_noise, shuffle_histories
 from evaluation.runner import run_baselines, run_agent
-from baselines import BASELINES, RETRIEVAL_BASELINES
+from growth.baselines import BASELINES, RETRIEVAL_BASELINES
 from evaluation import metrics as M
 pd.set_option("display.width", 200); pd.set_option("display.max_columns", 40); pd.set_option("display.precision", 3)
 """)
@@ -286,7 +286,7 @@ model and your plan, see https://ai.google.dev/pricing). Tier 0 uses fewer token
 code("""
 PRICE_IN, PRICE_OUT = 4 / 1e6, 20 / 1e6
 if RUN_LLM:
-    from agent import format_user_prompt
+    from agents.agent import format_user_prompt
     demo_task = main_tasks[len(main_tasks) // 2]
     print(format_user_prompt(demo_task.sex, demo_task.history, demo_task.target_ages)); print()
     r = make_agent(tier=2).forecast(demo_task.sex, demo_task.history, demo_task.target_ages)
