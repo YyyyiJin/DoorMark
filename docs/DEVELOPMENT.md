@@ -36,7 +36,7 @@ cp .env.example .env                                    # then put your API key 
 - Versions in `requirements.txt` are pinned (the ones used for the committed results). Run the tests before upgrading
   any dependency.
 - `.env` is in `.gitignore`: **never commit it**. The app and the notebook read `.env` in the repository root;
-  variables already exported in the shell win over `.env` (see `load_dotenv()` in `backend/providers.py`).
+  variables already exported in the shell win over `.env` (see `load_dotenv()` in `backend/providers/env.py`).
 - You can develop without any key: the app falls back to the keep-percentile baseline, and the tests use fake clients
   with no network access.
 
@@ -49,16 +49,16 @@ cp .env.example .env                                    # then put your API key 
 | `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini model. If the key cannot use it, an available flash model is picked automatically and a message is printed | `GeminiBackend` |
 | `TINYTREND_GEMINI_RPM` | `8` | Maximum requests in any 60 s window (free keys have a low limit; a paid key can use e.g. 60). Requests go out at once while there is room; in the app 2 slots are kept for chat replies. `<= 0` disables the limit | `RateLimiter` |
 | `TINYTREND_GEMINI_RETRIES` | `6` | Retries on HTTP 429/5xx | `GeminiBackend` |
-| `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `providers.py` |
+| `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `providers/gemini_backend.py` |
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
 | `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
 | `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
-| `TINYTREND_APP_THINKING` | `off` | Extended thinking for the app's AI forecasts. Off is much faster. The evaluation is not affected (it keeps the agents' default, thinking on) | `app.py` |
+| `TINYTREND_APP_THINKING` | `off` | Extended thinking for the app's AI forecasts. Off is much faster. The evaluation is not affected (it keeps the agents' default, thinking on) | `api.py` |
 | `TINYTREND_CHAT_THINKING` | `off` | Extended thinking for the chat assistant | `chat.py` |
 | `TINYTREND_CHAT_EFFORT` | `low` | Claude effort for the chat assistant (lower = faster replies) | `chat.AnthropicChat` |
 | `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model; must support tool calling | `OllamaBackend` |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama address | `OllamaBackend` |
-| `TINYTREND_DB` | `backend/data/app.db` | SQLite file path (the tests point it at a temporary file) | `app.py` |
+| `TINYTREND_DB` | `backend/data/app.db` | SQLite file path (the tests point it at a temporary file) | `storage.py` |
 
 List the Gemini models your key can use:
 
@@ -152,8 +152,13 @@ the reference tables); height 30-230 cm, weight 0.5-250 kg; a forecast target be
 
 ```
 backend/
-  app.py              FastAPI server: accounts, sessions, children/measurement CRUD, forecasts, static files
-  providers.py        the one tool-use loop (run_tool_loop) + Anthropic / Gemini / Ollama backends, rate limiter, .env loading
+  app.py              FastAPI app: includes the routers below and serves the front end (static files)
+  storage.py          SQLite connection and schema; owned_child() / owned_record() / child_records()
+  accounts.py         sign-up, log-in, sessions, account changes; current_user()
+  api.py              children and measurement CRUD, forecasts, reference curves, accuracy, demo data
+  chat_api.py         the chat assistant's tools (they call api.py's endpoint functions) and /api/chat
+  providers/          loop.py: the one tool-use loop (run_tool_loop), Turn, Backend; anthropic_backend.py,
+                      gemini_backend.py (rate limiter, retries), ollama_backend.py; env.py: .env loading
   agent.py            forecast agent (ForecastAgent + one thin class per provider), prompts, validation, provider selection
   chat.py             chat assistant: tool registry, system prompt, ChatAgent on the shared loop
   error_codes.py      error conventions: run error codes (infrastructure vs invalid output), tool error format
@@ -217,9 +222,9 @@ docs/                 design doc, this guide, screenshots
   tool error (`{"error": ...}`, see section 5.8) for the model instead of crashing the loop.
 - The app's front end offers agent tiers 0/1/2/4 (see `METHODS` in `frontend/app.js`); the API accepts 0-4.
 
-### 5.3 agent.py and providers.py: the agent loop
+### 5.3 agent.py and providers/: the agent loop
 
-The tool-use loop exists **once**, in `providers.run_tool_loop()`. Both agents are written once on top of it:
+The tool-use loop exists **once**, in `providers.run_tool_loop()` (`providers/loop.py`). Both agents are written once on top of it:
 `agent.ForecastAgent` (the forecast) and `chat.ChatAgent` (the assistant). Each only says what to do with a model turn
 (run the tools, check `submit_forecast`, send a reminder, or stop). A provider is a `Backend` that only knows its API:
 
@@ -293,17 +298,21 @@ the mean and SD of those changes.
   95 % CIs for every measure and horizon; with a 34-child pool, retrieval alone adds little. Whether the agent uses
   the neighbours better is what tier 4 measures.
 
-### 5.5 app.py and the database
+### 5.5 The app server and the database
+
+`app.py` only puts the server together. The endpoints are FastAPI routers: `accounts.py` (log-in, sessions),
+`api.py` (children, measurements, forecasts, reference curves, accuracy, demo data) and `chat_api.py` (chat).
+A new group of endpoints gets its own module with a `router = APIRouter()`, added to the loop in `app.py`.
 
 The schema is in [system_design.md](system_design.md#accounts-and-data-storage). What matters when developing:
 
-- No ORM, plain `sqlite3`. `init_db()` runs at import with `CREATE TABLE IF NOT EXISTS` and adds `children.user_id` to
+- No ORM, plain `sqlite3` (`storage.py`). `init_db()` runs when `app.py` is imported, with `CREATE TABLE IF NOT EXISTS` and adds `children.user_id` to
   old databases. **Add new columns the same way**: check `PRAGMA table_info` in `init_db()` and `ALTER TABLE`, so no
   one has to delete their database.
-- Age and percentiles are not stored; `_records()` computes them from the birth and measurement dates each time
+- Age and percentiles are not stored; `child_records()` computes them from the birth and measurement dates each time
   (30.4375 days per month).
 - Every query that touches children filters by `user_id`. New endpoints should use `Depends(current_user)` and
-  `_child(con, cid, user)`.
+  `owned_child(con, cid, user)` / `owned_record(con, rid, user)`, which answer 404 for another account's rows.
 - `/` adds a `?v=` version based on the file's modification time to `app.js` and `style.css`, and `/` and `/static/*`
   are served with `Cache-Control: no-cache`, so a page reload always picks up front-end changes.
 
@@ -336,7 +345,7 @@ add children and measurements and ask questions in plain language, e.g. "Leo was
   reply and reloads the children and measurements in `changed_children`, so the chart and table update at once.
   The returned `memo` (reply + a `[Done: ...]` line) is what the browser sends back as the assistant turn later, so the
   model remembers what it changed without the server storing conversations.
-- **Tools call the API.** The tools are registered in `app.py` (section "chat assistant") and call the endpoint
+- **Tools call the API.** The tools are registered in `chat_api.py` and call the endpoint
   functions directly (`create_child`, `add_record`, `update_record`, `forecast`, ...), so they get the same validation
   and per-account checks as the forms. `HTTPException` / validation errors are turned into an error result for the
   model, which can then ask the user. Tools: `list_children`, `get_measurements`, `add_child`, `update_child`,
@@ -360,7 +369,7 @@ add children and measurements and ask questions in plain language, e.g. "Leo was
       return {"passages": [...]}            # a dict; raise ToolError("...") for a readable error
   ```
 
-  Register it in a module imported at start-up (or in `app.py`). A tool that changes data adds
+  Register it in `chat_api.py` (or another module imported at start-up). A tool that changes data adds
   `"_action": {"title", "detail", "child_id"}` to its result; it is shown as a card and removed before the model sees
   the result. Add a test to `tests/test_chat.py`.
 
@@ -505,14 +514,15 @@ Run the full test suite before every commit.
    It must return a **JSON object (dict)**: Gemini passes the `json.loads` result as the function response, and a
    list or a bare number fails.
 3. Decide which tier gets it. Changing an existing tier makes old results incomparable; adding a new tier (e.g. 4) is
-   safer. Then also raise the `le=3` limit on `ForecastIn.tier` in `app.py` and add the tier to the notebook
+   safer. Then also raise the `le=3` limit on `ForecastIn.tier` in `api.py` and add the tier to the notebook
    configuration and `paper_results.py`.
 4. A tool must never return the forecast itself, or the evaluation no longer measures the agent's judgment.
 5. Add tests to `test_all.py` (at least tier gating and one computed value).
 
 ### 8.2 Add a model provider
 
-1. Write a `Backend` subclass in `providers.py` (the methods in section 5.3). Do not write a loop: the forecast
+1. Write a `Backend` subclass in a new `providers/<name>_backend.py` (the methods in section 5.3) and export it from
+   `providers/__init__.py`. Do not write a loop: the forecast
    agent and the chat get it from `run_tool_loop()`. Then add a thin class in `agent.py`
    (`class XGrowthAgent(ForecastAgent)` that builds the backend) and one in `chat.py` (`class XChat(ChatAgent)`).
 2. List exactly the provider's own failure types in `Backend.errors`: the SDK's API errors, plus the HTTP library's

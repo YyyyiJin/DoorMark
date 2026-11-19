@@ -1,6 +1,6 @@
 """LLM growth-forecast agent: Claude (Anthropic), Gemini (Google) or a local Ollama model.
 
-The agent is written once (`ForecastAgent`) and runs on any provider backend from providers.py, through the shared
+The agent is written once (`ForecastAgent`) and runs on any provider backend from the providers package, through the shared
 `run_tool_loop()`. The same agent runs at every ablation tier. Only the tool list changes:
 model, system prompt, user prompt format, loop rules and output channel (`submit_forecast`) stay fixed.
 """

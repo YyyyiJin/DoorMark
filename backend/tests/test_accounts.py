@@ -10,7 +10,8 @@ from starlette.testclient import TestClient
 def _fresh_app(tmp):
     os.environ["TINYTREND_DB"] = os.path.join(tmp, "app.db")
     try:
-        sys.modules.pop("app", None)
+        for m in ("app", "storage", "accounts", "api", "chat_api"):   # storage reads TINYTREND_DB at import
+            sys.modules.pop(m, None)
         return importlib.import_module("app")
     finally:
         os.environ.pop("TINYTREND_DB")
