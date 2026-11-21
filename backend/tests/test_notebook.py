@@ -17,7 +17,7 @@ def test_notebook_runs_with_fake_agent():
         'os.environ["ANTHROPIC_API_KEY"] = "fake"\n'
         'sys.path.insert(0, str(ROOT / "backend" / "tests"))\n'
         'from fake_client import FakeClient\n'
-        'import agent as _a\n'
+        'from agents import agent as _a\n'
         '_a.anthropic.Anthropic = lambda **k: FakeClient()'))
     replaced = 0
     for c in nb.cells:
