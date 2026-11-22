@@ -258,8 +258,6 @@ const METHODS = [
   { id: "agent0", label: "AI agent: no tools", body: { method: "agent", tier: 0 }, color: "#3b82c4", agent: true },
   { id: "agent1", label: "AI agent: tier 1 tools", body: { method: "agent", tier: 1 }, color: "#8b5cc7", agent: true },
   { id: "agent2", label: "AI agent: tier 2 tools", body: { method: "agent", tier: 2 }, color: "#d9822b", agent: true },
-  { id: "agent4", label: "AI agent: tier 2 + similar children", body: { method: "agent", tier: 4 }, color: "#2e9e6b", agent: true },
-  { id: "knn_z", label: "Similar children (no AI)", body: { method: "knn_z", tier: 0 }, color: "#b5507a", menu: true },
 ];
 state.forecasts = {};              // method id -> {status: "working" | "ok" | "failed", result?, error?, start}
 state.hidden = new Set();          // legend items the user switched off
@@ -292,14 +290,14 @@ function refreshForecasts() {   // (re)compute every selected method, e.g. after
   METHODS.filter((m) => state.selected.has(m.id)).forEach(runMethod);
 }
 
-// dropdown with one checkbox per optional method (AI versions + the no-AI similar-children forecast)
+// dropdown with one checkbox per AI version; ticking runs it and adds its line, unticking removes it
 function buildPicker() {
   const menu = $("#model-menu");
-  menu.innerHTML = METHODS.filter((m) => m.agent || m.menu).map((m) => `
+  menu.innerHTML = METHODS.filter((m) => m.agent).map((m) => `
     <label class="pick"><input type="checkbox" value="${m.id}"><span class="dot" style="background:${m.color}"></span><span class="pick-label">${m.label}</span><span class="pick-status" data-s="${m.id}"></span></label>`).join("") +
     `<p class="tools pick-note">${state.llm ? "Each AI version takes about 10–60 s." : "Needs an AI model: set an API key in .env, or start Ollama."}</p>`;
   menu.querySelectorAll("input").forEach((box) => {
-    box.disabled = !state.llm && !METHODS.find((x) => x.id === box.value).menu;
+    box.disabled = !state.llm;
     box.onchange = () => {
       const m = METHODS.find((x) => x.id === box.value);
       if (box.checked) {
@@ -329,7 +327,7 @@ function syncStatus() {
     el.className = `pick-status ${f?.status ?? ""}`;
     el.innerHTML = f?.status === "working" ? `working… <span class="elapsed" data-id="${el.dataset.s}"></span>` : txt(f);
   });
-  const n = METHODS.filter((m) => (m.agent || m.menu) && state.selected.has(m.id)).length;
+  const n = METHODS.filter((m) => m.agent && state.selected.has(m.id)).length;
   const running = METHODS.some((m) => m.id !== "keep_z" && state.forecasts[m.id]?.status === "working");
   $("#model-pick summary").textContent = (n ? `More forecasts (${n})` : "Add forecast") + (running ? " · working…" : "");
   const line = $("#fc-status");
@@ -403,8 +401,7 @@ function renderForecast() {
 
 // ------------------------------------------------------------ accuracy view
 const METHOD_NAME = { keep_z: "Keep percentile (baseline)", keep_z_mean3: "Mean percentile of last 3", z_trend: "Percentile trend",
-  agent_tier0: "Agent · no tools", agent_tier1: "Agent · tier 1", agent_tier2: "Agent · tier 2", agent_tier3: "Agent · tier 3",
-  agent_tier4: "Agent · tier 4 (similar children)", knn_z: "Similar children (kNN)" };
+  agent_tier0: "Agent · no tools", agent_tier1: "Agent · tier 1", agent_tier2: "Agent · tier 2", agent_tier3: "Agent · tier 3" };
 
 async function renderAccuracy() {
   const el = $("#acc-content");

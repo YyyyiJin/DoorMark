@@ -3,17 +3,12 @@
 keep_z        : z-score of the last measurement is carried forward ("stay on the same percentile")
 keep_z_mean3  : mean z of the last (up to) 3 measurements carried forward (dampens one bad measurement)
 z_trend       : linear trend of z over the last (up to) 3 measurements, extrapolated, slope damped by half
-knn_z         : last z + the mean z change of the 5 most similar children in the reference pool (retrieval.py);
-                falls back to keep_z when no neighbour covers the target age. Kept out of BASELINES because it
-                belongs to the retrieval experiment (tier 4); run it with methods=BASELINES + RETRIEVAL_BASELINES.
 """
 from __future__ import annotations
 
 from growth import growth_ref as gr
-from growth import retrieval
 
 BASELINES = ("keep_z", "keep_z_mean3", "z_trend")
-RETRIEVAL_BASELINES = ("knn_z",)
 
 
 def predict_baseline(method: str, sex: str, records: list[dict], measure: str, target_age_months: float) -> float | None:
@@ -37,14 +32,6 @@ def predict_baseline(method: str, sex: str, records: list[dict], measure: str, t
             slope = sum((a - ma) * (v - mz) for a, v in last) / den if den else 0.0
             z = last[-1][1] + 0.5 * slope * (target_age_months - last[-1][0])
             z = max(-4.0, min(4.0, z))  # long horizons can extrapolate the trend off the chart
-    elif method == "knn_z":
-        z = zs[-1][1]
-        try:
-            s = retrieval.find_similar(sex, records, measure, [target_age_months])["summary"][0]
-            if s["n"]:
-                z += s["mean_z_change"]
-        except gr.GrowthRefError:   # no usable history or target for retrieval: keep the last z (keep_z)
-            pass
     else:
         raise ValueError(f"unknown baseline method {method!r}")
     # With L < 0 the LMS curve has an upper limit on z (1 / (-L*S)); far extrapolations are capped just below it.
