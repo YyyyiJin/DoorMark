@@ -1,5 +1,6 @@
 """Named, reproducible task sets for screening strategies, and sharding them across machines.
 
+quick    8 tasks: 1 per cutoff age, the first of each cutoff's screen tasks (rules out clear losers fast)
 screen  24 tasks: the notebook's 10 pilot children (dev split, seed 0), 3 tasks per cutoff age, picked by hash
 pilot   77 tasks: every main task of those 10 children (the dev pilot)
 dev     all main tasks of the dev split (34 children)
@@ -16,7 +17,7 @@ import numpy as np
 
 from evaluation.tasks import Task, build_tasks
 
-TASK_SETS = ("screen", "pilot", "dev", "test")
+TASK_SETS = ("quick", "screen", "pilot", "dev", "test")
 PILOT_CHILDREN = 10
 SCREEN_PER_CUTOFF = 3
 
@@ -42,11 +43,12 @@ def task_set(name: str) -> list[Task]:
     pilot = [t for t in main_tasks("dev") if t.child_id in kids]
     if name == "pilot":
         return pilot
-    if name == "screen":
+    if name in ("screen", "quick"):
+        per = SCREEN_PER_CUTOFF if name == "screen" else 1
         out = []
         for c in sorted({t.cutoff_months for t in pilot}):
             at = sorted((t for t in pilot if t.cutoff_months == c), key=lambda t: _h(t.task_id))
-            out += at[:SCREEN_PER_CUTOFF]
+            out += at[:per]
         return out
     raise ValueError(f"unknown task set {name!r}; choose from {TASK_SETS}")
 

@@ -122,8 +122,10 @@ def test_self_consistency_needs_a_majority():
 
 def test_task_sets_are_fixed_and_nested():
     from evaluation.task_sets import shard, task_set
-    screen, pilot, dev = task_set("screen"), task_set("pilot"), task_set("dev")
-    assert len(screen) == 24 and len(pilot) == 77
+    quick, screen, pilot, dev = task_set("quick"), task_set("screen"), task_set("pilot"), task_set("dev")
+    assert len(quick) == 8 and len(screen) == 24 and len(pilot) == 77
+    assert len({t.cutoff_months for t in quick}) == 8
+    assert {t.task_id for t in quick} <= {t.task_id for t in screen}
     assert {t.task_id for t in screen} <= {t.task_id for t in pilot} <= {t.task_id for t in dev}
     parts = [shard(dev, i, 3) for i in (1, 2, 3)]
     assert sorted(t.task_id for p in parts for t in p) == sorted(t.task_id for t in dev)
