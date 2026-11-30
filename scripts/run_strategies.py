@@ -5,6 +5,7 @@ Examples (from the repository root, with Ollama running):
     python scripts/run_strategies.py --method pct_bounded --tasks screen --sc 3
     python scripts/run_strategies.py --method tier2 --tasks test --shard 2/3 --workers 6
     python scripts/run_strategies.py --method ridge --tasks screen
+    python scripts/run_strategies.py --method tier2 --tasks control --control noise --run final/parts/noise
 
 Methods: tier0-tier3 (the frozen tool tiers, method names agent_tier0-3), recipe, anchor, pct, pct_bounded
 (method names strat_<name>), ridge (ridge_z; no model). --sc N wraps a model method in self-consistency (N answers,
@@ -31,7 +32,7 @@ from agents.agent import current_model, make_agent, provider  # noqa: E402
 from agents.strategies import STRATEGIES, SelfConsistentAgent, make_strategy_agent  # noqa: E402
 from evaluation.runner import run_agent  # noqa: E402
 from evaluation.stat_baseline import run_ridge  # noqa: E402
-from evaluation.task_sets import TASK_SETS, main_tasks, shard, task_set  # noqa: E402
+from evaluation.task_sets import CONTROLS, TASK_SETS, control_tasks, main_tasks, shard, task_set  # noqa: E402
 
 METHODS = ("tier0", "tier1", "tier2", "tier3", *STRATEGIES, "ridge")
 
@@ -66,10 +67,13 @@ def main(argv=None):
     ap.add_argument("--suffix", default="", help="added to the method name, e.g. _32b")
     ap.add_argument("--run", default="strategies", help="results/<run>/ folder")
     ap.add_argument("--workers", type=int, default=1, help="forecasts in parallel (match OLLAMA_NUM_PARALLEL)")
+    ap.add_argument("--control", choices=CONTROLS, help="with --tasks control: perturb the subset (before sharding)")
     a = ap.parse_args(argv)
+    if a.control and a.tasks != "control":
+        ap.error("--control needs --tasks control")
 
     i, n = (int(x) for x in a.shard.split("/"))
-    tasks = shard(task_set(a.tasks), i, n)
+    tasks = shard(control_tasks(a.control) if a.control else task_set(a.tasks), i, n)
     name = method_name(a.method, a.sc, a.suffix)
     stem = name + (f"__shard-{i}-of-{n}" if n > 1 else "")
     out = ROOT / "results" / a.run / f"{stem}.jsonl"
@@ -85,7 +89,7 @@ def main(argv=None):
     else:
         stats = run_agent(tasks, out, tier=int(a.method[-1]) if a.method.startswith("tier") else 2, reps=1,
                           workers=a.workers, method_name=name, agent_factory=agent_factory(a.method, a.sc))
-    info = {"method": name, "tasks": a.tasks, "shard": a.shard, "n_tasks": len(tasks), "provider": provider(),
+    info = {"method": name, "tasks": a.tasks, "control": a.control, "shard": a.shard, "n_tasks": len(tasks), "provider": provider(),
             "model": model, "sc": a.sc, "workers": a.workers, "commit": git_commit(),
             "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "hours": round((time.time() - t0) / 3600, 3), "stats": stats}
