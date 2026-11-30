@@ -51,6 +51,7 @@ class AgentResult:
     input_tokens: int = 0
     output_tokens: int = 0
     seconds: float = 0.0
+    extra: dict = field(default_factory=dict)   # strategy-specific details (e.g. clipped percentile changes)
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -96,7 +97,13 @@ class ForecastAgent:
 
     Loop rules: tool calls are executed (only the tier's tools) and their results sent back; a `submit_forecast`
     call is checked by `_validate()` and ends the loop; a turn with no tool call gets one reminder, a second one is
-    invalid; at most MAX_TURNS model calls."""
+    invalid; at most MAX_TURNS model calls.
+
+    The hooks below (system_prompt, user_prompt, parse_submit, call_tool) are what strategies.py overrides; the tier
+    agent uses them unchanged."""
+
+    system_prompt = SYSTEM_PROMPT
+    submit_name = "submit_forecast"
 
     def __init__(self, backend: Backend, tier: int):
         check_tier(tier)
@@ -107,16 +114,26 @@ class ForecastAgent:
     def model(self) -> str:
         return self.backend.model
 
+    def user_prompt(self, sex: str, records: list[dict], target_ages: list[float], language: str) -> str:
+        return format_user_prompt(sex, records, target_ages, language)
+
+    def parse_submit(self, args: dict, sex: str, records: list[dict], target_ages: list[float],
+                     res: AgentResult) -> tuple[list[dict] | None, str | None]:
+        return _validate(args, target_ages)
+
+    def call_tool(self, name: str, args: dict) -> tuple[str, bool]:
+        return run_tool(name, args, self.tier)
+
     def forecast(self, sex: str, records: list[dict], target_ages: list[float], language: str = "English") -> AgentResult:
         t0 = time.time()
         res = AgentResult(valid=False)
-        conv = self.backend.start(SYSTEM_PROMPT, self.tools,
-                                  [{"role": "user", "content": format_user_prompt(sex, records, target_ages, language)}])
+        conv = self.backend.start(self.system_prompt, self.tools,
+                                  [{"role": "user", "content": self.user_prompt(sex, records, target_ages, language)}])
 
         def handle(turn: Turn):
-            submit = next((c for c in turn.calls if c.name == "submit_forecast"), None)
+            submit = next((c for c in turn.calls if c.name == self.submit_name), None)
             if submit is not None:
-                preds, err = _validate(submit.args, target_ages)
+                preds, err = self.parse_submit(submit.args, sex, records, target_ages, res)
                 if err:
                     res.error = run_error(INVALID_FORECAST, err)
                 else:
@@ -127,10 +144,10 @@ class ForecastAgent:
                     res.error = run_error(NO_SUBMIT)
                     return None
                 res.nudged = True
-                return NUDGE
+                return NUDGE if self.submit_name == "submit_forecast" else f"Please call {self.submit_name} now with your forecast."
             results = []
             for c in turn.calls:
-                text, is_err = run_tool(c.name, c.args, self.tier)
+                text, is_err = self.call_tool(c.name, c.args)
                 res.tool_calls.append({"name": c.name, "input": c.args,
                                        "error": tool_error_message(text) if is_err else None})
                 results.append((text, is_err))
@@ -178,7 +195,7 @@ class GeminiGrowthAgent(ForecastAgent):
     @property
     def config(self):
         """The request config this agent sends (system prompt, tools, current thinking setting)."""
-        return self.backend.config_for(SYSTEM_PROMPT, self.backend.declarations(self.tools))
+        return self.backend.config_for(self.system_prompt, self.backend.declarations(self.tools))
 
 
 # ---------------------------------------------------------------- provider selection

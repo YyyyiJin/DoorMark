@@ -1,0 +1,158 @@
+"""Offline tests for the forecast strategies, the ridge baseline, the task sets and the run script."""
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fake_client import FakeClient  # noqa: E402
+
+from agents.agent import AgentResult, GrowthAgent  # noqa: E402
+from agents.providers.loop import Backend, Conversation, ToolCall, Turn  # noqa: E402
+from agents.strategies import (PCT_CAP, STRATEGIES, SelfConsistentAgent, StrategyAgent,  # noqa: E402
+                               anchor_lines, current_z)
+from growth.baselines import baseline_forecast  # noqa: E402
+
+HIST = [{"age_months": 36, "height_cm": 96.0, "weight_kg": 14.5}, {"age_months": 48, "height_cm": 103.5, "weight_kg": 16.4}]
+
+
+class ScriptedBackend(Backend):
+    """Replies with the given turns in order; records what the agent sent back."""
+    model = "scripted"
+
+    def __init__(self, turns):
+        self.turns, self.sent = list(turns), []
+
+    def start(self, system, tools, history):
+        self.system, self.tool_names = system, [t["name"] for t in tools]
+        return Conversation(system, tools, list(history))
+
+    def send(self, conv):
+        return self.turns.pop(0)
+
+    def add_tool_results(self, conv, calls, results):
+        self.sent.append(results)
+
+    def add_user_text(self, conv, text):
+        self.sent.append(text)
+
+
+def _pct_turn(changes, targets=(54, 60)):
+    preds = [{"target_age_months": t, "height_z_change": changes[0], "weight_z_change": changes[1]} for t in targets]
+    return Turn(calls=[ToolCall("submit_percentile_forecast", {"predictions": preds, "explanation": "x"})])
+
+
+@pytest.mark.parametrize("name", ["recipe", "anchor"])
+def test_value_strategies_run_on_the_tier_loop(name):
+    agent = StrategyAgent(GrowthAgent(tier=2, client=FakeClient()).backend, STRATEGIES[name])
+    r = agent.forecast("female", HIST, [54, 60])
+    assert r.valid, r.error
+    keep = baseline_forecast("keep_z", "female", HIST, [54, 60])["predictions"]
+    for p, q in zip(r.predictions, keep):
+        assert abs(p["height_cm"] - q["height_cm"]) < 0.01
+
+
+def test_anchor_prompt_shows_keep_z_values():
+    agent = StrategyAgent(None, STRATEGIES["anchor"])
+    prompt = agent.user_prompt("female", HIST, [60], "English")
+    h = baseline_forecast("keep_z", "female", HIST, [60])["predictions"][0]["height_cm"]
+    assert f"height {h:.1f} cm" in prompt and prompt.startswith("Sex: female")
+    assert "keep-percentile" in anchor_lines("female", HIST, [60])
+
+
+def test_pct_zero_change_equals_keep_z_and_offers_no_converter():
+    be = ScriptedBackend([_pct_turn((0.0, 0.0))])
+    r = StrategyAgent(be, STRATEGIES["pct"]).forecast("female", HIST, [54, 60])
+    assert r.valid, r.error
+    assert "value_from_zscore" not in be.tool_names and "submit_percentile_forecast" in be.tool_names
+    keep = baseline_forecast("keep_z", "female", HIST, [54, 60])["predictions"]
+    for p, q in zip(r.predictions, keep):
+        assert abs(p["height_cm"] - q["height_cm"]) < 0.01 and abs(p["weight_kg"] - q["weight_kg"]) < 0.01
+
+
+def test_pct_bounded_clips_big_changes():
+    be = ScriptedBackend([_pct_turn((2.0, -0.2), targets=(60,))])
+    r = StrategyAgent(be, STRATEGIES["pct_bounded"]).forecast("female", HIST, [60])
+    assert r.valid and r.extra["clipped"] == 1 and r.extra["z_changes"] == [PCT_CAP, -0.2]
+    from growth import growth_ref as gr
+    z_now = current_z("female", HIST, "height")[1]
+    assert abs(gr.compute_zscore("female", 60, "height", r.predictions[0]["height_cm"])["z"] - (z_now + PCT_CAP)) < 1e-3
+
+
+def test_pct_rejects_hidden_tool_and_bad_answers():
+    be = ScriptedBackend([Turn(calls=[ToolCall("value_from_zscore", {"sex": "female", "age_months": 60,
+                                                                     "measure": "height", "z": 0})]),
+                          _pct_turn((0.0, None), targets=(60,))])
+    r = StrategyAgent(be, STRATEGIES["pct"]).forecast("female", HIST, [60])
+    assert "not available" in be.sent[0][0][0]
+    assert not r.valid and "weight_z_change" in r.error
+
+
+def test_pct_nudges_with_its_own_tool_name():
+    be = ScriptedBackend([Turn(text="hmm"), _pct_turn((0.0, 0.0), targets=(60,))])
+    r = StrategyAgent(be, STRATEGIES["pct"]).forecast("female", HIST, [60])
+    assert r.valid and r.nudged and "submit_percentile_forecast" in be.sent[0]
+
+
+class _Fixed:
+    model = "fixed"
+
+    def __init__(self, h, valid=True):
+        self.h, self.valid = h, valid
+
+    def forecast(self, sex, records, target_ages, language="English"):
+        if not self.valid:
+            return AgentResult(valid=False, error="invalid forecast: x", seconds=1)
+        return AgentResult(valid=True, seconds=1, predictions=[
+            {"target_age_months": t, "height_cm": self.h, "weight_kg": 20.0} for t in target_ages])
+
+
+def test_self_consistency_takes_the_median():
+    it = iter([_Fixed(100.0), _Fixed(130.0), _Fixed(110.0)])
+    r = SelfConsistentAgent(lambda: next(it), 3).forecast("female", HIST, [60])
+    assert r.valid and r.predictions[0]["height_cm"] == 110.0 and r.seconds == 3
+
+
+def test_self_consistency_needs_a_majority():
+    it = iter([_Fixed(100.0), _Fixed(0, valid=False), _Fixed(0, valid=False)])
+    r = SelfConsistentAgent(lambda: next(it), 3).forecast("female", HIST, [60])
+    assert not r.valid and r.extra["valid_samples"] == 1
+
+
+def test_task_sets_are_fixed_and_nested():
+    from evaluation.task_sets import shard, task_set
+    quick, screen, pilot, dev = task_set("quick"), task_set("screen"), task_set("pilot"), task_set("dev")
+    assert len(quick) == 8 and len(screen) == 24 and len(pilot) == 77
+    assert len({t.cutoff_months for t in quick}) == 8
+    assert {t.task_id for t in quick} <= {t.task_id for t in screen}
+    assert {t.task_id for t in screen} <= {t.task_id for t in pilot} <= {t.task_id for t in dev}
+    parts = [shard(dev, i, 3) for i in (1, 2, 3)]
+    assert sorted(t.task_id for p in parts for t in p) == sorted(t.task_id for t in dev)
+    assert not {t.child_id for t in parts[0]} & {t.child_id for t in parts[1]}
+
+
+def test_ridge_is_leave_one_child_out_on_dev():
+    from evaluation.stat_baseline import run_ridge
+    from evaluation.task_sets import task_set
+    tasks = task_set("screen")
+    rows = run_ridge(task_set("dev"), tasks)
+    assert rows and all(r["method"] == "ridge_z" for r in rows)
+    assert all(r["pred"] is not None for r in rows if r["valid"])
+    # a training set without the evaluated child gives the same answer: the child never sees itself
+    kid = tasks[0].child_id
+    same = run_ridge([t for t in task_set("dev") if t.child_id != kid], [tasks[0]])
+    mine = [r for r in rows if r["task_id"] == tasks[0].task_id]
+    assert [round(r["pred"], 6) for r in same] == [round(r["pred"], 6) for r in mine]
+
+
+def test_run_script_names_and_files(monkeypatch):
+    root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root / "scripts"))
+    import run_strategies as rs
+    assert rs.method_name("tier2", 1, "") == "agent_tier2"
+    assert rs.method_name("pct_bounded", 3, "_32b") == "strat_pct_bounded_sc3_32b"
+    with tempfile.TemporaryDirectory() as d:
+        monkeypatch.setattr(rs, "ROOT", Path(d))
+        rs.main(["--method", "ridge", "--tasks", "screen", "--run", "t"])
+        assert (Path(d) / "results/t/ridge_z.jsonl").exists() and (Path(d) / "results/t/ridge_z_info.json").exists()

@@ -3,11 +3,19 @@
 Usage (from the repo root):
     python scripts/paper_results.py                 # baselines only (no API key needed)
     python scripts/paper_results.py --run final     # also read agent rows from results/final/*.jsonl
+    python scripts/paper_results.py --split dev --run pilot_merged --out /tmp/paper_dry   # dry run, paper/ untouched
 
 Baselines are deterministic and are re-run here on the full split. Agent results are never generated
-here: they are read from the JSONL files the notebook writes (results/<run>/main.jsonl, crossing.jsonl,
-noise.jsonl, shuffled.jsonl, main_agent_log.jsonl). Missing agent numbers come out as "TBD" so the report
-shows exactly what is still to be filled in.
+here: they are read from the JSONL files the notebook writes, or that scripts/merge_runs.py builds from
+per-method and per-shard files (results/<run>/main.jsonl, crossing.jsonl, noise.jsonl, shuffled.jsonl,
+adult.jsonl, main_agent_log.jsonl). Methods named agent_* and strat_* are read; baselines and ridge_z are always
+recomputed here. Each file is compared on its own children, and when the run has agent noise/shuffled files the
+controls use the fixed 30-child subset from evaluation/task_sets.py (perturbed exactly as the run was). Missing agent
+numbers come out as "TBD" so the report shows exactly what is still to be filled in.
+
+Primary endpoints (fixed before the test run, see the Evaluation Design): MAE per measure pooled over both
+horizons on paired valid values; H1 = agent_tier2 - agent_tier0, H2 = agent_tier2 - keep_z. numbers.json also
+reports validity per forecast, per value, and the all-task MAE with keep_z filled in for failed forecasts.
 
 Outputs:
     paper/figures/fig1_mae_by_method.png   Figure 1  (main comparison, the research question)
@@ -38,26 +46,45 @@ from growth import growth_ref as gr  # noqa: E402
 from growth.baselines import BASELINES  # noqa: E402
 from evaluation import metrics as M  # noqa: E402
 from evaluation.runner import run_baselines  # noqa: E402
+from evaluation.stat_baseline import METHOD as RIDGE, run_ridge  # noqa: E402
+from evaluation.task_sets import control_tasks, main_tasks as split_main_tasks  # noqa: E402
 from evaluation.tasks import add_noise, build_adult_tasks, build_tasks, shuffle_histories  # noqa: E402
 
 SEED = 0
 BASE = list(BASELINES)
-AGENTS = ["agent_tier0", "agent_tier1", "agent_tier2"]
-LABEL = {"keep_z": "keep-percentile", "keep_z_mean3": "mean-of-3 z", "z_trend": "z-trend",
-         "agent_tier0": "LLM, no tools", "agent_tier1": "LLM + z tools", "agent_tier2": "LLM + z + curves"}
+EXTRA_BASE = [RIDGE]
+AGENTS = ["agent_tier0", "agent_tier1", "agent_tier2", "agent_tier3"]
+H2_TIER = "agent_tier2"   # named before the test run (lowest pilot height error among the tiers)
+LABEL = {"keep_z": "keep-percentile", "keep_z_mean3": "mean-of-3 z", "z_trend": "z-trend", RIDGE: "ridge on z",
+         "agent_tier0": "LLM, no tools", "agent_tier1": "LLM + z tools", "agent_tier2": "LLM + z + curves",
+         "agent_tier3": "LLM + z + curves + flags"}
 CONDS = [("height", 6), ("height", 12), ("weight", 6), ("weight", 12)]   # (measure, horizon) table columns
-COLORS = {"keep_z": "#4C566A", "keep_z_mean3": "#A3ABB9", "z_trend": "#7B8494",
-          "agent_tier0": "#E8A33D", "agent_tier1": "#3D8FD1", "agent_tier2": "#1F5FA0"}
+COLORS = {"keep_z": "#4C566A", "keep_z_mean3": "#A3ABB9", "z_trend": "#7B8494", RIDGE: "#2E8B57",
+          "agent_tier0": "#E8A33D", "agent_tier1": "#3D8FD1", "agent_tier2": "#1F5FA0", "agent_tier3": "#0F3A66"}
+
+
+def lab(m: str) -> str:
+    return LABEL.get(m, m.replace("strat_", "strategy: "))
+
+
+def col(m: str) -> str:
+    return COLORS.get(m, "#8E44AD")
+
+
+def is_model_method(m: str) -> bool:
+    return m.startswith("agent") or m.startswith("strat_")
 
 
 def tbd(x, fmt="{:.2f}"):
     return "TBD" if x is None or (isinstance(x, float) and np.isnan(x)) else fmt.format(x)
 
 
-def baseline_frame(tasks, path: Path) -> pd.DataFrame:
+def baseline_frame(tasks, path: Path, split: str, ridge: bool = True) -> pd.DataFrame:
     if path.exists():
         path.unlink()
     run_baselines(tasks, path)
+    if ridge:   # fitted on dev children; leave-one-child-out when the tasks are dev tasks
+        run_ridge(split_main_tasks("dev"), tasks, path)
     return M.load_predictions(path)
 
 
@@ -65,17 +92,48 @@ def with_agents(base_df: pd.DataFrame, agent_path: Path | None) -> pd.DataFrame:
     if agent_path is None or not agent_path.exists():
         return base_df
     a = M.load_predictions(agent_path)
-    a = a[a.method.str.startswith("agent")]
+    a = a[a.method.map(is_model_method)]
     return pd.concat([base_df, a], ignore_index=True)
+
+
+def pooled_paired(df: pd.DataFrame, a: str, b: str, seed: int = SEED) -> dict:
+    """Primary endpoint: mean |err_a| - |err_b| per measure, pooled over horizons, paired valid values,
+    95% CI by child bootstrap."""
+    rng = np.random.default_rng(seed)
+    pt = M.per_target(df)
+    A, B = pt[pt.method == a].set_index("key"), pt[pt.method == b].set_index("key")
+    out = {}
+    for meas in ("height", "weight"):
+        k = A.index[A.measure == meas].intersection(B.index[B.measure == meas])
+        if not len(k):
+            out[meas] = None
+            continue
+        d = (A.loc[k, "abs_err"] - B.loc[k, "abs_err"]).to_numpy()
+        lo, hi = M._boot_mean_ci(d, A.loc[k, "child_id"].to_numpy(), rng)
+        out[meas] = {"mean_diff": float(d.mean()), "CI_low": lo, "CI_high": hi, "n_targets": int(len(k)),
+                     "n_children": int(A.loc[k, "child_id"].nunique())}
+    return out
+
+
+def validity(df: pd.DataFrame, m: str) -> dict:
+    """Validity per forecast and per value, and the all-task MAE with keep_z filled in for failed forecasts."""
+    d = df[df.method == m]
+    per_forecast = d.groupby(["rep", "task_id"]).valid.all()
+    keep = df[df.method == "keep_z"].set_index("key").abs_err
+    filled = d.assign(abs_err=np.where(d.valid, d.abs_err, d.key.map(keep)))
+    return {"forecasts": int(len(per_forecast)), "valid_forecasts": float(per_forecast.mean()),
+            "values": int(len(d)), "valid_values": float(d.valid.mean()),
+            "mae_keep_z_fallback": {meas: float(g.abs_err.mean()) for meas, g in filled.groupby("measure")}}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", default="test")
     ap.add_argument("--run", default=None, help="results/<run> folder with the notebook's agent JSONL files")
+    ap.add_argument("--out", default=None, help="write tables, numbers and figures here instead of paper/")
     args = ap.parse_args()
 
-    out = ROOT / "paper"
+    out = Path(args.out) if args.out else ROOT / "paper"
     fig_dir = out / "figures"
     work = out / "_work"
     for d in (fig_dir, work):
@@ -90,27 +148,36 @@ def main():
     main_tasks = [t for t in split_tasks if not t.crosses_24m]
     cross_tasks = [t for t in split_tasks if t.crosses_24m]
 
-    # The agent may have been run on a subset of children (MAX_CHILDREN). Restrict baselines to the same
-    # children so every comparison is on identical targets.
-    agent_main = agent_file("main.jsonl")
-    agent_kids = set(M.load_predictions(agent_main).child_id) if agent_main and agent_main.exists() else None
+    # An agent file may cover a subset of children (a pilot, a control subset). Each file's baselines are
+    # restricted to that file's own children, so every comparison is on identical targets.
+    def file_kids(name: str):
+        f = agent_file(name)
+        return set(M.load_predictions(f).child_id) if f and f.exists() else None
 
-    def same_children(tasks):
-        return tasks if agent_kids is None else [t for t in tasks if t.child_id in agent_kids]
+    def same_children(tasks, name: str):
+        kids = file_kids(name)
+        return tasks if kids is None else [t for t in tasks if t.child_id in kids]
 
-    def frame(tasks, name: str) -> pd.DataFrame:
+    def frame(tasks, name: str, ridge: bool = True) -> pd.DataFrame:
         """Baselines on these tasks, plus the agent rows from results/<run>/<name> if there are any."""
-        return with_agents(baseline_frame(tasks, work / name), agent_file(name))
+        return with_agents(baseline_frame(tasks, work / name, args.split, ridge), agent_file(name))
 
-    main_tasks, cross_tasks = same_children(main_tasks), same_children(cross_tasks)
+    def control_frame(kind: str, name: str) -> pd.DataFrame:
+        f = agent_file(name)
+        if f and f.exists():   # agent controls ran on the fixed subset, perturbed once before sharding
+            return frame(same_children(control_tasks(kind, args.split), name), name)
+        perturbed = (add_noise(main_tasks, 1.0, 0.3, seed=1) if kind == "noise" else shuffle_histories(main_tasks, seed=2))
+        return frame(perturbed, name)
+
+    main_tasks, cross_tasks = same_children(main_tasks, "main.jsonl"), same_children(cross_tasks, "crossing.jsonl")
     df = frame(main_tasks, "main.jsonl")
     dfx = frame(cross_tasks, "crossing.jsonl")
-    dfn = frame(add_noise(main_tasks, 1.0, 0.3, seed=1), "noise.jsonl")
-    dfs = frame(shuffle_histories(main_tasks, seed=2), "shuffled.jsonl")
+    dfn = control_frame("noise", "noise.jsonl")
+    dfs = control_frame("shuffled", "shuffled.jsonl")
 
     # supplementary: adult height at 18 y (height only; reported separately from the main result)
-    adult_tasks = same_children([t for t in build_adult_tasks() if t.split == args.split])
-    dfa = frame(adult_tasks, "adult.jsonl")
+    adult_tasks = same_children([t for t in build_adult_tasks() if t.split == args.split], "adult.jsonl")
+    dfa = frame(adult_tasks, "adult.jsonl", ridge=False)   # ridge_z is fitted for 6-12 month horizons only
     dfa = dfa[dfa.measure == "height"].assign(horizon=0)
     sa = M.summary_table(dfa, seed=SEED)
     pa = pd.concat([M.paired_compare(dfa, m, "keep_z", seed=SEED) for m in sorted(set(dfa.method)) if m != "keep_z"],
@@ -119,10 +186,12 @@ def main():
     adult_by_cut = (va.assign(cutoff_y=va.cutoff_months / 12).groupby(["method", "cutoff_y"]).abs_err.mean()
                     .unstack(0).round(2))
 
-    present = [m for m in BASE + AGENTS if m in set(df.method)]
+    STRATS = sorted(m for m in set(df.method) if m.startswith("strat_"))
+    present = [m for m in BASE + EXTRA_BASE + AGENTS + STRATS if m in set(df.method)]
     summary = M.summary_table(df[df.method.isin(present)], seed=SEED)
     pairs = [(m, "keep_z") for m in present if m != "keep_z"]
-    for a, b in [("agent_tier1", "agent_tier0"), ("agent_tier2", "agent_tier1"), ("agent_tier2", "agent_tier0")]:
+    for a, b in [("agent_tier1", "agent_tier0"), ("agent_tier2", "agent_tier1"), ("agent_tier2", "agent_tier0"),
+                 ("agent_tier3", "agent_tier2")] + [(s, H2_TIER) for s in STRATS]:
         if a in present and b in present:
             pairs.append((a, b))
     paired = pd.concat([M.paired_compare(df, a, b, seed=SEED) for a, b in pairs], ignore_index=True)
@@ -161,21 +230,40 @@ def main():
         "summary": summary.to_dict("records"), "paired": paired.to_dict("records"),
         "classification": cls.to_dict("records"),
         "crossing": sx.to_dict("records"), "noise": sn.to_dict("records"), "shuffled": ss.to_dict("records"),
+        "primary": {"H1 agent_tier2 - agent_tier0": pooled_paired(df, "agent_tier2", "agent_tier0")
+                    if {"agent_tier2", "agent_tier0"} <= set(present) else None,
+                    f"H2 {H2_TIER} - keep_z": pooled_paired(df, H2_TIER, "keep_z") if H2_TIER in present else None,
+                    "note": "MAE per measure pooled over both horizons, paired valid values, child bootstrap 95% CI"},
+        "validity": {m: validity(df, m) for m in present if is_model_method(m)},
+        "n_children_by_file": {"main": int(df.child_id.nunique()), "crossing": int(dfx.child_id.nunique()),
+                               "noise": int(dfn.child_id.nunique()), "shuffled": int(dfs.child_id.nunique())},
     }
     numbers["adult"] = {"n_children": int(dfa.child_id.nunique()), "n_tasks": len(adult_tasks),
                         "summary": sa.to_dict("records"), "paired_vs_keep_z": pa.to_dict("records"),
                         "mae_by_cutoff": adult_by_cut.reset_index().to_dict("records")}
     if run_dir and (run_dir / "main_agent_log.jsonl").exists():
         numbers["tool_usage"] = M.tool_usage(run_dir / "main_agent_log.jsonl").to_dict("records")
-        numbers["rep_spread"] = M.rep_spread(df[df.method.str.startswith("agent")]).to_dict("records")
+        numbers["rep_spread"] = M.rep_spread(df[df.method.map(is_model_method)]).to_dict("records")
     (out / "numbers.json").write_text(json.dumps(numbers, indent=1, default=float))
 
     # ---------- tables.md ----------
+    def prim(name):
+        p = numbers["primary"].get(name)
+        if not p:
+            return "TBD | TBD"
+        return " | ".join("TBD" if p[m] is None else f"{p[m]['mean_diff']:+.2f} [{p[m]['CI_low']:+.2f}, {p[m]['CI_high']:+.2f}]"
+                          for m in ("height", "weight"))
+
     lines = ["<!-- generated by scripts/paper_results.py; do not edit by hand -->", "",
-             "**Table 1.** MAE with 95% CI (bootstrap over children) on the held-out test split.", "",
+             "**Primary endpoints** (fixed before the test run): MAE difference pooled over both horizons, paired "
+             "valid values, 95% CI by child bootstrap; negative = first method more accurate.", "",
+             "| Contrast | Height (cm) | Weight (kg) |", "|---|---|---|",
+             f"| H1: {lab('agent_tier2')} - {lab('agent_tier0')} | {prim('H1 agent_tier2 - agent_tier0')} |",
+             f"| H2: {lab(H2_TIER)} - {lab('keep_z')} | {prim(f'H2 {H2_TIER} - keep_z')} |", "",
+             f"**Table 1.** MAE with 95% CI (bootstrap over children) on the {'held-out test' if args.split == 'test' else args.split} split.", "",
              "| Method | Height 6 m (cm) | Height 12 m (cm) | Weight 6 m (kg) | Weight 12 m (kg) | Invalid |",
              "|---|---|---|---|---|---|"]
-    for m in BASE + AGENTS:
+    for m in BASE + EXTRA_BASE + AGENTS + STRATS:
         cells = []
         inval = None
         for meas, h in CONDS:
@@ -185,27 +273,28 @@ def main():
             else:
                 cells.append(f"{r['MAE']:.2f} [{r['MAE_CI_low']:.2f}, {r['MAE_CI_high']:.2f}]")
                 inval = max(inval or 0.0, r["invalid_rate"])
-        lines.append(f"| {LABEL[m]} (`{m}`) | " + " | ".join(cells) + f" | {tbd(inval, '{:.1%}')} |")
+        lines.append(f"| {lab(m)} (`{m}`) | " + " | ".join(cells) + f" | {tbd(inval, '{:.1%}')} |")
     lines += ["", "**Table 2.** Paired difference in absolute error, A minus B, on identical targets "
               "(negative = A more accurate). 95% CI by child bootstrap.", "",
               "| A vs B | Height 6 m | Height 12 m | Weight 6 m | Weight 12 m |", "|---|---|---|---|---|"]
-    want_pairs = [(m, "keep_z") for m in ["keep_z_mean3", "z_trend"] + AGENTS] + \
-                 [("agent_tier1", "agent_tier0"), ("agent_tier2", "agent_tier1")]
+    want_pairs = [(m, "keep_z") for m in ["keep_z_mean3", "z_trend"] + EXTRA_BASE + AGENTS + STRATS] + \
+                 [("agent_tier1", "agent_tier0"), ("agent_tier2", "agent_tier1"), ("agent_tier3", "agent_tier2")] + \
+                 [(s, H2_TIER) for s in STRATS]
     for a, b in want_pairs:
         cells = []
         for meas, h in CONDS:
             r = prow(a, b, meas, h)
             cells.append("TBD" if r is None else f"{r.mean_diff:+.2f} [{r.CI_low:+.2f}, {r.CI_high:+.2f}]")
-        lines.append(f"| {LABEL[a]} vs {LABEL[b]} | " + " | ".join(cells) + " |")
+        lines.append(f"| {lab(a)} vs {lab(b)} | " + " | ".join(cells) + " |")
     lines += ["", "**Table 3.** Controls: 12-month MAE under each condition (height cm / weight kg).", "",
               "| Method | Own history | Noisy history | Other child's history | Crossing 24 m: 6-month height bias |",
               "|---|---|---|---|---|"]
-    for m in ["keep_z", "z_trend", "agent_tier0", "agent_tier2"]:
+    for m in ["keep_z", "z_trend", RIDGE, H2_TIER]:
         def two(t):
             a, b = srow(t, m, "height", 12), srow(t, m, "weight", 12)
             return "TBD" if a is None or b is None else f"{a['MAE']:.2f} / {b['MAE']:.2f}"
         xb = srow(sx, m, "height", 6)  # crossing tasks only have the 6-month horizon (yearly visits 2-8 y)
-        lines.append(f"| {LABEL[m]} | {two(summary)} | {two(sn)} | {two(ss)} | "
+        lines.append(f"| {lab(m)} | {two(summary)} | {two(sn)} | {two(ss)} | "
                      f"{'TBD' if xb is None else f'{xb['bias']:+.2f} cm (MAE {xb['MAE']:.2f})'} |")
     lines += ["", f"**Table 4.** Supplementary: height at 18 years, all cutoffs 2-14 y pooled "
               f"({numbers['adult']['n_children']} children, {len(adult_tasks)} tasks). MAE and paired difference vs "
@@ -218,12 +307,12 @@ def main():
         bias = "TBD" if r.empty else f"{r.iloc[0].bias:+.2f}"
         diff = "(baseline)" if m == "keep_z" else ("TBD" if q.empty else
                f"{q.iloc[0].mean_diff:+.2f} [{q.iloc[0].CI_low:+.2f}, {q.iloc[0].CI_high:+.2f}]")
-        lines.append(f"| {LABEL[m]} | {mae} | {bias} | {diff} |")
+        lines.append(f"| {lab(m)} | {mae} | {bias} | {diff} |")
     (out / "tables.md").write_text("\n".join(lines) + "\n")
 
     # ---------- figures ----------
     plt.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.right": False})
-    methods = BASE + AGENTS
+    methods = BASE + EXTRA_BASE + AGENTS + STRATS
 
     # Figure 1: MAE by method
     fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.8))
@@ -237,11 +326,11 @@ def main():
                 lo.append(0 if r is None else r["MAE"] - r["MAE_CI_low"])
                 hi.append(0 if r is None else r["MAE_CI_high"] - r["MAE"])
             ax.bar(x + (j - 0.5) * 0.38, vals, 0.38, yerr=[lo, hi], capsize=2, alpha=alpha,
-                   color=[COLORS[m] for m in methods], label=f"{h}-month", edgecolor="white")
+                   color=[col(m) for m in methods], label=f"{h}-month", edgecolor="white")
             for xi, v in zip(x, vals):
                 if np.isnan(v):
                     ax.text(xi + (j - 0.5) * 0.38, 0.05, "TBD", rotation=90, ha="center", va="bottom", fontsize=7, color="#999")
-        ax.set_xticks(x, [LABEL[m] for m in methods], rotation=35, ha="right")
+        ax.set_xticks(x, [lab(m) for m in methods], rotation=35, ha="right")
         ax.set_ylabel(f"MAE ({unit})")
         ax.set_title(f"{meas.capitalize()} (light = 6 m, dark = 12 m)")
     fig.tight_layout()
@@ -250,21 +339,21 @@ def main():
 
     # Figure 2: paired differences vs keep_z
     fig, ax = plt.subplots(figsize=(7.2, 2.6))
-    comps = ["keep_z_mean3", "z_trend"] + AGENTS
+    comps = ["keep_z_mean3", "z_trend"] + EXTRA_BASE + AGENTS + STRATS
     for i, m in enumerate(comps):
         for j, (meas, h) in enumerate(CONDS):
             y = i + (j - 1.5) * 0.18
             r = prow(m, "keep_z", meas, h)
             mk = "o" if meas == "height" else "s"
-            fc = COLORS[m] if h == 12 else "white"
+            fc = col(m) if h == 12 else "white"
             if r is None:
                 if j == 0:
                     ax.text(0.01, i, "TBD (agent not run yet)", fontsize=7, color="#999", va="center")
                 continue
             ax.errorbar(r.mean_diff, y, xerr=[[r.mean_diff - r.CI_low], [r.CI_high - r.mean_diff]], fmt=mk,
-                        color=COLORS[m], mfc=fc, ms=4, capsize=2, lw=1)
+                        color=col(m), mfc=fc, ms=4, capsize=2, lw=1)
     ax.axvline(0, color="#333", lw=0.8)
-    ax.set_yticks(range(len(comps)), [LABEL[m] for m in comps])
+    ax.set_yticks(range(len(comps)), [lab(m) for m in comps])
     ax.invert_yaxis()
     ax.set_xlabel("|error| minus keep-percentile |error|  (cm or kg; < 0 = better than baseline)")
     ax.set_title("Paired difference vs keep-percentile (circle = height, square = weight; open = 6 m, filled = 12 m)", fontsize=8)
@@ -281,7 +370,7 @@ def main():
         d = pt[(pt.measure == meas) & (pt.horizon == 12)].groupby(["cutoff_y", "method"]).abs_err.mean().unstack()
         for m in methods:
             if m in d:
-                ax.plot(d.index, d[m], marker="o", ms=3, color=COLORS[m], label=LABEL[m])
+                ax.plot(d.index, d[m], marker="o", ms=3, color=col(m), label=lab(m))
         ax.set_xlabel("age at cutoff (years)")
         ax.set_ylabel(f"12-month MAE ({unit})")
         ax.set_title(meas.capitalize())
@@ -293,7 +382,7 @@ def main():
     # Figure 4: controls (12-month height MAE)
     fig, ax = plt.subplots(figsize=(7.2, 2.4))
     cond_tables = [("own history", summary), ("noisy history", sn), ("other child's history", ss)]
-    show = ["keep_z", "z_trend", "agent_tier0", "agent_tier2"]
+    show = ["keep_z", "z_trend", RIDGE, H2_TIER]
     x = np.arange(len(show))
     for j, (name, t) in enumerate(cond_tables):
         vals = []
@@ -304,7 +393,7 @@ def main():
         for xi, v in zip(x, vals):
             if np.isnan(v):
                 ax.text(xi + (j - 1) * 0.27, 0.1, "TBD", rotation=90, fontsize=7, ha="center", color="#999")
-    ax.set_xticks(x, [LABEL[m] for m in show])
+    ax.set_xticks(x, [lab(m) for m in show])
     ax.set_ylabel("12-month height MAE (cm)")
     ax.legend(fontsize=7, frameon=False)
     fig.tight_layout()
