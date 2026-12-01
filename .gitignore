@@ -6,3 +6,5 @@ results/*/*.jsonl
 .env
 paper/_work/
 paper/report.html
+backend/data/berkeley.csv
+backend/data/lms_tables.json

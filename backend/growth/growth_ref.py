@@ -34,6 +34,9 @@ class GrowthRefError(ValueError):
 
 @lru_cache(maxsize=1)
 def _tables() -> dict:
+    if not DATA.exists():
+        raise RuntimeError(f"{DATA.name} not found: the data files are not in the repository; build them once with: "
+                           "cd backend && ../.venv/bin/python data_prep.py")
     return json.loads(DATA.read_text())
 
 

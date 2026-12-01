@@ -43,10 +43,10 @@ backend/
     runner.py          runs baselines / agent tiers, appends rows to JSONL (resumable)
     metrics.py         MAE, z-score MAE, bias, hit rates, invalid rate, paired child-bootstrap CIs,
                        classification accuracy, tool-usage stats
-  data_prep.py         downloads Berkeley (sitar) and builds the WHO/CDC LMS tables; reproduces data/ byte for byte
+  data_prep.py         downloads Berkeley (sitar, pinned commit) and builds the WHO/CDC LMS tables; checks SHA-256
   data/
-    berkeley.csv       Berkeley Growth Study (sitar::berkeley): 136 children, 0-21 y, height and weight
-    lms_tables.json    WHO 2006 and CDC 2000 LMS tables (height, weight, BMI; male/female)
+    berkeley.csv       (built by data_prep.py, not committed) Berkeley Growth Study (sitar::berkeley): 136 children, 0-21 y, height and weight
+    lms_tables.json    (built by data_prep.py, not committed) WHO 2006 and CDC 2000 LMS tables (height, weight, BMI; male/female)
   tests/               offline tests (a scripted fake client stands in for the API)
 frontend/              the app UI (HTML/CSS/JS, Chart.js vendored, no build step)
 notebooks/
@@ -58,6 +58,7 @@ results/               notebook output: CSV tables, figures, latest_summary.json
 
 ```bash
 pip install -r requirements.txt
+cd backend && python data_prep.py && cd ..  # downloads and builds the two data files (not committed), checks SHA-256
 cp .env.example .env                     # then put your API key in .env (never commit it; .env is gitignored)
 ```
 

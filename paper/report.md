@@ -66,7 +66,7 @@ Tool use: tier 1/2 made on average [[TBD]] tool calls per task, [[TBD]] % of whi
 
 **Next steps.** Evaluate the agent on the 24-month switch subset and on puberty-age cutoffs, where the baseline is weakest; test a tool that gives *velocity* centiles rather than distance centiles; and score the faithfulness of the parent-facing explanation against the tool outputs.
 
-**Reproducibility.** Code, tests and the notebook are at github.com/YyyyiJin/tinytrend; dependencies are pinned in `requirements.txt`, and `backend/data_prep.py` re-downloads both data files and reproduces them byte for byte. Every random step is seeded (split hash, bootstrap seed 0, noise seed 1, shuffle seed 2). `notebooks/evaluation.ipynb` produces the agent runs; `scripts/paper_results.py` produces every number, table and figure in this report from those runs. Figures 1–4 correspond one-to-one to that script.
+**Reproducibility.** Code, tests and the notebook are at github.com/YyyyiJin/tinytrend; dependencies are pinned in `requirements.txt`, and the data files are not committed: `backend/data_prep.py` downloads Berkeley from a pinned commit, builds the LMS tables, and checks both against fixed SHA-256 checksums. Every random step is seeded (split hash, bootstrap seed 0, noise seed 1, shuffle seed 2). `notebooks/evaluation.ipynb` produces the agent runs; `scripts/paper_results.py` produces every number, table and figure in this report from those runs. Figures 1–4 correspond one-to-one to that script.
 
 ## References
 

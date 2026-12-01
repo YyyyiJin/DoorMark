@@ -158,28 +158,16 @@ separate hard subset (section 10).
 
 ### Download and prepare the data
 
-The next cell rebuilds both files from these sources and checks that they match the copies committed in the repo.
-Set `REBUILD_DATA = False` to skip the download and use the committed files.
+The data files are not committed. The next cell builds any missing file from these sources and checks both against
+the pinned SHA-256 checksums in `data_prep.py`. Set `REBUILD_DATA = True` to rebuild them even when present.
 """)
 code("""
-REBUILD_DATA = True
-import data_prep, hashlib, tempfile, shutil
+REBUILD_DATA = False
+import data_prep
 DATA_DIR = ROOT / "backend" / "data"
 
-if REBUILD_DATA:
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        try:
-            data_prep.download_berkeley(tmp / "berkeley.csv")
-            data_prep.build_lms_tables(tmp / "lms_tables.json")
-            for name in ("berkeley.csv", "lms_tables.json"):
-                new, old = (tmp / name).read_bytes(), (DATA_DIR / name).read_bytes() if (DATA_DIR / name).exists() else b""
-                same = hashlib.sha256(new).hexdigest() == hashlib.sha256(old).hexdigest()
-                print(f"{name}: {'identical to the committed copy' if same else 'DIFFERENT from the committed copy (replacing it)'}")
-                if not same:
-                    shutil.copy(tmp / name, DATA_DIR / name)
-        except Exception as e:
-            print("download failed, using the committed files:", e)
+data_prep.ensure_data(DATA_DIR, force=REBUILD_DATA)   # stops with an error if a file differs from the pinned checksum
+print("data files match the pinned SHA-256 checksums")
 
 berkeley = pd.read_csv(DATA_DIR / "berkeley.csv")
 print(f"Berkeley: {berkeley.id.nunique()} children ({berkeley.groupby('sex').id.nunique().to_dict()}), "
