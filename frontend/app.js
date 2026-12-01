@@ -470,10 +470,38 @@ const METHOD_NAME = { keep_z: "Keep percentile (baseline)", keep_z_mean3: "Mean 
   ridge_z: "Ridge on percentile trend",
   agent_tier0: "Agent · no tools", agent_tier1: "Agent · tier 1", agent_tier2: "Agent · tier 2", agent_tier3: "Agent · tier 3" };
 
+// The recommended method, why it was chosen and its measured error ranges (results/recommendation.json).
+const BAND_NAME = (b) => b[0] === 0 ? "under 2 years" : b[1] >= 240 ? `${b[0] / 12} years and over` : `${b[0] / 12}–${b[1] / 12} years`;
+async function renderRecommendation() {
+  const el = $("#acc-rec");
+  const r = await api("/api/recommendation").catch(() => ({ available: false }));
+  if (!r.available) { el.innerHTML = ""; return; }
+  const mae = Object.entries(r.selection?.dev_height_mae_filled || {})
+    .map(([m, v]) => `${METHOD_NAME[m] ?? m} ${v.toFixed(2)} cm`).join(", ");
+  const rng = (g, u) => !g ? `<span class="muted">none in the study</span>` : g.p10 == null ? `<span class="muted">too few (${g.n})</span>`
+    : `${g.p10 >= 0 ? "+" : ""}${g.p10.toFixed(1)} to ${g.p90 >= 0 ? "+" : ""}${g.p90.toFixed(1)} ${u}<br><span class="muted">${g.n} forecasts, ${g.children} children</span>`;
+  let html = `<h2 style="margin-top:16px">The forecast card's method: ${METHOD_NAME[r.method] ?? r.method}</h2>
+    <p>Chosen on the dev children by a rule fixed before the test run: the lowest height error (failed forecasts counted
+    as keep-percentile), and a difference under ${r.selection?.tie_cm ?? 0.05} cm counts as a tie, won by the simpler
+    method. Dev height error: ${mae}.</p>
+    <p>The card's "likely" range is the middle ${r.coverage ? r.coverage[1] - r.coverage[0] : 80}% of this method's real
+    errors (truth minus forecast) on the ${r.test_children ?? ""} test children, added to the forecast. A group needs at
+    least ${r.min_values} values from ${r.min_children} children; otherwise the card shows no range.</p>
+    <div class="table-wrap"><table><thead><tr><th>Age at last visit</th><th>Height, 6 months</th><th>Height, 12 months</th>
+    <th>Weight, 6 months</th><th>Weight, 12 months</th></tr></thead><tbody>`;
+  for (const b of r.bands || []) {
+    html += `<tr><td>${BAND_NAME(b.ages_months)}</td><td class="num">${rng(b.range.height["6"], "cm")}</td>
+      <td class="num">${rng(b.range.height["12"], "cm")}</td><td class="num">${rng(b.range.weight["6"], "kg")}</td>
+      <td class="num">${rng(b.range.weight["12"], "kg")}</td></tr>`;
+  }
+  el.innerHTML = html + `</tbody></table></div><h2 style="margin-top:20px">Every method compared</h2>`;
+}
+
 async function renderAccuracy() {
   const el = $("#acc-content");
+  renderRecommendation();
   const d = await api("/api/accuracy");
-  if (!d.available) { el.innerHTML = `<p class="muted">No results yet. Run notebooks/evaluation.ipynb first.</p>`; return; }
+  if (!d.available) { el.innerHTML = `<p class="muted">No results yet. Run scripts/paper_results.py --app-summary results/latest_summary.json.</p>`; return; }
   const rows = d.summary;
   // colour by the paired comparison against keep_z (child-bootstrap CI of the error difference)
   const verdict = Object.fromEntries((d.paired || []).filter((p) => p.b === "keep_z")
@@ -483,8 +511,8 @@ async function renderAccuracy() {
     const cls = v === "a better" ? "better" : v === "b better" ? "worse" : "";
     return `<td class="num ${cls}">${r.MAE.toFixed(2)} <span class="muted">[${r.MAE_CI_low.toFixed(2)}, ${r.MAE_CI_high.toFixed(2)}]</span></td>`;
   };
-  let html = `<p>Run <b>${d.run}</b> · ${d.split === "test" ? "test" : "dev"} set · ${d.n_children} children · ${d.n_tasks} tasks
-    ${d.model ? `· model ${d.model} · ${d.reps} run(s) per task` : "· baselines only (no model configured)"}</p>`;
+  let html = `<p>${d.split === "test" ? "Held-out test" : "Dev"} children: ${d.n_children} · ${d.n_tasks} forecasts per method
+    ${d.model ? `· AI model ${d.model}, ${d.reps} run per task` : "· baselines only so far: the AI agent rows are added when the test run is finished"}</p>`;
   for (const m of ["height", "weight"]) {
     html += `<h2 style="margin-top:16px">${m === "height" ? "Height" : "Weight"}: mean absolute error (${UNIT[m]}, 95% CI)</h2>
       <div class="table-wrap"><table><thead><tr><th>Method</th><th>6 months</th><th>12 months</th><th>Invalid output rate</th></tr></thead><tbody>`;

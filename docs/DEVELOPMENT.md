@@ -541,6 +541,10 @@ The screenshots in `docs/screenshots/` show the app with the demo data and no mo
 the app with a fresh database (`TINYTREND_DB=/tmp/shots.db`), create an account, click "load demo data", and capture
 the Children page (1280 px wide), the Accuracy page, and the Children page on a phone-sized viewport.
 
+The Accuracy page reads `results/latest_summary.json` (written by `scripts/paper_results.py --app-summary
+results/latest_summary.json`, so it shows the report's test-set numbers) and `results/recommendation.json` (the
+forecast card's method and its measured ranges, from `scripts/make_recommendation.py`).
+
 ---
 
 ## 9. Deployment and limits
