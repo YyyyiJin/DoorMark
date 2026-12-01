@@ -187,3 +187,6 @@ td .rec-actions { display: flex; gap: 2px; }
 .pred-method { font-size: 12px; color: var(--muted); margin-top: 6px; }
 .summary { margin: 8px 0 4px; }
 .research-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
+
+/* an agent's percentile claim that code could not confirm (agents/output_checks.py) */
+mark.claim-bad { background: var(--warn-bg); color: var(--warn-ink); text-decoration: underline wavy; text-underline-offset: 3px; border-radius: 3px; padding: 0 2px; }

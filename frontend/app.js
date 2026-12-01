@@ -435,8 +435,9 @@ function renderForecast() {
       const cats = r.predictions.map((p, i) => `${i ? "12" : "6"} mo: height ${CAT[p.height_category] ?? "–"}, BMI ${CAT[p.bmi_category] ?? "–"}`).join(" · ");
       const pv = r.provenance;
       const model = pv ? `Model: ${pv.served_model || pv.model}${pv.digest ? ` (ID ${pv.digest})` : ""} on ${pv.provider}, thinking ${pv.thinking} · ` : "";
-      return `<details><summary><span class="dot" style="background:${m.color}"></span>${name(m)}: ${m.agent ? "reasoning" : "note"}</summary>
-        <p class="expl" data-t="${m.id}"></p><p class="tools">${cats}</p>
+      const flags = checkNotes(r);
+      return `<details${flags ? " open" : ""}><summary><span class="dot" style="background:${m.color}"></span>${name(m)}: ${m.agent ? "reasoning" : "note"}${flags ? " · checked by code" : ""}</summary>
+        ${flags}<p class="expl" data-t="${m.id}"></p><p class="tools">${cats}</p>
         <p class="tools">${m.agent ? `${model}${tools}` : ""}</p></details>`;
     }).join("");
   const rec = state.forecasts.rec?.status === "ok" ? state.forecasts.rec.result : null;
@@ -460,9 +461,42 @@ function renderForecast() {
   if (how) how.onclick = () => document.querySelector('.tab[data-view="accuracy"]').click();
   box.querySelectorAll("[data-t]").forEach((el) => {   // model text goes in as text, never as HTML
     const f = state.forecasts[el.dataset.t];
-    el.textContent = f.status === "failed" ? f.error : (f.result.explanation || "(no explanation given)");
+    if (f.status === "failed") el.textContent = f.error;
+    else markClaims(el, f.result.explanation || "(no explanation given)", f.result.explanation_check?.unsupported || []);
   });
   box.classList.remove("hidden");
+}
+
+// What code changed or doubted in an AI answer (backend/agents/output_checks.py): numbers only, no model text.
+function checkNotes(r) {
+  const notes = [];
+  const bad = r.explanation_check?.unsupported?.length || 0;
+  if (bad) notes.push(`<p class="notice">Code check: ${bad} percentile${bad > 1 ? "s" : ""} in this explanation ${bad > 1 ? "do" : "does"} not match the growth chart (marked below). The forecast numbers above are checked separately; do not rely on the marked parts.</p>`);
+  const ch = r.move_limit?.changes || [];
+  if (ch.length) {
+    const unit = (c) => c.measure === "height" ? "cm" : "kg";
+    const list = ch.map((c) => `${Math.round(c.target_age_months - state.records[state.records.length - 1].age_months)} mo ${c.measure} ${
+      c.original.toFixed(1)} → ${c.capped.toFixed(1)} ${unit(c)}`).join(", ");
+    notes.push(`<p class="notice">Limited: the AI moved this child far off their usual percentile line. In our study such big moves were mostly too big, so the app pulled ${
+      ch.length > 1 ? "these values" : "this value"} back to ${r.move_limit.limit_z} SD from the line: ${list}. The explanation below still describes the AI's original numbers.</p>`);
+  }
+  return notes.join("");
+}
+// Put the model's text into el as text nodes, wrapping each unsupported claim in <mark> (never as HTML).
+function markClaims(el, text, bad) {
+  el.textContent = "";
+  let rest = text;
+  while (rest) {
+    const hits = bad.map((b) => [rest.indexOf(b), b]).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0]);
+    if (!hits.length) { el.append(rest); break; }
+    const [i, b] = hits[0];
+    const end = i + b.length + (rest[i + b.length] === ")" ? 1 : 0);   // the claim's closing bracket too
+    el.append(rest.slice(0, i));
+    const mk = document.createElement("mark");
+    mk.className = "claim-bad"; mk.title = "Does not match the growth chart"; mk.textContent = rest.slice(i, end);
+    el.append(mk);
+    rest = rest.slice(end);
+  }
 }
 
 // ------------------------------------------------------------ accuracy view
