@@ -164,6 +164,17 @@ The crossing subset, the controls and the strategy run use the same two scripts 
 [docs/design/evaluation_design.md](docs/design/evaluation_design.md). The baselines and `ridge_z` need no run: the
 report scripts recompute them on the same tasks.
 
+### Growth tools for any AI app (MCP)
+
+`backend/mcp_server.py` serves the growth tools over the Model Context Protocol, so an MCP client such as Claude
+Desktop or Claude Code can use them: z-scores and percentiles, centile curves, growth flags, unit conversion, and
+`forecast_growth`, the app's recommended forecast with its measured "likely" range. It needs nothing beyond
+`requirements.txt`. Add it to the client's MCP settings, with your own paths:
+
+```json
+{"mcpServers": {"tinytrend": {"command": "<repo>/.venv/bin/python", "args": ["<repo>/backend/mcp_server.py"]}}}
+```
+
 ### Tests
 
 ```bash
