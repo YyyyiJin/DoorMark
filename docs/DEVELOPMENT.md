@@ -485,6 +485,19 @@ cd backend && python -m pytest -q tests
 
 Run the full test suite before every commit.
 
+To measure Python line and branch coverage, run these commands from the repository root after installing the
+project requirements and preparing the data:
+
+```bash
+python -m pip install "coverage>=7.10,<8"
+python -m coverage run -m pytest -q backend/tests
+python -m coverage combine
+python -m coverage report --show-missing
+```
+
+The report includes backend and script code exercised by the pytest process, the notebook kernel and Python
+command-line tests. Browser JavaScript is outside the Python coverage report.
+
 ---
 
 ## 8. Common tasks

@@ -45,3 +45,22 @@ def test_tools_give_the_tested_numbers():
     assert all(p["height_cm"] == round(p["height_cm"], 1) and p["weight_kg"] == round(p["weight_kg"], 2) for p in f["predictions"])
     assert bad["result"]["isError"] and "240" in bad["result"]["structuredContent"]["error"]
     assert unknown["error"]["code"] == -32601
+
+
+def test_invalid_tool_inputs_leave_mcp_ready_for_the_next_request():
+    empty, too_late, wrong_unit, unknown, ping = talk(
+        call(1, "forecast_growth", {"sex": "female", "measurements": [{"age_months": 120}]}),
+        call(2, "forecast_growth", {"sex": "female", "measurements": [{"age_months": 231, "height_cm": 160}]}),
+        call(3, "convert_units", {"measure": "weight", "value": 30, "unit": "in"}),
+        call(4, "unknown", {}),
+        {"jsonrpc": "2.0", "id": 5, "method": "ping"},
+    )
+    for response, reason in (
+        (empty, "every measurement is empty"),
+        (too_late, "past 20 years"),
+        (wrong_unit, "weight unit"),
+        (unknown, "unknown tool"),
+    ):
+        assert response["result"]["isError"]
+        assert reason in response["result"]["structuredContent"]["error"]
+    assert ping == {"jsonrpc": "2.0", "id": 5, "result": {}}

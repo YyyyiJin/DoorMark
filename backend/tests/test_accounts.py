@@ -3,6 +3,7 @@ import importlib
 import os
 import sys
 import tempfile
+from contextlib import closing
 
 import pytest
 from pydantic import ValidationError
@@ -124,3 +125,19 @@ def test_blank_name_cannot_replace_a_child_name(tmp_path):
             assert response.status_code == 422
             assert response.json()["detail"][0]["loc"] == ["body", "name"]
         assert client.get("/api/children").json() == [child]
+
+
+def test_expired_session_cannot_access_children_even_with_a_cookie(tmp_path):
+    app = _fresh_app(tmp_path)
+    credentials = {"username": "ann", "password": "secret-pass"}
+    with TestClient(app.app) as client:
+        assert client.post("/api/auth/signup", json=credentials).status_code == 200
+        assert client.get("/api/children").status_code == 200
+        assert client.cookies.get("tt_session")
+
+        with closing(app.db()) as con, con:
+            con.execute("UPDATE sessions SET expires = '2000-01-01 00:00:00'")
+
+        assert client.get("/api/children").status_code == 401
+        assert client.post("/api/auth/login", json=credentials).status_code == 200
+        assert client.get("/api/children").status_code == 200
