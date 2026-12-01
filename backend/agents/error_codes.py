@@ -37,8 +37,11 @@ TOO_MANY_TURNS = "too many turns"       # the turn limit was reached
 REFUSAL = "refusal"                     # the model declined
 MAX_TOKENS = "max_tokens"               # the reply hit the output token limit
 NO_ANSWER = "no answer from the model"  # the provider returned no content (e.g. blocked by a safety filter)
+INVALID_PERCENTILE = "invalid percentile answer"   # Study B: submit_percentile was called but failed validation
+NO_SUBMIT_PERCENTILE = "no submit_percentile call"  # Study B: the model stopped twice without submitting
 
-MODEL_CODES = (INVALID_FORECAST, NO_SUBMIT, TOO_MANY_TURNS, REFUSAL, MAX_TOKENS, NO_ANSWER)
+MODEL_CODES = (INVALID_FORECAST, NO_SUBMIT, TOO_MANY_TURNS, REFUSAL, MAX_TOKENS, NO_ANSWER, INVALID_PERCENTILE,
+               NO_SUBMIT_PERCENTILE)
 _ALL_CODES = sorted(INFRA_CODES + MODEL_CODES, key=len, reverse=True)   # longest first, so a prefix never wins
 
 # Turn.stop (providers/loop.py) -> code

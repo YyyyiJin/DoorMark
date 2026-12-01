@@ -3,6 +3,10 @@
     python scripts/merge_runs.py --from results/final/parts/main --into results/final/main.jsonl --tasks test
     python scripts/merge_runs.py --from results/final/parts/crossing --into results/final/crossing.jsonl --tasks crossing
     python scripts/merge_runs.py --from results/final/parts/noise --into results/final/noise.jsonl --tasks control
+    python scripts/merge_runs.py --from results/final/parts/calc --into results/final/calc.jsonl --tasks test
+
+Study B files (methods calc_tier0-1, one row per item) are keyed by item instead of task: with --tasks dev or test,
+coverage is checked against the Study B items of that split.
 
 `--from` takes one or more folders or files (for example a folder copied from another machine). Every `*.jsonl`
 prediction file is read; `*_agent_log.jsonl` files are merged into `<into stem>_agent_log.jsonl`.
@@ -28,11 +32,25 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from agents.error_codes import is_infra_error  # noqa: E402
 from evaluation.stat_baseline import METHOD as RIDGE  # noqa: E402
+from evaluation.calc_items import build_calc_items  # noqa: E402
 from evaluation.task_sets import TASK_SETS, task_set  # noqa: E402
 from growth.baselines import BASELINES  # noqa: E402
 
 ROW_KEY = ("method", "rep", "task_id", "target_age_months", "measure")
 FORECAST_KEY = ("method", "rep", "task_id")
+CALC_KEY = ("method", "rep", "item_id")   # Study B: one row and one log entry per item
+
+
+def _row_key(r: dict) -> tuple:
+    return tuple(r[c] for c in (CALC_KEY if "item_id" in r else ROW_KEY))
+
+
+def _forecast_key(r: dict) -> tuple:
+    return tuple(r[c] for c in (CALC_KEY if "item_id" in r else FORECAST_KEY))
+
+
+def _unit(r: dict) -> str:
+    return r["item_id"] if "item_id" in r else r["task_id"]
 RECOMPUTED = {*BASELINES, RIDGE}
 
 
@@ -70,7 +88,7 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
             if r["method"] in RECOMPUTED:
                 dropped["recomputed_baselines"] += 1
                 continue
-            k = tuple(r[c] for c in ROW_KEY)
+            k = _row_key(r)
             if k in seen:
                 if seen[k]["pred"] == r["pred"] and seen[k]["valid"] == r["valid"]:
                     dropped["exact_duplicates"] += 1
@@ -85,15 +103,18 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
         for r in _read(f):
             if r.get("infra_error") or r["method"] in RECOMPUTED:
                 continue
-            logs[tuple(r[c] for c in FORECAST_KEY)] = r   # the last answer for a forecast wins (a resumed retry)
+            logs[_forecast_key(r)] = r   # the last answer for a forecast wins (a resumed retry)
 
-    forecasts = {tuple(r[c] for c in FORECAST_KEY) for r in rows}
+    forecasts = {_forecast_key(r) for r in rows}
     methods = sorted({r["method"] for r in rows})
     coverage = {}
     if tasks:
-        expected = {t.task_id for t in task_set(tasks)}
+        expected_a = {t.task_id for t in task_set(tasks)}
+        expected_b = {i.item_id for i in build_calc_items(tasks)} if tasks in ("dev", "test") else set()
         for m in methods:
-            got = {r["task_id"] for r in rows if r["method"] == m}
+            is_b = any("item_id" in r for r in rows if r["method"] == m)
+            expected = expected_b if is_b else expected_a
+            got = {_unit(r) for r in rows if r["method"] == m}
             missing, extra = expected - got, got - expected
             coverage[m] = {"tasks": len(got & expected), "expected": len(expected), "missing": sorted(missing)[:20],
                            "n_missing": len(missing), "n_outside_set": len(extra)}
