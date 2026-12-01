@@ -141,7 +141,7 @@ Study B adds one agent class on the existing tool loop, with its own fixed promp
 - **Agent:** `PercentileAgent`, a sibling of `ForecastAgent` on `run_tool_loop()`, so every provider works unchanged. At most 6 turns; same reminder rule (one nudge, then invalid).
 - **Tiers:** tier 0 = no tools; tier 1 = `TIERS[1]` (`compute_zscore`, `value_from_zscore`). Tier 2 adds nothing for a single-point question, so it is not run.
 - **User prompt (fixed format):** sex, age in months, measure, value with its unit, then: "What are this child's z-score and percentile on the standard growth reference?" The prompt never names the trap.
-- **System prompt (fixed):** a pediatric growth assistant; WHO below 24 months and CDC from 24 months, as in Study A; use the tools if provided; if the value cannot be scored reliably, say why in `warning`; answer only through `submit_percentile`.
+- **System prompt (fixed):** a pediatric growth assistant; WHO below 24 months and CDC from 24 months, as in Study A; use the tools if provided, and without tools work out the numbers from knowledge of the charts rather than withholding them; use `warning` only for a problem with the input (units, age range); answer only through `submit_percentile`. *Changed on dev, Nov 30:* in a 5-item dev smoke test the earlier wording ("if the value cannot be scored reliably, say why") made tier 0 decline 4 of 5 items for lack of a tool, which would have made H3 untestable.
 
 **Output tool `submit_percentile` (strict schema):**
 

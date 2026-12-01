@@ -259,3 +259,12 @@ def test_merge_writes_run_config_and_rejects_mixed_models(tmp_path, items):
     (parts / "calc_tier0_info.json").write_text(json.dumps({**info, "method": "calc_tier0", "model_digest": "other"}))
     s = merge([str(parts)], tmp_path / "out2" / "calc.jsonl", None)
     assert any("model_digest" in p for p in s["problems"])
+
+
+def test_prompt_asks_tier0_to_calculate_and_is_the_same_for_both_tiers():
+    from agents.percentile_agent import SYSTEM_PROMPT
+    assert "If no calculation tool is provided, work out the z-score" in SYSTEM_PROMPT
+    b0, b1 = Scripted([submit(z=0.1, percentile=54)]), Scripted([submit(z=0.1, percentile=54)])
+    PercentileAgent(b0, 0).answer("male", 30, "height", 90, "cm")
+    PercentileAgent(b1, 1).answer("male", 30, "height", 90, "cm")
+    assert b0.system == b1.system and b0.prompt == b1.prompt   # only the tools differ between tiers
