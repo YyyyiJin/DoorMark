@@ -126,11 +126,30 @@ def validity(df: pd.DataFrame, m: str) -> dict:
             "mae_keep_z_fallback": {meas: float(g.abs_err.mean()) for meas, g in filled.groupby("measure")}}
 
 
+def write_app_summary(path: Path, args, run_dir: Path | None, tasks, summary, paired, cls) -> None:
+    """The app's Accuracy page data (same format the notebook writes): the main split's summary, every method's
+    paired comparison with keep_z, and the category accuracy, on exactly the report's numbers."""
+    model = None
+    cfg = run_dir / "run_config.json" if run_dir else None
+    if cfg and cfg.exists():
+        c = json.loads(cfg.read_text())
+        model = c.get("model") + (f" (ID {c['model_digest']})" if c.get("model_digest") else "") if c.get("model") else None
+    clean = lambda t: t.replace({np.nan: None}).to_dict(orient="records")
+    export = {"run": args.run or "baselines", "split": args.split, "n_children": len({t.child_id for t in tasks}),
+              "n_tasks": len(tasks), "reps": 1, "model": model, "source": "scripts/paper_results.py",
+              "summary": clean(summary), "paired": clean(paired), "classification": clean(cls)}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(export, indent=1, default=float) + "\n")
+    print("wrote", path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", default="test")
     ap.add_argument("--run", default=None, help="results/<run> folder with the notebook's agent JSONL files")
     ap.add_argument("--out", default=None, help="write tables, numbers and figures here instead of paper/")
+    ap.add_argument("--app-summary", default=None,
+                    help="also write the app's Accuracy page data here (normally results/latest_summary.json)")
     args = ap.parse_args()
 
     out = Path(args.out) if args.out else ROOT / "paper"
@@ -196,6 +215,9 @@ def main():
             pairs.append((a, b))
     paired = pd.concat([M.paired_compare(df, a, b, seed=SEED) for a, b in pairs], ignore_index=True)
     cls = M.classification_table(df)
+    if args.app_summary:
+        write_app_summary(Path(args.app_summary), args, run_dir, main_tasks, summary,
+                          paired[paired.b == "keep_z"], cls)
     sx = M.summary_table(dfx, seed=SEED)
     sn = M.summary_table(dfn, seed=SEED)
     ss = M.summary_table(dfs, seed=SEED)

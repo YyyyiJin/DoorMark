@@ -148,7 +148,7 @@ for t in tier0 tier1 tier2 tier3; do                                  # Study A,
   python scripts/run_strategies.py --method $t --tasks test --run qwen3-8b_final/parts/main
 done
 python scripts/merge_runs.py --from results/qwen3-8b_final/parts/main --into results/qwen3-8b_final/main.jsonl --tasks test
-python scripts/paper_results.py --run qwen3-8b_final                  # tables, numbers.json, Figures 1-4
+python scripts/paper_results.py --run qwen3-8b_final --app-summary results/latest_summary.json   # report + app's Accuracy page
 
 for t in calc0 calc1; do                                              # Study B, test items
   python scripts/run_strategies.py --method $t --tasks test --run qwen3-8b_final/parts/calc

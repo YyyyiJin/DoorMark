@@ -248,6 +248,17 @@ def reference(sex: Literal["male", "female"], measure: Literal["height", "weight
     return gr.get_reference_curve(sex, measure, start, end, step)
 
 
+@router.get("/api/recommendation")
+def recommendation():
+    """What the forecast card recommends and why: the method, the dev selection numbers and the measured ranges."""
+    cfg = rec.load_config()
+    if not cfg:
+        return {"available": False}
+    keys = ("method", "selected_on", "ranges_from", "selection", "coverage", "min_values", "min_children",
+            "test_children", "bands", "model")
+    return {"available": True, **{k: cfg.get(k) for k in keys}}
+
+
 @router.get("/api/accuracy")
 def accuracy():
     p = ROOT / "results" / "latest_summary.json"

@@ -101,6 +101,7 @@ def test_forecast_endpoint_recommended_and_research_methods():
             r = c.post(url, json={}).json()   # default: recommended; no config yet -> keep_z, no range, said why
             assert r["method"] == "keep_z" and r["recommended"] and r["ranges"] is None and "no recommendation" in r["range_note"]
             assert r["summary"].startswith("Emma is near the ")
+            assert c.get("/api/recommendation").json() == {"available": False}
 
             with open(cfg_path, "w") as f:
                 json.dump(CFG, f)
@@ -111,6 +112,9 @@ def test_forecast_endpoint_recommended_and_research_methods():
             h6 = r["ranges"][0]["height_cm"]
             assert h6 == [round(r["predictions"][0]["height_cm"] + 1.0, 2)] * 2
             assert "ranges" not in keep   # research methods carry no range
+
+            info = c.get("/api/recommendation").json()   # the Accuracy page's "why this method" section
+            assert info["available"] and info["method"] == "keep_z" and len(info["bands"]) == 4
 
             ridge = c.post(url, json={"method": "ridge_z"}).json()
             assert ridge["method"] == "ridge_z" and ridge["predictions"][0]["height_cm"] != keep["predictions"][0]["height_cm"]
