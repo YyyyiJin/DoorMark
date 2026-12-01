@@ -42,5 +42,6 @@ def test_tools_give_the_tested_numbers():
     assert conv["result"]["structuredContent"] == {"height_cm": 96.5}
     f = fc["result"]["structuredContent"]
     assert [p["target_age_months"] for p in f["predictions"]] == [126.0, 132.0] and f["summary"].startswith("Ana")
+    assert all(p["height_cm"] == round(p["height_cm"], 1) and p["weight_kg"] == round(p["weight_kg"], 2) for p in f["predictions"])
     assert bad["result"]["isError"] and "240" in bad["result"]["structuredContent"]["error"]
     assert unknown["error"]["code"] == -32601
