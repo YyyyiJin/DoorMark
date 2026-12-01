@@ -8,6 +8,8 @@ anchor        tier-2 tools, the prompt also shows the keep-percentile (keep_z) f
 pct           the agent answers with a CHANGE in z-score per target; code converts it to cm/kg (no arithmetic)
 pct_bounded   as pct, but each change is limited to +/-PCT_CAP z (big moves off the percentile line were the
               main source of error in the dev pilot)
+pct_retry     as pct, but a malformed answer (in the screen: a missing target age) gets its validation error back
+              once and may be resubmitted; the frozen tiers never get this
 
 SelfConsistentAgent wraps any agent: N independent answers, the median value per target and measure.
 """
@@ -99,6 +101,7 @@ class Strategy:
     kind: str                 # "values": answers in cm/kg like the tiers; "pct": answers in z-score changes
     tier: int = 2             # tool tier for "values" strategies
     cap: float | None = None  # "pct" only: largest allowed |change| in z
+    retries: int = 0          # invalid submissions the agent may fix after seeing the validation error
 
 
 STRATEGIES = {
@@ -106,6 +109,7 @@ STRATEGIES = {
     "anchor": Strategy("anchor", "tier-2 tools + the keep_z forecast shown as a starting point", "values"),
     "pct": Strategy("pct", "agent picks the z-score change, code converts it", "pct"),
     "pct_bounded": Strategy("pct_bounded", f"pct with each change capped at +/-{PCT_CAP} z", "pct", cap=PCT_CAP),
+    "pct_retry": Strategy("pct_retry", "pct; a malformed answer gets its validation error back once", "pct", retries=1),
 }
 
 
@@ -153,6 +157,7 @@ class StrategyAgent(ForecastAgent):
     def __init__(self, backend, strategy: Strategy):
         super().__init__(backend, strategy.tier)
         self.strategy = strategy
+        self.max_resubmits = strategy.retries
         if strategy.kind == "pct":
             self.tools = [TOOL_SPECS[n] for n in PCT_TOOLS] + [PCT_SUBMIT_SPEC]
             self.submit_name = PCT_SUBMIT_SPEC["name"]

@@ -17,7 +17,7 @@ from agents.providers import (GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_MODEL, Anthro
                        OllamaBackend, RateLimiter, Turn, gemini_client, list_gemini_models, ollama_available,
                        pick_gemini_model, run_tool_loop, _resolved_gemini_model)
 from agents.providers import _GEMINI_LIMITER  # noqa: F401  (re-exported: app.py reserves chat slots through agent)
-from agents.error_codes import INVALID_FORECAST, NO_SUBMIT, run_error, tool_error_message
+from agents.error_codes import INVALID_FORECAST, NO_SUBMIT, run_error, tool_error, tool_error_message
 from agents.tools import check_tier, run_tool, tools_for_tier
 
 DEFAULT_MODEL = os.environ.get("TINYTREND_MODEL", "claude-opus-5-5")
@@ -104,6 +104,7 @@ class ForecastAgent:
 
     system_prompt = SYSTEM_PROMPT
     submit_name = "submit_forecast"
+    max_resubmits = 0   # frozen tiers: an invalid submission ends the run. A strategy may allow fixing it once.
 
     def __init__(self, backend: Backend, tier: int):
         check_tier(tier)
@@ -134,6 +135,13 @@ class ForecastAgent:
             submit = next((c for c in turn.calls if c.name == self.submit_name), None)
             if submit is not None:
                 preds, err = self.parse_submit(submit.args, sex, records, target_ages, res)
+                if err and res.extra.get("resubmits", 0) < self.max_resubmits:
+                    res.extra["resubmits"] = res.extra.get("resubmits", 0) + 1
+                    res.extra.setdefault("resubmit_errors", []).append(err)
+                    return [tool_error(f"invalid forecast: {err}. Fix it and call {self.submit_name} again, with one "
+                                       f"entry for every requested target age.") if c is submit
+                            else tool_error(f"not run: call {self.submit_name} again with the corrected forecast")
+                            for c in turn.calls]
                 if err:
                     res.error = run_error(INVALID_FORECAST, err)
                 else:
