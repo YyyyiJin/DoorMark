@@ -87,3 +87,17 @@ def test_app_caps_agent_moves_in_the_research_view_and_marks_wrong_claims():
         finally:
             api.make_agent, api.has_credentials = old
             os.environ.pop("TINYTREND_RECOMMENDATION", None)
+
+
+def test_explanation_checks_directional_and_range_claims():
+    age = 60.0
+    height = gr.value_from_zscore("male", age, "height", gr.percentile_to_z(70))["value"]
+    weight = gr.value_from_zscore("male", age, "weight", gr.percentile_to_z(35))["value"]
+    history = [{"age_months": age, "height_cm": height, "weight_kg": weight}]
+    text = ("Height is above the 60th percentile. Weight is higher than the 60th percentile. "
+            "Weight is in the 25th–45th percentile range.")
+
+    assert OC.explanation_report(text, "male", history, []) == {
+        "claims": 3,
+        "unsupported": ["higher than the 60th percentile"],
+    }
