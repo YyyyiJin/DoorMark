@@ -156,3 +156,25 @@ def test_run_script_names_and_files(monkeypatch):
         monkeypatch.setattr(rs, "ROOT", Path(d))
         rs.main(["--method", "ridge", "--tasks", "screen", "--run", "t"])
         assert (Path(d) / "results/t/ridge_z.jsonl").exists() and (Path(d) / "results/t/ridge_z_info.json").exists()
+
+
+def test_pct_retry_fixes_a_malformed_answer_once():
+    missing = Turn(calls=[ToolCall("submit_percentile_forecast", {"predictions": [
+        {"target_age_months": 54, "height_z_change": 0.0, "weight_z_change": 0.0}], "explanation": "x"})])
+    be = ScriptedBackend([missing, _pct_turn((0.1, 0.0))])
+    r = StrategyAgent(be, STRATEGIES["pct_retry"]).forecast("female", HIST, [54, 60])
+    assert r.valid and r.extra["resubmits"] == 1 and "missing target age 60" in r.extra["resubmit_errors"][0]
+    assert "missing target age 60" in be.sent[0][0][0]           # the model saw why
+    be = ScriptedBackend([missing, missing])
+    r = StrategyAgent(be, STRATEGIES["pct_retry"]).forecast("female", HIST, [54, 60])
+    assert not r.valid and "missing target age" in r.error         # only one retry
+    r = StrategyAgent(ScriptedBackend([missing]), STRATEGIES["pct"]).forecast("female", HIST, [54, 60])
+    assert not r.valid                                              # plain pct: no retry
+
+
+def test_tiers_never_retry():
+    bad = Turn(calls=[ToolCall("submit_forecast", {"predictions": [], "explanation": ""})])
+    from agents.agent import ForecastAgent
+    agent = ForecastAgent(ScriptedBackend([bad, bad]), 2)
+    r = agent.forecast("female", HIST, [54, 60])
+    assert agent.max_resubmits == 0 and not r.valid and r.turns == 1
