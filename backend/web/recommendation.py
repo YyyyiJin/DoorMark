@@ -56,10 +56,27 @@ def _band(cfg: dict, age: float) -> dict | None:
     return next((x for x in cfg["bands"] if tuple(x["ages_months"]) == b), None) if b else None
 
 
+EXTREME_Z = 3.09   # beyond the 0.1st / 99.9th percentile the study has almost no children like this one
+EXTREME_NOTE = ("is outside the 0.1st-99.9th percentile, where the study has almost no comparable children, so no range "
+                "is shown; please talk to a doctor about this measurement")
+
+
+def extreme_measures(sex: str, records: list[dict]) -> set[str]:
+    """Measures whose latest value lies beyond the 0.1st or 99.9th percentile."""
+    out = set()
+    for m in gr.MEASURE_KEY:
+        zs = gr.z_series(sex, records, m)
+        if zs and abs(zs[-1][1]) > EXTREME_Z:
+            out.add(m)
+    return out
+
+
 def ranges(cfg: dict | None, method_used: str, last_age: float, predictions: list[dict],
-           served: dict | None = None) -> tuple[list[dict] | None, str | None, dict | None]:
+           served: dict | None = None, extreme: set[str] = frozenset()) -> tuple[list[dict] | None, str | None, dict | None]:
     """(per-target ranges, reason when there is none, evidence {n, children}). Each range entry:
     {"target_age_months", "height_cm": [lo, hi] | None, "weight_kg": [lo, hi] | None}."""
+    if extreme == set(gr.MEASURE_KEY):
+        return None, "the latest height and weight " + EXTREME_NOTE.replace("is outside", "are outside"), None
     if not cfg:
         return None, "no recommendation file yet (run scripts/make_recommendation.py)", None
     if method_used != cfg["method"]:
@@ -79,6 +96,8 @@ def ranges(cfg: dict | None, method_used: str, last_age: float, predictions: lis
         entry = {"target_age_months": t, "height_cm": None, "weight_kg": None}
         crosses = (last_age < gr.SWITCH_AGE_M) != (t < gr.SWITCH_AGE_M)
         for m, key in gr.MEASURE_KEY.items():
+            if m in extreme:
+                continue
             g = band["range"][m].get(h) if h in ("6", "12") else None
             if crosses or not g or g["p10"] is None or p.get(key) is None:
                 missing.append(f"{h} months")
@@ -87,10 +106,15 @@ def ranges(cfg: dict | None, method_used: str, last_age: float, predictions: lis
             evid = {"n": max(evid["n"], g["n"]), "children": max(evid["children"], g["children"])}
         out.append(entry)
     if all(e["height_cm"] is None and e["weight_kg"] is None for e in out):
+        if extreme:
+            return None, "; ".join(f"the latest {m} " + EXTREME_NOTE for m in sorted(extreme)), None
         return None, "too few comparable study forecasts for this age and horizon", None
-    note = None
+    notes = []
     if missing:
-        note = "no range where the study had too few comparable forecasts (" + ", ".join(sorted(set(missing))) + ")"
+        notes.append("no range where the study had too few comparable forecasts (" + ", ".join(sorted(set(missing))) + ")")
+    for m in sorted(extreme):
+        notes.append(f"the latest {m} " + EXTREME_NOTE)
+    note = "; ".join(notes) or None
     return out, note, evid
 
 

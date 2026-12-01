@@ -25,7 +25,7 @@ def _next_step(n_done, last_result):
         return [("list_children", {})]
     if n_done == 1:
         kid = last_result["children"][0]
-        return [("add_measurement", {"child_id": kid["id"], "date": "2023-06-01", "height_cm": 98.5, "weight_kg": 15.2})]
+        return [("add_measurement", {"child_id": kid["id"], "date": "2023-06-01", "height": {"value": 98.5, "unit": "cm"}, "weight": {"value": 15.2, "unit": "kg"}})]
     return "Saved: 98.5 cm and 15.2 kg on 2023-06-01."
 
 
@@ -118,21 +118,21 @@ def test_chat_tools_are_per_account_and_validated():
         # bob's chat cannot see or change ann's child
         assert json.loads(chat.run_chat_tool("list_children", {}, bob)[0]) == {"children": []}
         text, err, action = chat.run_chat_tool("add_measurement", {"child_id": kid["id"], "date": "2023-01-01",
-                                                                   "height_cm": 95}, bob)
+                                                                   "height": {"value": 95, "unit": "cm"}}, bob)
         assert err and "not found" in text and action is None
         # the API's validation applies: before birth, implausible values, unknown tools
         text, err, _ = chat.run_chat_tool("add_measurement", {"child_id": kid["id"], "date": "2019-01-01",
-                                                              "height_cm": 95}, ann)
+                                                              "height": {"value": 95, "unit": "cm"}}, ann)
         assert err and "before the birth date" in text
         text, err, _ = chat.run_chat_tool("add_measurement", {"child_id": kid["id"], "date": "2023-01-01",
-                                                              "height_cm": 900}, ann)
+                                                              "height": {"value": 900, "unit": "cm"}}, ann)
         assert err and "height_cm" in text
         assert chat.run_chat_tool("delete_child", {"child_id": kid["id"]}, ann)[1]
         # a correction keeps the fields that were not given
         _, _, a = chat.run_chat_tool("add_measurement", {"child_id": kid["id"], "date": "2023-01-01",
-                                                         "height_cm": 95, "weight_kg": 14}, ann)
+                                                         "height": {"value": 95, "unit": "cm"}, "weight": {"value": 14, "unit": "kg"}}, ann)
         rid = mod.db().execute("SELECT id FROM records").fetchone()[0]
-        text, err, a = chat.run_chat_tool("update_measurement", {"record_id": rid, "height_cm": 95.5}, ann)
+        text, err, a = chat.run_chat_tool("update_measurement", {"record_id": rid, "height": {"value": 95.5, "unit": "cm"}}, ann)
         assert not err and a["title"] == "Measurement updated"
         assert json.loads(text)["saved"]["weight_kg"] == 14
         assert not chat.run_chat_tool("get_forecast", {"child_id": kid["id"]}, ann)[1]

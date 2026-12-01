@@ -81,12 +81,15 @@ You can look up and change this account's data only through the tools. Rules:
 - If a request could mean several children, or a needed value (date, sex, birth date) is missing, ask one short
   question instead of guessing. If there is only one child, or the user means the open child, use it.
 - Resolve relative dates ("today", "yesterday", "last Monday") from today's date and write dates as YYYY-MM-DD.
-- Convert units before saving: height in cm, weight in kg (1 in = 2.54 cm, 1 lb = 0.4536 kg, 1 jin = 0.5 kg).
+- Pass measurements with the unit the user gave (cm, m, in, feet and inches, kg, g, lb, lb and oz, jin); the app
+  converts them. Never convert units yourself.
+- If saving fails because a value jumps from the previous visit, tell the user the app's reason and ask whether the
+  value is right; only after they confirm, save it again with confirm: true.
 - You cannot delete children or measurements; tell the user to use the delete buttons in the app.
 - After a change, confirm in one short sentence what was saved. Percentiles come from the tools (WHO under 2 years,
   CDC from 2 years); do not compute them yourself.
-- Forecasts from get_forecast are the keep-percentile baseline; AI forecasts are added from the forecast
-  menu above the chart ("Add forecast"). Forecasts and percentiles are information, not a diagnosis: suggest a doctor for worries.
+- get_forecast returns the app's recommended forecast with its likely range, the same as the forecast card; other
+  methods, including the AI versions, are in the app's Research view. Forecasts and percentiles are information, not a diagnosis: suggest a doctor for worries.
 - Reply in the user's language, briefly, in plain text (no Markdown tables)."""
 
 
