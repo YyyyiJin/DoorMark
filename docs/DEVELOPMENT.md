@@ -168,7 +168,7 @@ backend/
     accounts.py       sign-up, log-in, sessions, account changes; current_user()
     api.py            children and measurement CRUD, forecasts, reference curves, accuracy, demo data
     chat_api.py       the chat assistant's tools (they call api.py's endpoint functions) and /api/chat
-  data_prep.py        re-downloads Berkeley and rebuilds the LMS tables (reproduces data/ byte for byte)
+  data_prep.py        downloads Berkeley and builds the LMS tables; data/ is not committed, run it once after cloning
   data/
     berkeley.csv      Berkeley Growth Study (136 children, 0-21 y)
     lms_tables.json   WHO 2006 + CDC 2000 LMS parameters
@@ -524,12 +524,16 @@ automatically. To show it in the app or on the Accuracy page, also update `METHO
 ### 8.4 Refresh the data
 
 ```bash
-cd backend && python data_prep.py
+cd backend && python data_prep.py            # build missing files, then verify both
+cd backend && python data_prep.py --force    # rebuild both from the sources
+cd backend && python data_prep.py --check    # verify only, no download
 ```
 
-This downloads Berkeley again (from CRAN's GitHub mirror of sitar) and rebuilds the LMS tables from `rcpchgrowth`. The
-output should match the committed files byte for byte. If it differs, the upstream data or the `rcpchgrowth` version
-changed, and every existing result needs to be re-run.
+The data files are not committed (course rule); every clone builds them once. Berkeley comes from CRAN's GitHub mirror
+of sitar at a pinned commit (sitar 1.3.0) and the LMS tables from `rcpchgrowth` (pinned in `requirements.txt`).
+Both files are checked against the SHA-256 values in `data_prep.CHECKSUMS`, so every machine scores on identical
+data. A mismatch is an error: the upstream data or the `rcpchgrowth` version changed, and every existing result would
+need to be re-run. The tests stop at start-up with this command when the files are missing.
 
 ### 8.5 Update the screenshots
 

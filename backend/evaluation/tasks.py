@@ -43,6 +43,9 @@ class Task:
 
 
 def load_children(path: Path = DATA) -> dict[str, dict]:
+    if not path.exists():
+        raise RuntimeError(f"{path.name} not found: the data files are not in the repository; build them once with: "
+                           "cd backend && ../.venv/bin/python data_prep.py")
     kids: dict[str, dict] = {}
     with open(path) as f:
         for row in csv.DictReader(f):
