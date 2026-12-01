@@ -1,4 +1,4 @@
-"""Study B (calculator audit) report: the table, the H3 endpoint, Figure 4 and the label-audit sample.
+"""Study B (calculator audit) report: the table, the H3 endpoint, Figure 5 and the label-audit sample.
 
 Usage (from the repo root):
     python scripts/calc_report.py --run qwen3-8b_final                      # results/<run>/calc.jsonl, test items
@@ -11,7 +11,7 @@ H3 (fixed before the test run): silent-failure rate, calc_tier1 minus calc_tier0
 by bootstrap over children (seed 0, 1,000 resamples); supported if the interval lies below zero.
 
 Outputs (default paper/, or --out):
-    figures/fig4_calc.png    Figure 4: silent-failure rate and z MAE by method, clean vs trap items
+    figures/fig5_calc.png    Figure 5: silent-failure rate and z MAE by method, clean vs trap items
     calc_numbers.json        every Study B number quoted in the report, with denominators
     calc_tables.md           the Study B tables, ready to paste
     calc_audit.csv           with --audit N: N random labelled agent answers for a second reviewer
@@ -191,7 +191,7 @@ def main(argv=None) -> int:
     (out / "calc_numbers.json").write_text(json.dumps({"split": a.split, "source": path.name if path else None,
                                                        "methods": s, "h3": h3}, indent=1) + "\n")
     (out / "calc_tables.md").write_text(tables(s, h3, methods))
-    figure(df, methods, out / "figures" / "fig4_calc.png")
+    figure(df, methods, out / "figures" / "fig5_calc.png")
     if a.audit:
         ag = df[df["method"].isin(AGENTS)]
         cols = ["method", "item_id", "trap", "sex", "age_months", "measure", "value", "unit", "true_z",

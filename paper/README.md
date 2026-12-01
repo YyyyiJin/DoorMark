@@ -20,5 +20,4 @@ python scripts/build_paper.py                   # report.pdf (needs pandoc and C
 | Figure 1 `fig1_mae_by_method.png` | `scripts/paper_results.py` |
 | Figure 2 `fig2_paired_vs_keepz.png` | `scripts/paper_results.py` |
 | Figure 3 `fig3_mae_by_age.png` | `scripts/paper_results.py` |
-| Figure 4 `fig4_calc.png` | `scripts/calc_report.py` |
-| (not in the report) `extra_controls.png` | `scripts/paper_results.py` |
+| Figure 4 `fig4_controls.png` | `scripts/paper_results.py` |

@@ -21,7 +21,7 @@ Outputs:
     paper/figures/fig1_mae_by_method.png   Figure 1  (main comparison, the research question)
     paper/figures/fig2_paired_vs_keepz.png Figure 2  (paired differences vs keep_z, 95% CI)
     paper/figures/fig3_mae_by_age.png      Figure 3  (12-month error by cutoff age)
-    paper/figures/extra_controls.png       not in the report (the 4-figure limit): Table 3 has the same numbers
+    paper/figures/fig4_controls.png        Figure 4  (negative control, noise, 24-month switch)
     paper/numbers.json                     every number quoted in the report
     paper/tables.md                        the report tables, ready to paste
 """
@@ -401,7 +401,7 @@ def main():
     fig.savefig(fig_dir / "fig3_mae_by_age.png", dpi=200)
     plt.close(fig)
 
-    # Controls figure (12-month height MAE): kept for slides, not in the report; Table 3 has the numbers
+    # Figure 4: controls (12-month height MAE)
     fig, ax = plt.subplots(figsize=(7.2, 2.4))
     cond_tables = [("own history", summary), ("noisy history", sn), ("other child's history", ss)]
     show = ["keep_z", "z_trend", RIDGE, H2_TIER]
@@ -419,7 +419,7 @@ def main():
     ax.set_ylabel("12-month height MAE (cm)")
     ax.legend(fontsize=7, frameon=False)
     fig.tight_layout()
-    fig.savefig(fig_dir / "extra_controls.png", dpi=200)
+    fig.savefig(fig_dir / "fig4_controls.png", dpi=200)
     plt.close(fig)
 
     print((out / "tables.md").read_text())
