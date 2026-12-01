@@ -34,7 +34,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from evaluation.calc_items import TRAPS, build_calc_items  # noqa: E402
-from evaluation.calc_scoring import CALC_BASELINES, baseline_rows  # noqa: E402
+from evaluation.calc_scoring import CALC_BASELINES, baseline_rows, score_calc  # noqa: E402
 
 SEED, N_BOOT = 0, 1000
 AGENTS = ["calc_tier0", "calc_tier1"]
@@ -45,14 +45,25 @@ LABELS = ["ok", "invalid", "abstained", "no_flag_out_of_range", "number_out_of_r
           "unit_error", "unresolved", "arithmetic"]
 
 
+ANSWER_FIELDS = ("valid", "z", "percentile", "reference", "warning", "error", "n_tool_calls")
+
+
 def load(path: Path | None, split: str) -> pd.DataFrame:
+    """Baselines recomputed, agent answers re-scored with the current rules (so a rule settled on dev after a run
+    applies to every answer without calling the model again)."""
     items = build_calc_items(split)
     base = pd.DataFrame(baseline_rows(items))
     if path is None or not path.exists():
         return base
-    agent = pd.read_json(path, lines=True)
-    agent = agent[agent["method"].isin(AGENTS) & agent["split"].eq(split)]
-    return pd.concat([base, agent], ignore_index=True)
+    by_id = {i.item_id: i for i in items}
+    rows = []
+    for line in path.read_text().splitlines():
+        r = json.loads(line) if line.strip() else None
+        if not r or r["method"] not in AGENTS or r.get("split") != split or r["item_id"] not in by_id:
+            continue
+        answer = {k: r.get(k) for k in ANSWER_FIELDS}
+        rows.append(score_calc(by_id[r["item_id"]], answer, r["method"], r.get("rep", 0)))
+    return pd.concat([base, pd.DataFrame(rows)], ignore_index=True) if rows else base
 
 
 def _rate(s: pd.Series) -> dict:
