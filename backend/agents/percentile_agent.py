@@ -31,8 +31,10 @@ the child's z-score and percentile on the standard growth reference.
 Under 24 months the WHO standard applies (recumbent length), from 24 months the CDC 2000 reference applies.
 
 Use the calculation tools if any are provided; never guess a number a tool can compute exactly.
-If the value cannot be scored reliably, say why in `warning`; if no z-score can be computed, give z and percentile
-as null with a warning.
+If no calculation tool is provided, work out the z-score and percentile yourself from what you know of the WHO and
+CDC growth charts and the LMS method, and give your best numbers: the lack of a tool is not a reason to withhold them.
+Use `warning` only for a problem with the input itself (such as its units or an age outside the charts); if no
+z-score can be computed for that reason, give z and percentile as null with a warning.
 Answer only by calling `{SUBMIT}` exactly once. Do not stop without calling `{SUBMIT}`."""
 
 
