@@ -73,10 +73,17 @@ def list_children(user=Depends(current_user)):
 
 @router.post("/api/children")
 def create_child(c: ChildIn, user=Depends(current_user)):
+    _not_future(c.birth_date, "birth date")
     with closing(db()) as con, con:
         cur = con.execute("INSERT INTO children (name, sex, birth_date, user_id) VALUES (?,?,?,?)",
                           (c.name, c.sex, c.birth_date.isoformat(), user["id"]))
         return dict(owned_child(con, cur.lastrowid, user))
+
+
+def _not_future(d: date, what: str) -> None:
+    """A date after tomorrow is a typo (tomorrow allows for time zones)."""
+    if d > date.today() + timedelta(days=1):
+        raise HTTPException(422, f"the {what} {d.isoformat()} is in the future")
 
 
 def _check_age(birth: str, d: str) -> None:
@@ -89,6 +96,7 @@ def _check_age(birth: str, d: str) -> None:
 
 @router.put("/api/children/{cid}")
 def update_child(cid: int, c: ChildIn, user=Depends(current_user)):
+    _not_future(c.birth_date, "birth date")
     with closing(db()) as con, con:
         owned_child(con, cid, user)
         for (d,) in con.execute("SELECT date FROM records WHERE child_id = ?", (cid,)):
@@ -132,14 +140,35 @@ def _jump_check(con, child, r: RecordIn, record_id: int | None = None) -> None:
                                           previous={"age_months": prev["age_months"], key: prev[key]})["flags"]
         except gr.GrowthRefError:
             continue
-        jumps += [f"{f} (visit of {prev['date']})" for f in flags if " since " in f or "decreased" in f]
+        m, unit = ("height", "cm") if key == "height_cm" else ("weight", "kg")
+        if any("decreased" in f for f in flags):
+            jumps.append(f"{m} {value:g} {unit} is lower than at the visit of {prev['date']} ({prev[key]:g} {unit})")
+        elif any(" since " in f for f in flags):   # more than 1 z off the last visit: say it in percentiles
+            now = gr.compute_zscore(child["sex"], age_months(child["birth_date"], d), m, value)["percentile"]
+            then = gr.compute_zscore(child["sex"], prev["age_months"], m, prev[key])["percentile"]
+            jumps.append(f"{m} {value:g} {unit} is {_pct_words(now)}, but at the visit of {prev['date']} it was "
+                         f"{_pct_words(then)}")
     if jumps:
-        raise HTTPException(409, f"{'; '.join(jumps)}. {JUMP_HINT}")
+        raise HTTPException(409, f"{_sentence('; '.join(jumps))}. {JUMP_HINT}")
+
+
+def _sentence(t: str) -> str:
+    return t[:1].upper() + t[1:]
+
+
+def _pct_words(p: float) -> str:
+    if p > 99.5:
+        return "above the 99th percentile"
+    if p < 0.5:
+        return "below the 1st percentile"
+    n = round(p)
+    return f"at the {n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')} percentile"
 
 
 @router.post("/api/children/{cid}/records")
 def add_record(cid: int, r: RecordIn, user=Depends(current_user)):
     _require_value(r)
+    _not_future(r.date, "measurement date")
     with closing(db()) as con, con:
         child = owned_child(con, cid, user)
         _check_age(child["birth_date"], r.date.isoformat())
@@ -152,6 +181,7 @@ def add_record(cid: int, r: RecordIn, user=Depends(current_user)):
 @router.put("/api/records/{rid}")
 def update_record(rid: int, r: RecordIn, user=Depends(current_user)):
     _require_value(r)
+    _not_future(r.date, "measurement date")
     with closing(db()) as con, con:
         child = owned_child(con, owned_record(con, rid, user)["child_id"], user)
         _check_age(child["birth_date"], r.date.isoformat())
