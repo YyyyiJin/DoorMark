@@ -1,0 +1,14 @@
+{
+ "method": "strat_pct",
+ "tasks": 24,
+ "of": 24,
+ "invalid_forecasts": 4,
+ "values": 78,
+ "valid_values": 62,
+ "height_mae": 1.5959,
+ "height_mae_filled": 1.4316,
+ "weight_mae": 1.0538,
+ "weight_mae_filled": 1.1828,
+ "big_move_share": 0.0,
+ "median_seconds": 91.1
+}
