@@ -31,7 +31,9 @@ def test_forecast_report_reproduces_held_out_baseline_and_exports_app_summary(tm
                        (row["method"], row["measure"], row["horizon_m"]) == ("keep_z", "height", 12))
     assert year_height["MAE"] == pytest.approx(1.09, abs=0.01)
     assert "TBD" in (paper / "tables.md").read_text()
-    assert len(list((paper / "figures").glob("fig*.png"))) == 4
+    assert {figure.name for figure in (paper / "figures").glob("*.png")} == {
+        "fig1_mae_by_method.png", "fig2_paired_vs_keepz.png", "fig3_mae_by_age.png", "extra_controls.png",
+    }
 
 
 def test_calculator_report_rescores_answers_and_exports_paired_h3(tmp_path):
@@ -65,4 +67,4 @@ def test_calculator_report_rescores_answers_and_exports_paired_h3(tmp_path):
     assert {(row["method"], row["label"]) for row in audit} == {
         ("calc_tier0", "arithmetic"), ("calc_tier1", "ok"),
     }
-    assert (paper / "figures" / "fig5_calc.png").stat().st_size > 0
+    assert (paper / "figures" / "fig4_calc.png").stat().st_size > 0
