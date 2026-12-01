@@ -242,3 +242,20 @@ def test_merge_checks_study_b_coverage(tmp_path, items):
     (parts / "calc_tier0__shard-2-of-2_agent_log.jsonl").unlink()
     s = merge([str(parts)], tmp_path / "calc2.jsonl", "dev")
     assert any("missing" in p for p in s["problems"])
+
+
+def test_merge_writes_run_config_and_rejects_mixed_models(tmp_path, items):
+    from merge_runs import merge
+    parts = tmp_path / "parts"
+    sub = items[:4]
+    run_calc(sub, parts / "calc_tier1.jsonl", tier=1, agent_factory=lambda t: FakeAgent(sub), progress=False)
+    info = {"method": "calc_tier1", "model": "qwen3:8b", "model_digest": "500a1f067a9f", "commit": "abc1234",
+            "provider": "ollama", "started_utc": "2026-12-01T00:00:00+00:00", "finished_utc": "2026-12-01T01:00:00+00:00"}
+    (parts / "calc_tier1_info.json").write_text(json.dumps(info))
+    s = merge([str(parts)], tmp_path / "out" / "calc.jsonl", None)
+    assert not s["problems"]
+    cfg = json.loads((tmp_path / "out" / "run_config.json").read_text())
+    assert cfg["model_digest"] == "500a1f067a9f" and cfg["parts"][0]["file"] == "calc_tier1_info.json"
+    (parts / "calc_tier0_info.json").write_text(json.dumps({**info, "method": "calc_tier0", "model_digest": "other"}))
+    s = merge([str(parts)], tmp_path / "out2" / "calc.jsonl", None)
+    assert any("model_digest" in p for p in s["problems"])

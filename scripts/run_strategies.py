@@ -55,6 +55,22 @@ def agent_factory(method: str, sc: int):
     return (lambda _tier: SelfConsistentAgent(one, sc)) if sc > 1 else (lambda _tier: one())
 
 
+def ollama_info(model: str) -> dict:
+    """Ollama server version and the model's ID (first 12 characters of its digest, as `ollama list` shows it)."""
+    from agents.providers import _Http
+    from agents.providers.ollama_backend import _ollama_host
+    out = {"ollama_version": None, "model_digest": None}
+    try:
+        http = _Http(timeout=5)
+        out["ollama_version"] = http.get(f"{_ollama_host()}/api/version").json().get("version")
+        for m in http.get(f"{_ollama_host()}/api/tags").json().get("models") or []:
+            if model in (m.get("name"), m.get("model")):
+                out["model_digest"] = (m.get("digest") or "")[:12] or None
+    except (OSError, ValueError):
+        pass
+    return out
+
+
 def git_commit() -> str | None:
     try:
         return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True,
@@ -94,6 +110,7 @@ def main(argv=None):
           f"workers {a.workers} -> results/{a.run}/{out.name}", flush=True)
 
     t0 = time.time()
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if a.method == "ridge":
         rows = run_ridge(main_tasks("dev"), tasks, out)
         stats = {"rows": len(rows)}
@@ -103,7 +120,9 @@ def main(argv=None):
         stats = run_agent(tasks, out, tier=int(a.method[-1]) if a.method.startswith("tier") else 2, reps=1,
                           workers=a.workers, method_name=name, agent_factory=agent_factory(a.method, a.sc))
     info = {"method": name, "study": "B" if study_b else "A", "tasks": a.tasks, "control": a.control, "shard": a.shard, "n_tasks": len(tasks), "provider": provider(),
-            "model": model, "sc": a.sc, "workers": a.workers, "commit": git_commit(),
+            "model": model, **(ollama_info(model) if provider() == "ollama" and a.method != "ridge" else {}),
+            "thinking": "model default" if provider() == "ollama" else "on", "num_ctx": 16384 if provider() == "ollama" else None,
+            "reps": 1, "children": sorted({t.child_id for t in tasks}), "started_utc": started, "sc": a.sc, "workers": a.workers, "commit": git_commit(),
             "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "hours": round((time.time() - t0) / 3600, 3), "stats": stats}
     (out.parent / f"{stem}_info.json").write_text(json.dumps(info, indent=2) + "\n")

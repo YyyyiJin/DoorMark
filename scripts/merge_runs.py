@@ -18,7 +18,9 @@ Checks (the merge stops with a non-zero exit when one fails, unless --allow-part
     predictions for one key are an error (two machines answered the same task);
   - coverage: every task of --tasks has rows for every method (missing tasks are an error unless --allow-partial);
   - every forecast in the predictions has a log entry, and the reverse.
-A summary is printed and written to `<into stem>_merge.json`.
+A summary is printed and written to `<into stem>_merge.json`. The `*_info.json` files of the parts are collected into
+`run_config.json` next to the output (model, model ID, Ollama version, commit, machines' settings per part); parts
+with different models or model IDs are an error, since two machines may share a run only with the same model.
 """
 from __future__ import annotations
 
@@ -67,6 +69,39 @@ def _files(sources: list[str]) -> tuple[list[Path], list[Path]]:
 def _read(path: Path) -> list[dict]:
     with open(path) as fh:
         return [json.loads(line) for line in fh if line.strip()]
+
+
+def run_infos(sources: list[str]) -> list[dict]:
+    """The `*_info.json` written by run_strategies.py for each part (method x shard) in the sources."""
+    out = []
+    for s in sources:
+        p = Path(s)
+        for f in sorted(p.glob("*_info.json") if p.is_dir() else []):
+            try:
+                out.append({"file": f.name, **json.loads(f.read_text())})
+            except ValueError:
+                continue
+    return out
+
+
+def write_run_config(path: Path, infos: list[dict]) -> None:
+    """One record per run: shared settings at the top, every part's details below. Parts already in the file (from
+    another merge into the same run, e.g. main and crossing) are kept."""
+    old = json.loads(path.read_text()) if path.exists() else {}
+    parts = {p["file"]: p for p in old.get("parts", [])}
+    parts.update({i["file"]: i for i in infos})
+    allp = sorted(parts.values(), key=lambda p: p["file"])
+    shared = {}
+    for k in ("provider", "model", "model_digest", "ollama_version", "thinking", "num_ctx", "reps", "commit"):
+        vals = {json.dumps(p.get(k)) for p in allp if p.get("model") != "none" and k in p}
+        if len(vals) == 1:
+            shared[k] = json.loads(vals.pop())
+        elif vals:
+            shared[k] = "differs by part (see parts)"
+    starts = [p["started_utc"] for p in allp if p.get("started_utc")]
+    ends = [p["finished_utc"] for p in allp if p.get("finished_utc")]
+    path.write_text(json.dumps({**shared, "started_utc": min(starts) if starts else None,
+                                "finished_utc": max(ends) if ends else None, "parts": allp}, indent=1) + "\n")
 
 
 def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool = False, force: bool = False) -> dict:
@@ -129,6 +164,12 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
     if no_pred:
         problems.append(f"{len(no_pred)} log entries have no predictions (e.g. {sorted(no_pred)[:2]})")
 
+    infos = run_infos(sources)
+    for field in ("model", "model_digest"):   # code commits may differ by part (e.g. a later strategy run)
+        seen_vals = {i.get(field) for i in infos if i.get(field) and i.get("model") != "none"}
+        if len(seen_vals) > 1:
+            problems.append(f"parts disagree on {field}: {sorted(seen_vals)}")
+
     summary = {"sources": [str(Path(s)) for s in sources], "into": str(into), "tasks": tasks,
                "files": [f.name for f in pred_files], "methods": methods, "rows": len(rows),
                "forecasts": len(forecasts), "log_entries": len(logs), "dropped": dropped,
@@ -138,6 +179,8 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
         return summary
     into.parent.mkdir(parents=True, exist_ok=True)
     into.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    if infos:
+        write_run_config(into.parent / "run_config.json", infos)
     if logs:
         log_out.write_text("".join(json.dumps(r) + "\n" for r in logs.values()))
     return summary
