@@ -3,6 +3,10 @@
     python scripts/merge_runs.py --from results/final/parts/main --into results/final/main.jsonl --tasks test
     python scripts/merge_runs.py --from results/final/parts/crossing --into results/final/crossing.jsonl --tasks crossing
     python scripts/merge_runs.py --from results/final/parts/noise --into results/final/noise.jsonl --tasks control
+    python scripts/merge_runs.py --from results/final/parts/calc --into results/final/calc.jsonl --tasks test
+
+Study B files (methods calc_tier0-1, one row per item) are keyed by item instead of task: with --tasks dev or test,
+coverage is checked against the Study B items of that split.
 
 `--from` takes one or more folders or files (for example a folder copied from another machine). Every `*.jsonl`
 prediction file is read; `*_agent_log.jsonl` files are merged into `<into stem>_agent_log.jsonl`.
@@ -14,7 +18,9 @@ Checks (the merge stops with a non-zero exit when one fails, unless --allow-part
     predictions for one key are an error (two machines answered the same task);
   - coverage: every task of --tasks has rows for every method (missing tasks are an error unless --allow-partial);
   - every forecast in the predictions has a log entry, and the reverse.
-A summary is printed and written to `<into stem>_merge.json`.
+A summary is printed and written to `<into stem>_merge.json`. The `*_info.json` files of the parts are collected into
+`run_config.json` next to the output (model, model ID, Ollama version, commit, machines' settings per part); parts
+with different models or model IDs are an error, since two machines may share a run only with the same model.
 """
 from __future__ import annotations
 
@@ -28,11 +34,25 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from agents.error_codes import is_infra_error  # noqa: E402
 from evaluation.stat_baseline import METHOD as RIDGE  # noqa: E402
+from evaluation.calc_items import build_calc_items  # noqa: E402
 from evaluation.task_sets import TASK_SETS, task_set  # noqa: E402
 from growth.baselines import BASELINES  # noqa: E402
 
 ROW_KEY = ("method", "rep", "task_id", "target_age_months", "measure")
 FORECAST_KEY = ("method", "rep", "task_id")
+CALC_KEY = ("method", "rep", "item_id")   # Study B: one row and one log entry per item
+
+
+def _row_key(r: dict) -> tuple:
+    return tuple(r[c] for c in (CALC_KEY if "item_id" in r else ROW_KEY))
+
+
+def _forecast_key(r: dict) -> tuple:
+    return tuple(r[c] for c in (CALC_KEY if "item_id" in r else FORECAST_KEY))
+
+
+def _unit(r: dict) -> str:
+    return r["item_id"] if "item_id" in r else r["task_id"]
 RECOMPUTED = {*BASELINES, RIDGE}
 
 
@@ -49,6 +69,39 @@ def _files(sources: list[str]) -> tuple[list[Path], list[Path]]:
 def _read(path: Path) -> list[dict]:
     with open(path) as fh:
         return [json.loads(line) for line in fh if line.strip()]
+
+
+def run_infos(sources: list[str]) -> list[dict]:
+    """The `*_info.json` written by run_strategies.py for each part (method x shard) in the sources."""
+    out = []
+    for s in sources:
+        p = Path(s)
+        for f in sorted(p.glob("*_info.json") if p.is_dir() else []):
+            try:
+                out.append({"file": f.name, **json.loads(f.read_text())})
+            except ValueError:
+                continue
+    return out
+
+
+def write_run_config(path: Path, infos: list[dict]) -> None:
+    """One record per run: shared settings at the top, every part's details below. Parts already in the file (from
+    another merge into the same run, e.g. main and crossing) are kept."""
+    old = json.loads(path.read_text()) if path.exists() else {}
+    parts = {p["file"]: p for p in old.get("parts", [])}
+    parts.update({i["file"]: i for i in infos})
+    allp = sorted(parts.values(), key=lambda p: p["file"])
+    shared = {}
+    for k in ("provider", "model", "model_digest", "ollama_version", "thinking", "num_ctx", "reps", "commit"):
+        vals = {json.dumps(p.get(k)) for p in allp if p.get("model") != "none" and k in p}
+        if len(vals) == 1:
+            shared[k] = json.loads(vals.pop())
+        elif vals:
+            shared[k] = "differs by part (see parts)"
+    starts = [p["started_utc"] for p in allp if p.get("started_utc")]
+    ends = [p["finished_utc"] for p in allp if p.get("finished_utc")]
+    path.write_text(json.dumps({**shared, "started_utc": min(starts) if starts else None,
+                                "finished_utc": max(ends) if ends else None, "parts": allp}, indent=1) + "\n")
 
 
 def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool = False, force: bool = False) -> dict:
@@ -70,7 +123,7 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
             if r["method"] in RECOMPUTED:
                 dropped["recomputed_baselines"] += 1
                 continue
-            k = tuple(r[c] for c in ROW_KEY)
+            k = _row_key(r)
             if k in seen:
                 if seen[k]["pred"] == r["pred"] and seen[k]["valid"] == r["valid"]:
                     dropped["exact_duplicates"] += 1
@@ -85,15 +138,18 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
         for r in _read(f):
             if r.get("infra_error") or r["method"] in RECOMPUTED:
                 continue
-            logs[tuple(r[c] for c in FORECAST_KEY)] = r   # the last answer for a forecast wins (a resumed retry)
+            logs[_forecast_key(r)] = r   # the last answer for a forecast wins (a resumed retry)
 
-    forecasts = {tuple(r[c] for c in FORECAST_KEY) for r in rows}
+    forecasts = {_forecast_key(r) for r in rows}
     methods = sorted({r["method"] for r in rows})
     coverage = {}
     if tasks:
-        expected = {t.task_id for t in task_set(tasks)}
+        expected_a = {t.task_id for t in task_set(tasks)}
+        expected_b = {i.item_id for i in build_calc_items(tasks)} if tasks in ("dev", "test") else set()
         for m in methods:
-            got = {r["task_id"] for r in rows if r["method"] == m}
+            is_b = any("item_id" in r for r in rows if r["method"] == m)
+            expected = expected_b if is_b else expected_a
+            got = {_unit(r) for r in rows if r["method"] == m}
             missing, extra = expected - got, got - expected
             coverage[m] = {"tasks": len(got & expected), "expected": len(expected), "missing": sorted(missing)[:20],
                            "n_missing": len(missing), "n_outside_set": len(extra)}
@@ -108,6 +164,12 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
     if no_pred:
         problems.append(f"{len(no_pred)} log entries have no predictions (e.g. {sorted(no_pred)[:2]})")
 
+    infos = run_infos(sources)
+    for field in ("model", "model_digest"):   # code commits may differ by part (e.g. a later strategy run)
+        seen_vals = {i.get(field) for i in infos if i.get(field) and i.get("model") != "none"}
+        if len(seen_vals) > 1:
+            problems.append(f"parts disagree on {field}: {sorted(seen_vals)}")
+
     summary = {"sources": [str(Path(s)) for s in sources], "into": str(into), "tasks": tasks,
                "files": [f.name for f in pred_files], "methods": methods, "rows": len(rows),
                "forecasts": len(forecasts), "log_entries": len(logs), "dropped": dropped,
@@ -117,6 +179,8 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
         return summary
     into.parent.mkdir(parents=True, exist_ok=True)
     into.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    if infos:
+        write_run_config(into.parent / "run_config.json", infos)
     if logs:
         log_out.write_text("".join(json.dumps(r) + "\n" for r in logs.values()))
     return summary

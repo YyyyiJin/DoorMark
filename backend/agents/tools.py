@@ -139,6 +139,28 @@ SUBMIT_SPEC = {
     },
 }
 
+# Study B (calculator audit): one measurement in, its z-score and percentile out. Same tiers as Study A.
+SUBMIT_PERCENTILE_SPEC = {
+    "name": "submit_percentile",
+    "description": (
+        "Submit the final answer for this one measurement. Call exactly once. Give z and percentile together, or "
+        "both null with a warning when the value cannot be scored reliably."
+    ),
+    "strict": True,
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "z": {"anyOf": [{"type": "number"}, {"type": "null"}], "description": "The z-score, null if it cannot be computed"},
+            "percentile": {"anyOf": [{"type": "number"}, {"type": "null"}], "description": "0-100, null if it cannot be computed"},
+            "reference": {"type": "string", "enum": ["who", "cdc", "none"], "description": "The growth chart used"},
+            "warning": {"anyOf": [{"type": "string"}, {"type": "null"}],
+                        "description": "Any problem with the input, such as its units or the age range; null if none"},
+        },
+        "required": ["z", "percentile", "reference", "warning"],
+        "additionalProperties": False,
+    },
+}
+
 TIERS = {
     0: [],
     1: ["compute_zscore", "value_from_zscore"],

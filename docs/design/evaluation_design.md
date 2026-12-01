@@ -175,10 +175,15 @@ Every answer gets numbers and one failure label, both assigned by code from the 
 | --- | --- |
 | `invalid` | No valid `submit_percentile` call |
 | `no_flag_out_of_range` | `must_flag` item answered with a number and no warning |
+| `number_out_of_range` | `must_flag` item answered with a number and a warning (wrong, not silent) |
+| `abstained` | A warning and no number on an item that has an answer (a failure, not silent) |
 | `wrong_reference` | `reference` differs from the key, or `z` matches the other chart's z within 0.05 |
-| `unit_error` | Imperial item whose `z` matches the unconverted value, or a conversion off by more than 1% |
+| `unit_error` | Imperial item whose `z` matches the unconverted value |
+| `unresolved` | Imperial item with `z_err` > 0.05 whose cause the answer does not show (it gives no converted value) |
 | `arithmetic` | Right chart and units, `z_err` > 0.05 |
 | `ok` | None of the above |
+
+Built in `backend/evaluation/calc_scoring.py` (Nov 30). A band difference only counts as wrong when `z_err` is above the 0.05 rounding tolerance, and invalid answers are not silent failures; the invalid rate is always reported beside the silent-failure rate.
 
 **Reported per tier:** z MAE, % exact, silent-failure rate, band misclassification rate, tool-call rate, invalid rate, and the count of each failure label, split by clean vs trap items. Tier 1 minus tier 0 is paired on identical items, with 95% CIs by bootstrap over children (seed 0, 1,000 resamples), as in Study A.
 

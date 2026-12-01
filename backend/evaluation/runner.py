@@ -138,3 +138,61 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
             if progress and (i % 10 == 0 or i == len(futs)):
                 print(f"[{method}] {i}/{len(futs)} done, invalid so far: {stats['invalid']}", flush=True)
     return stats
+
+
+# ---------------------------------------------------------------- Study B (calculator audit)
+def _done_calc_keys(path: Path) -> set[tuple]:
+    if not path.exists():
+        return set()
+    with open(path) as f:
+        return {(r["method"], r["rep"], r["item_id"]) for r in map(json.loads, f) if not is_infra_error(r.get("error"))}
+
+
+def run_calc(items: list, out_path: Path, tier: int, reps: int = 1, workers: int = 1, method_name: str | None = None,
+             agent_factory=None, log_path: Path | None = None, progress: bool = True) -> dict:
+    """Run the Study B percentile agent at one tier; one row per (method, rep, item). Same resume and
+    infrastructure-error rules as run_agent(). `agent_factory(tier)` lets tests inject a fake backend."""
+    from agents.percentile_agent import make_percentile_agent
+    from evaluation.calc_scoring import score_calc
+
+    method = method_name or f"calc_tier{tier}"
+    agent = (agent_factory or make_percentile_agent)(tier)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path = log_path or out_path.with_name(out_path.stem + "_agent_log.jsonl")
+    done = _done_calc_keys(out_path)
+    jobs = [(it, rep) for rep in range(reps) for it in items if (method, rep, it.item_id) not in done]
+    stats = {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0}
+    consecutive_infra = 0
+
+    def work(it, rep):
+        return it, rep, agent.answer(it.sex, it.age_months, it.measure, it.value, it.unit)
+
+    with open(out_path, "a") as f, open(log_path, "a") as lg, ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = [ex.submit(work, it, r) for it, r in jobs]
+        for i, fut in enumerate(as_completed(futs), 1):
+            it, rep, res = fut.result()
+            infra = is_infra_error(res.error)
+            if not infra:
+                ans = {**res.to_dict(), "n_tool_calls": len(res.tool_calls)}
+                f.write(json.dumps(score_calc(it, ans, method, rep)) + "\n")
+            lg.write(json.dumps({"method": method, "rep": rep, "item_id": it.item_id, "infra_error": infra,
+                                 **res.to_dict()}, default=str) + "\n")
+            f.flush()
+            lg.flush()
+            if infra:
+                stats["infra_errors"] += 1
+                consecutive_infra += 1
+                if consecutive_infra >= MAX_CONSECUTIVE_INFRA_ERRORS:
+                    for other in futs:
+                        other.cancel()
+                    raise RuntimeError(f"{consecutive_infra} API/server errors in a row (last: {res.error}). "
+                                       f"Stopped; finished work is saved. Fix the connection and re-run to continue.")
+                continue
+            consecutive_infra = 0
+            stats["calls"] += 1
+            stats["invalid"] += int(not res.valid)
+            stats["input_tokens"] += res.input_tokens
+            stats["output_tokens"] += res.output_tokens
+            if progress and (i % 10 == 0 or i == len(futs)):
+                print(f"[{method}] {i}/{len(futs)} done, invalid so far: {stats['invalid']}", flush=True)
+    return stats
