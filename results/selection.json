@@ -1,0 +1,10 @@
+{
+ "method": "keep_z",
+ "dev_height_mae_filled": {
+  "keep_z": 1.0562,
+  "ridge_z": 1.0265
+ },
+ "tie_cm": 0.05,
+ "rule": "lowest dev height MAE (keep_z filled in for failed forecasts); differences under tie_cm are ties, won by the simpler method",
+ "dev_children": 34
+}

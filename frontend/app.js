@@ -212,12 +212,20 @@ async function renderChart() {
       const f = state.forecasts[meth.id];
       if (f?.status !== "ok") continue;
       const fp = f.result.predictions.map((p) => ({ x: p.target_age_months / 12, y: p[key] })).filter((p) => p.y != null);
+      const rg = meth.rec ? (f.result.ranges || []).filter((r) => r[key]) : [];
+      if (rg.length) {   // shaded "likely" band: upper edge filled down to the lower edge (the next dataset)
+        const edge = (j) => [pts[pts.length - 1], ...rg.map((r) => ({ x: r.target_age_months / 12, y: r[key][j] }))];
+        ds.push({ label: RANGE, data: edge(1), borderWidth: 0, pointRadius: 0, fill: "+1", backgroundColor: RANGE_FILL });
+        ds.push({ label: RANGE_LOW, data: edge(0), borderWidth: 0, pointRadius: 0, fill: false });
+        forecastLabels.push(RANGE);
+      }
       forecastLabels.push(meth.label);
       ds.push({ label: meth.label, data: [pts[pts.length - 1], ...fp], borderColor: meth.color, backgroundColor: meth.color,
         borderDash: [6, 5], borderWidth: 2.5, pointRadius: (c) => (c.dataIndex === 0 ? 0 : 5) });
     }
   }
-  ds.forEach((d) => { d.hidden = state.hidden.has(d.label) || (["P97", "P3"].includes(d.label) && state.hidden.has("P50")); });
+  ds.forEach((d) => { d.hidden = state.hidden.has(d.label) || (["P97", "P3"].includes(d.label) && state.hidden.has("P50")) ||
+                                 (d.label === RANGE_LOW && state.hidden.has(RANGE)); });
   const shown = ["Measured", "P50", ...forecastLabels];
   const opts = {
     responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
@@ -242,9 +250,10 @@ async function renderChart() {
           if (d.label === "P50") {   // the shaded band goes with the median line
             legend.chart.data.datasets.slice(0, 2).forEach((b) => { b.hidden = d.hidden; });
           }
+          if (d.label === RANGE) legend.chart.data.datasets.filter((b) => b.label === RANGE_LOW).forEach((b) => { b.hidden = d.hidden; });
           legend.chart.update();
         } },
-      tooltip: { filter: (i) => i.dataset.label !== "P97" && i.dataset.label !== "P3" && i.dataset.label !== "P50",
+      tooltip: { filter: (i) => !["P97", "P3", "P50", RANGE, RANGE_LOW].includes(i.dataset.label),
         callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y.toFixed(1)} ${UNIT[m]} (${fmtAge(c.parsed.x * 12)})` } },
     },
   };
@@ -253,19 +262,28 @@ async function renderChart() {
 }
 
 // ------------------------------------------------------------ forecast
+// "rec" is the default: the method results/recommendation.json names, with its measured error range. The research
+// view adds the other methods (baselines and the AI tiers evaluated in the study) as extra lines.
 const METHODS = [
-  { id: "keep_z", label: "Baseline: keep percentile", body: { method: "keep_z", tier: 0 }, color: "#8c8c8c" },
-  { id: "agent0", label: "AI agent: no tools", body: { method: "agent", tier: 0 }, color: "#3b82c4", agent: true },
-  { id: "agent1", label: "AI agent: tier 1 tools", body: { method: "agent", tier: 1 }, color: "#8b5cc7", agent: true },
-  { id: "agent2", label: "AI agent: tier 2 tools", body: { method: "agent", tier: 2 }, color: "#d9822b", agent: true },
+  { id: "rec", label: "Recommended forecast", body: { method: "recommended" }, color: "#d9822b", rec: true },
+  { id: "keep_z", label: "Keep percentile", body: { method: "keep_z", tier: 0 }, color: "#8c8c8c", research: true },
+  { id: "ridge_z", label: "Ridge on percentile trend", body: { method: "ridge_z", tier: 0 }, color: "#2e8b57", research: true },
+  { id: "agent0", label: "AI agent: no tools", body: { method: "agent", tier: 0 }, color: "#3b82c4", agent: true, research: true },
+  { id: "agent1", label: "AI agent: tier 1 tools", body: { method: "agent", tier: 1 }, color: "#8b5cc7", agent: true, research: true },
+  { id: "agent2", label: "AI agent: tier 2 tools", body: { method: "agent", tier: 2 }, color: "#b5651d", agent: true, research: true },
+  { id: "agent3", label: "AI agent: tier 3 tools", body: { method: "agent", tier: 3 }, color: "#c2417a", agent: true, research: true },
 ];
+const RANGE = "Likely range", RANGE_LOW = "Likely range (low)", RANGE_FILL = "rgba(217, 130, 43, 0.35)";
+const SHORT_NAME = { keep_z: "keep percentile", ridge_z: "percentile trend model", agent_tier0: "AI, no tools",
+  agent_tier1: "AI, tier 1", agent_tier2: "AI, tier 2", agent_tier3: "AI, tier 3" };
 state.forecasts = {};              // method id -> {status: "working" | "ok" | "failed", result?, error?, start}
 state.hidden = new Set();          // legend items the user switched off
-state.selected = new Set(["keep_z"]);   // methods shown: the baseline always, AI versions chosen in the dropdown
+state.selected = new Set(["rec"]); // methods shown: the recommendation always, others from the research view
+state.research = (() => { try { return localStorage.getItem("tt-research") === "1"; } catch { return false; } })();
 
 function clearForecasts(resetSelection = false) {
   state.forecasts = {};
-  if (resetSelection) state.selected = new Set(["keep_z"]);
+  if (resetSelection) state.selected = new Set(["rec"]);
   syncPicker();
   $("#forecast-box").classList.add("hidden");
 }
@@ -293,11 +311,11 @@ function refreshForecasts() {   // (re)compute every selected method, e.g. after
 // dropdown with one checkbox per AI version; ticking runs it and adds its line, unticking removes it
 function buildPicker() {
   const menu = $("#model-menu");
-  menu.innerHTML = METHODS.filter((m) => m.agent).map((m) => `
+  menu.innerHTML = METHODS.filter((m) => m.research).map((m) => `
     <label class="pick"><input type="checkbox" value="${m.id}"><span class="dot" style="background:${m.color}"></span><span class="pick-label">${m.label}</span><span class="pick-status" data-s="${m.id}"></span></label>`).join("") +
-    `<p class="tools pick-note">${state.llm ? "Each AI version takes about 10–60 s." : "Needs an AI model: set an API key in .env, or start Ollama."}</p>`;
+    `<p class="tools pick-note">${state.llm ? "Each AI version takes from 10 s to a few minutes." : "AI versions need a model: set an API key in .env, or start Ollama."}</p>`;
   menu.querySelectorAll("input").forEach((box) => {
-    box.disabled = !state.llm;
+    box.disabled = !state.llm && METHODS.find((x) => x.id === box.value).agent;
     box.onchange = () => {
       const m = METHODS.find((x) => x.id === box.value);
       if (box.checked) {
@@ -313,8 +331,20 @@ function buildPicker() {
     };
   });
   syncPicker();
+  const tog = $("#research-toggle");
+  tog.checked = state.research;
+  tog.onchange = () => {
+    state.research = tog.checked;
+    try { localStorage.setItem("tt-research", state.research ? "1" : "0"); } catch { /* private mode: not remembered */ }
+    if (!state.research) {   // leaving the research view removes its lines
+      METHODS.filter((m) => m.research).forEach((m) => { state.selected.delete(m.id); delete state.forecasts[m.id]; });
+      renderForecast(); renderChart();
+    }
+    syncPicker();
+  };
 }
 function syncPicker() {
+  $("#model-pick").classList.toggle("hidden", !state.research);
   document.querySelectorAll("#model-menu input").forEach((b) => { b.checked = state.selected.has(b.value); });
   syncStatus();
 }
@@ -327,11 +357,11 @@ function syncStatus() {
     el.className = `pick-status ${f?.status ?? ""}`;
     el.innerHTML = f?.status === "working" ? `working… <span class="elapsed" data-id="${el.dataset.s}"></span>` : txt(f);
   });
-  const n = METHODS.filter((m) => m.agent && state.selected.has(m.id)).length;
-  const running = METHODS.some((m) => m.id !== "keep_z" && state.forecasts[m.id]?.status === "working");
-  $("#model-pick summary").textContent = (n ? `More forecasts (${n})` : "Add forecast") + (running ? " · working…" : "");
+  const n = METHODS.filter((m) => m.research && state.selected.has(m.id)).length;
+  const running = METHODS.some((m) => m.agent && state.forecasts[m.id]?.status === "working");
+  $("#model-pick summary").textContent = (n ? `Compare methods (${n})` : "Compare methods") + (running ? " · working…" : "");
   const line = $("#fc-status");
-  const busy = METHODS.filter((m) => state.forecasts[m.id]?.status === "working" && m.id !== "keep_z");
+  const busy = METHODS.filter((m) => state.forecasts[m.id]?.status === "working" && m.agent);
   const failed = METHODS.filter((m) => state.forecasts[m.id]?.status === "failed");
   const parts = busy.map((m) => `<span><span class="dot" style="background:${m.color}"></span>${m.label}: working… <span class="elapsed" data-id="${m.id}"></span></span>`)
     .concat(failed.map((m) => `<span class="failed"><span class="dot" style="background:${m.color}"></span>${m.label}: failed, see the reason under Forecast</span>`));
@@ -364,15 +394,27 @@ function renderForecast() {
     const f = state.forecasts[m.id];
     if (f.status === "working") return `<td colspan="2" class="muted">${m.agent ? "AI working…" : "calculating…"} <span class="elapsed" data-id="${m.id}"></span></td>`;
     if (f.status === "failed") return `<td colspan="2" class="muted">no forecast</td>`;
-    const p = f.result.predictions[i];
+    const p = f.result.predictions[i];   // ranges are on the single-method card and the chart, not in this table
     return `<td class="num"><b style="color:${m.color}">${p.height_cm?.toFixed(1) ?? "–"}</b> cm</td>
             <td class="num"><b style="color:${m.color}">${p.weight_kg?.toFixed(1) ?? "–"}</b> kg</td>`;
+  };
+  const name = (m) => {
+    const r = state.forecasts[m.id].result;
+    return m.rec && r ? `Recommended<span class="rng">${SHORT_NAME[r.method] ?? r.method}</span>` : m.label;
+  };
+  const solo = rows.length === 1 && rows[0].rec && state.forecasts.rec.status === "ok";   // the parent's default view
+  const soloBody = (i) => {
+    const r = state.forecasts.rec.result, p = r.predictions[i], rr = r.ranges?.[i];
+    const one = (k, u, lab) => `<div class="one"><span class="one-lab">${lab}</span><b>${p[k]?.toFixed(1) ?? "–"}</b> ${u}${
+      rr?.[k] ? `<span class="rng">likely ${rr[k][0].toFixed(1)}–${rr[k][1].toFixed(1)} ${u}</span>` : ""}</div>`;
+    return `<div class="one-grid">${one("height_cm", "cm", "Height")}${one("weight_kg", "kg", "Weight")}</div>
+      <div class="pred-method">Recommended · ${SHORT_NAME[r.method] ?? r.method}</div>`;
   };
   const card = (i) => {
     const age = lastAge + (i ? 12 : 6);
     return `<div class="pred-card"><div class="pred-when">In ${i ? 12 : 6} months</div>
       <div class="pred-date">${fmtDate(ageToDate(age))} <span>· age ${fmtAge(age)}</span></div>
-      <table class="pred-table"><tbody>${rows.map((m) => `<tr><td><span class="dot" style="background:${m.color}"></span>${m.label}</td>${cell(m, i)}</tr>`).join("")}</tbody></table></div>`;
+      ${solo ? soloBody(i) + "</div>" : ""}${solo ? "" : `<table class="pred-table"><tbody>${rows.map((m) => `<tr><td><span class="dot" style="background:${m.color}"></span>${name(m)}</td>${cell(m, i)}</tr>`).join("")}</tbody></table></div>`}`;
   };
   const details = rows.filter((m) => state.forecasts[m.id].status !== "working" && (m.agent || state.forecasts[m.id].result?.notice))
     .map((m) => {
@@ -380,18 +422,31 @@ function renderForecast() {
       if (f.status === "failed") return `<details><summary><span class="dot" style="background:${m.color}"></span>${m.label}: failed</summary><p class="notice" data-t="${m.id}"></p></details>`;
       const tools = r.tool_calls?.length ? `${r.tool_calls.length} tool calls (${[...new Set(r.tool_calls.map((t) => t.name))].join(", ")})` : "no tool calls";
       const cats = r.predictions.map((p, i) => `${i ? "12" : "6"} mo: height ${CAT[p.height_category] ?? "–"}, BMI ${CAT[p.bmi_category] ?? "–"}`).join(" · ");
-      return `<details><summary><span class="dot" style="background:${m.color}"></span>${m.label}: reasoning</summary>
+      const pv = r.provenance;
+      const model = pv ? `Model: ${pv.served_model || pv.model}${pv.digest ? ` (ID ${pv.digest})` : ""} on ${pv.provider}, thinking ${pv.thinking} · ` : "";
+      return `<details><summary><span class="dot" style="background:${m.color}"></span>${name(m)}: ${m.agent ? "reasoning" : "note"}</summary>
         <p class="expl" data-t="${m.id}"></p><p class="tools">${cats}</p>
-        <p class="tools">${r.served_model ? `Model: ${r.served_model} · ` : ""}${tools}</p></details>`;
+        <p class="tools">${m.agent ? `${model}${tools}` : ""}</p></details>`;
     }).join("");
+  const rec = state.forecasts.rec?.status === "ok" ? state.forecasts.rec.result : null;
+  const ev = rec?.range_evidence;
+  const recInfo = !rec ? "" : `<p class="summary" data-sum="1"></p>
+    <p class="tools">${rec.ranges ? `<b>Likely range:</b> the middle ${rec.coverage ? rec.coverage[1] - rec.coverage[0] : 80}% of the errors this method made on comparable forecasts in the study (up to ${ev?.n ?? "?"} forecasts from ${ev?.children ?? "?"} children). The study children were born around 1928–29 in one city, so the range describes past errors, not a guarantee.` : "<b>No range shown:</b> <span data-note=\"1\"></span>."}
+    ${rec.ranges && rec.range_note ? ` Note: <span data-note="1"></span>.` : ""}
+    <button class="link" id="how-accurate">How accurate is this?</button></p>`;
   box.innerHTML = `<h2>Forecast</h2>
     <div class="pred-cards">${card(0)}${card(1)}</div>
-    ${rows.some((m) => m.agent && state.forecasts[m.id].status === "working") ? `<p class="tools">The baseline is instant. The AI versions each need several model calls${
+    ${recInfo}
+    ${rows.some((m) => m.agent && state.forecasts[m.id].status === "working") ? `<p class="tools">The recommended forecast is instant. The AI versions each need several model calls${
       state.provider === "gemini" ? "; a free Gemini key allows only a few calls per minute, so they can take a minute or two" :
       state.provider === "ollama" ? "; a local model answers one call at a time, so they can take a few minutes" : ""}.</p>` : ""}
-    ${state.llm ? "" : `<p class="notice">Only the baseline was run: ${NO_MODEL}.</p>`}
+    ${state.llm || !rows.some((m) => m.agent) ? "" : `<p class="notice">AI versions cannot run: ${NO_MODEL}.</p>`}
     ${details}
     <p class="tools">Click a name in the chart legend to hide or show its line. Forecasts are for information only and do not replace a doctor's assessment.</p>`;
+  box.querySelectorAll("[data-sum]").forEach((el) => { el.textContent = rec.summary || ""; });   // contains the child's name
+  box.querySelectorAll("[data-note]").forEach((el) => { el.textContent = rec.range_note || ""; });
+  const how = $("#how-accurate");
+  if (how) how.onclick = () => document.querySelector('.tab[data-view="accuracy"]').click();
   box.querySelectorAll("[data-t]").forEach((el) => {   // model text goes in as text, never as HTML
     const f = state.forecasts[el.dataset.t];
     el.textContent = f.status === "failed" ? f.error : (f.result.explanation || "(no explanation given)");
@@ -401,6 +456,7 @@ function renderForecast() {
 
 // ------------------------------------------------------------ accuracy view
 const METHOD_NAME = { keep_z: "Keep percentile (baseline)", keep_z_mean3: "Mean percentile of last 3", z_trend: "Percentile trend",
+  ridge_z: "Ridge on percentile trend",
   agent_tier0: "Agent · no tools", agent_tier1: "Agent · tier 1", agent_tier2: "Agent · tier 2", agent_tier3: "Agent · tier 3" };
 
 async function renderAccuracy() {

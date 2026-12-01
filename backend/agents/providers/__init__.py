@@ -25,7 +25,7 @@ load_dotenv()   # before any backend module reads its settings
 
 from .loop import Backend, Conversation, LoopOutcome, ToolCall, Turn, run_tool_loop  # noqa: E402
 from .anthropic_backend import AnthropicBackend  # noqa: E402
-from .ollama_backend import OLLAMA_HOST, OLLAMA_MODEL, OllamaBackend, _Http, ollama_available  # noqa: E402
+from .ollama_backend import OLLAMA_HOST, OLLAMA_MODEL, OllamaBackend, _Http, ollama_available, ollama_digest  # noqa: E402
 from .gemini_backend import (GEMINI_API_VERSION, GEMINI_MODEL, GEMINI_RETRIES, GEMINI_RPM, RETRYABLE_CODES,  # noqa: E402
                              GeminiBackend, RateLimiter, _GEMINI_LIMITER, _resolved_gemini_model, gemini_client,
                              gemini_thinking_off_options, list_gemini_models, pick_gemini_model)

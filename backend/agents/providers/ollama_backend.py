@@ -55,6 +55,19 @@ def _ollama_host(host: str | None = None) -> str:
     return host if host.startswith("http") else "http://" + host
 
 
+def ollama_digest(model: str, timeout: float = 3.0, http=None) -> str | None:
+    """The model's ID as `ollama list` shows it (first 12 characters of the digest), or None if unknown."""
+    try:
+        r = (http or _Http(timeout=timeout)).get(f"{_ollama_host()}/api/tags")
+        r.raise_for_status()
+        for m in r.json().get("models") or []:
+            if model in (m.get("name"), m.get("model")):
+                return (m.get("digest") or "")[:12] or None
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def ollama_available(timeout: float = 1.5) -> bool:
     try:
         return _Http(timeout=timeout).get(f"{_ollama_host()}/api/tags").status_code == 200

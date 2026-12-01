@@ -140,6 +140,8 @@ python scripts/gate.py --method pct --baseline results/gate/baseline.json   # ab
 | 8 | Guardrails: unit-aware chat tool, jump check, out-of-range note | Should | Study B results for priority | 1 day |
 | 9 | AI-worded explanation, chat `get_recommended_forecast` tool | Could | 3 | Half a day |
 
+**Built Nov 30 (items 1-5):** forecasts return their provider, model, model ID and thinking setting, and app forecasts run with thinking on; `ridge_z` is an app method; `scripts/make_recommendation.py` writes `results/recommendation.json` and `results/selection.json`; the app shows the recommended line, its range band, the card's "likely" line and a template explanation, with the other methods behind a Research view toggle. The frozen rule picked **keep\_z**: on dev, `ridge_z` was 0.03 cm lower in height error (1.027 vs 1.056 cm), inside the 0.05 cm tie margin, so the simpler method wins. The range is attached to a forecast six or twelve months after the last visit; the "visit within about a month of today" condition was dropped, because the card already dates each forecast from the last visit. With an AI method selected, the app compares the running model and ID with the config before it shows a range (strategies are not served by the app yet).
+
 Items 1, 2, 6 and 7 can start now. Items 3-5 can be built and tested with placeholder ranges while the test run is going, then switched to real ranges.
 
 **Out of scope:** new app features, public deployment (HTTPS, password reset), fine-tuning, more data sets.

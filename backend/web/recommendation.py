@@ -1,0 +1,134 @@
+"""The app's recommended forecast, read from results/recommendation.json (written by scripts/make_recommendation.py).
+
+The config is the only link between the evaluation and the app. Without it the app recommends keep_z and shows no
+range. A range is attached only when:
+  - the forecast came from the configured method itself (never from a fallback);
+  - an AI method ran on the evaluated model (same name and digest);
+  - the target is 6 or 12 months after the last visit and does not cross the 24-month WHO/CDC switch;
+  - the last visit is within a year of one of the study's cutoff ages;
+  - the study group (age band, horizon, measure) has enough values (see evaluation/recommend.py).
+Otherwise the card shows the forecast with no range and says why.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from evaluation import recommend as R
+from evaluation import stat_baseline as SB
+from growth import growth_ref as gr
+
+ROOT = Path(__file__).resolve().parents[2]
+_cache: dict = {}
+
+
+def config_path() -> Path:
+    return Path(os.environ.get("TINYTREND_RECOMMENDATION", ROOT / "results" / "recommendation.json"))
+
+
+def load_config() -> dict | None:
+    """The config, re-read when the file changes; None when it is missing or unreadable."""
+    p = config_path()
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        return None
+    if _cache.get("key") != (str(p), mtime):
+        try:
+            _cache.update(key=(str(p), mtime), cfg=json.loads(p.read_text()))
+        except (OSError, ValueError):
+            _cache.update(key=(str(p), mtime), cfg=None)
+    return _cache["cfg"]
+
+
+def recommended_method(cfg: dict | None) -> str:
+    return cfg["method"] if cfg else "keep_z"
+
+
+def ridge_weights(cfg: dict | None) -> dict | None:
+    r = (cfg or {}).get("ridge") or {}
+    return r.get("weights") if r.get("feature_version") == SB.FEATURE_VERSION else None
+
+
+def _band(cfg: dict, age: float) -> dict | None:
+    b = R.band_of(age)
+    return next((x for x in cfg["bands"] if tuple(x["ages_months"]) == b), None) if b else None
+
+
+def ranges(cfg: dict | None, method_used: str, last_age: float, predictions: list[dict],
+           served: dict | None = None) -> tuple[list[dict] | None, str | None, dict | None]:
+    """(per-target ranges, reason when there is none, evidence {n, children}). Each range entry:
+    {"target_age_months", "height_cm": [lo, hi] | None, "weight_kg": [lo, hi] | None}."""
+    if not cfg:
+        return None, "no recommendation file yet (run scripts/make_recommendation.py)", None
+    if method_used != cfg["method"]:
+        return None, "the recommended method did not produce this forecast", None
+    model = cfg.get("model")
+    if model and (not served or served.get("model") != model["name"] or served.get("digest") != model["digest"]):
+        return None, "the model running now is not the one that was evaluated", None
+    if not R.near_study_age(last_age):
+        return None, "the study has no forecasts from this age, so there is no measured error range", None
+    band = _band(cfg, last_age)
+    if band is None:
+        return None, "the study has no forecasts from this age, so there is no measured error range", None
+    out, missing, evid = [], [], {"n": 0, "children": 0}
+    for p in predictions:
+        t = p["target_age_months"]
+        h = str(int(round(t - last_age)))
+        entry = {"target_age_months": t, "height_cm": None, "weight_kg": None}
+        crosses = (last_age < gr.SWITCH_AGE_M) != (t < gr.SWITCH_AGE_M)
+        for m, key in gr.MEASURE_KEY.items():
+            g = band["range"][m].get(h) if h in ("6", "12") else None
+            if crosses or not g or g["p10"] is None or p.get(key) is None:
+                missing.append(f"{h} months")
+                continue
+            entry[key] = [round(p[key] + g["p10"], 2), round(p[key] + g["p90"], 2)]
+            evid = {"n": max(evid["n"], g["n"]), "children": max(evid["children"], g["children"])}
+        out.append(entry)
+    if all(e["height_cm"] is None and e["weight_kg"] is None for e in out):
+        return None, "too few comparable study forecasts for this age and horizon", None
+    note = None
+    if missing:
+        note = "no range where the study had too few comparable forecasts (" + ", ".join(sorted(set(missing))) + ")"
+    return out, note, evid
+
+
+def _ordinal(p: float) -> str:
+    n = max(1, min(99, int(round(p))))
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def _pct(sex: str, age: float, measure: str, value: float | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        return gr.compute_zscore(sex, age, measure, value)["percentile"]
+    except gr.GrowthRefError:
+        return None
+
+
+def explain(name: str, sex: str, records: list[dict], predictions: list[dict], method: str) -> str | None:
+    """One or two sentences from the z-scores (no model), naming the child rather than guessing a pronoun."""
+    last = {}
+    for r in records:
+        for m, key in gr.MEASURE_KEY.items():
+            if r.get(key) is not None:
+                last[m] = (r["age_months"], r[key])
+    now = {m: _pct(sex, a, m, v) for m, (a, v) in last.items()}
+    now = {m: p for m, p in now.items() if p is not None}
+    if not now or not predictions:
+        return None
+    parts = [f"the {_ordinal(now[m])} percentile for {m}" for m in ("height", "weight") if m in now]
+    first = f"{name} is near {' and '.join(parts)}."
+    if method == "keep_z":
+        return first + " The forecast keeps " + ("both measures" if len(now) == 2 else "this") + \
+            " on the same percentile line, which is what most children do."
+    end = predictions[-1]
+    later = [(m, _pct(sex, end["target_age_months"], m, end.get(key))) for m, key in gr.MEASURE_KEY.items() if m in now]
+    later = [f"about the {_ordinal(p)} for {m}" for m, p in later if p is not None]
+    if method == SB.METHOD:
+        return first + " The forecast follows a small statistical model of how percentiles drifted for children in" \
+            " the study with similar recent growth" + (f" ({', '.join(later)} in a year)." if later else ".")
+    return first + (f" The AI forecast puts {name} at {', '.join(later)} in a year." if later else "")
