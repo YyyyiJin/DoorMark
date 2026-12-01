@@ -19,6 +19,7 @@ from web.api import (ChildIn, ForecastIn, RecordIn, add_record, create_child, fo
                  no_model_message, update_child, update_record)
 from agents.chat import ToolError, chat_tool
 from agents.error_codes import user_message
+from web import units
 from web.storage import child_records, db, owned_child, owned_record
 
 router = APIRouter()
@@ -46,8 +47,31 @@ def _fmt_rec(r: dict) -> str:
 _CID = {"type": "integer", "description": "Child id from list_children"}
 _SEX = {"type": "string", "enum": ["male", "female"]}
 _DATE = {"type": "string", "description": "YYYY-MM-DD"}
-_H = {"type": "number", "description": "Height in cm (30-230)"}
-_W = {"type": "number", "description": "Weight in kg (0.5-250)"}
+# Values go in with the unit the parent used; code converts (web/units.py), the model never does.
+_H = {"type": "object", "description": "Height as the parent gave it. 3 ft 2 in = {value: 2, unit: 'in', feet: 3}",
+      "properties": {"value": {"type": "number"}, "unit": {"type": "string", "enum": list(units.HEIGHT_UNITS)},
+                     "feet": {"type": "number", "description": "Whole feet, only with unit 'in'"}},
+      "required": ["value", "unit"], "additionalProperties": False}
+_W = {"type": "object", "description": "Weight as the parent gave it. 26 lb 4 oz = {value: 26, unit: 'lb', ounces: 4}",
+      "properties": {"value": {"type": "number"}, "unit": {"type": "string", "enum": list(units.WEIGHT_UNITS)},
+                     "ounces": {"type": "number", "description": "Ounces, only with unit 'lb'"}},
+      "required": ["value", "unit"], "additionalProperties": False}
+_CONFIRM = {"type": "boolean", "description": "true only after the parent confirmed a value the app flagged as a jump"}
+
+
+def _metric(args: dict) -> dict:
+    """height/weight objects -> height_cm/weight_kg, converted in code."""
+    out = {k: v for k, v in args.items() if k not in ("height", "weight")}
+    try:
+        if args.get("height"):
+            h = args["height"]
+            out["height_cm"] = units.height_cm(float(h["value"]), h.get("unit", "cm"), h.get("feet"))
+        if args.get("weight"):
+            w = args["weight"]
+            out["weight_kg"] = units.weight_kg(float(w["value"]), w.get("unit", "kg"), w.get("ounces"))
+    except (KeyError, TypeError, ValueError) as e:
+        raise ToolError(f"bad measurement: {e}")
+    return out
 
 
 @chat_tool({"name": "list_children", "description": "List this account's children with id, name, sex, birth date, "
@@ -94,12 +118,12 @@ def _t_update_child(user, args):
 
 @chat_tool({"name": "add_measurement", "description": "Save a height and/or weight measurement for a child. "
             "Returns all the child's measurements with percentiles.",
-            "input_schema": {"type": "object", "properties": {"child_id": _CID, "date": _DATE, "height_cm": _H,
-                                                              "weight_kg": _W},
+            "input_schema": {"type": "object", "properties": {"child_id": _CID, "date": _DATE, "height": _H,
+                                                              "weight": _W, "confirm": _CONFIRM},
                              "required": ["child_id", "date"], "additionalProperties": False}})
 def _t_add_measurement(user, args):
     cid = int(args.pop("child_id"))
-    recs = _call(add_record, cid, _call(RecordIn, **args), user=user)
+    recs = _call(add_record, cid, _call(RecordIn, **_metric(args)), user=user)
     with closing(db()) as con:
         name = owned_child(con, cid, user)["name"]
     new = max(recs, key=lambda r: r["id"])
@@ -109,10 +133,11 @@ def _t_add_measurement(user, args):
 
 @chat_tool({"name": "update_measurement", "description": "Correct one saved measurement (only the given fields change).",
             "input_schema": {"type": "object", "properties": {"record_id": {"type": "integer"}, "date": _DATE,
-                                                              "height_cm": _H, "weight_kg": _W},
+                                                              "height": _H, "weight": _W, "confirm": _CONFIRM},
                              "required": ["record_id"], "additionalProperties": False}})
 def _t_update_measurement(user, args):
     rid = int(args.pop("record_id"))
+    args = _metric(args)
     with closing(db()) as con:
         row = _call(owned_record, con, rid, user)
         name = owned_child(con, row["child_id"], user)["name"]
@@ -123,13 +148,15 @@ def _t_update_measurement(user, args):
                                       "detail": f"{name} · {_fmt_rec(new)}"}}
 
 
-@chat_tool({"name": "get_forecast", "description": "Keep-percentile baseline forecast of height and weight 6 and 12 "
-            "months after the child's last measurement.",
+@chat_tool({"name": "get_forecast", "description": "The app's recommended forecast of height and weight 6 and 12 "
+            "months after the child's last measurement: the same numbers and likely ranges the forecast card shows.",
             "input_schema": {"type": "object", "properties": {"child_id": _CID}, "required": ["child_id"],
                              "additionalProperties": False}})
 def _t_get_forecast(user, args):
-    r = _call(forecast, int(args["child_id"]), ForecastIn(method="keep_z", tier=0), user=user)
-    return {"method": "keep_percentile_baseline", "predictions": r["predictions"]}
+    r = _call(forecast, int(args["child_id"]), ForecastIn(method="recommended"), user=user)
+    if r["method"] not in ("keep_z", "ridge_z"):   # never wait minutes for an AI forecast inside a chat reply
+        r = _call(forecast, int(args["child_id"]), ForecastIn(method="keep_z"), user=user)
+    return {k: r.get(k) for k in ("method", "predictions", "ranges", "range_note", "summary")}
 
 
 @chat_tool({"name": "compute_percentile", "description": "Percentile and z-score of a height or weight at an age "

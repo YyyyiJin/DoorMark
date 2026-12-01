@@ -1,13 +1,24 @@
 const $ = (s) => document.querySelector(s);
 const showError = (sel, err) => { $(sel).textContent = err.message; $(sel).classList.remove("hidden"); };
 const recordBody = (date, h, w) => ({ date, height_cm: h ? +h : null, weight_kg: w ? +w : null });
+// Save a measurement; a value that jumps from the previous visit comes back as 409 and is saved only if the parent confirms.
+const saveRecord = async (path, method, body) => {
+  try {
+    return await api(path, { method, body: JSON.stringify(body) });
+  } catch (err) {
+    if (err.status !== 409 || !window.confirm(err.message)) throw err;
+    return api(path, { method, body: JSON.stringify({ ...body, confirm: true }) });
+  }
+};
 const api = async (path, opts = {}) => {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 && !path.startsWith("/api/auth/")) { showAuth(true); throw new Error("please log in"); }
   if (!res.ok) {
     const d = body.detail;
-    throw new Error(Array.isArray(d) ? d.map((x) => x.msg).join("; ") : d || res.statusText);
+    const err = new Error(Array.isArray(d) ? d.map((x) => x.msg).join("; ") : d || res.statusText);
+    err.status = res.status;
+    throw err;
   }
   return body;
 };
@@ -164,7 +175,7 @@ function editRecordRow(tr, r) {
     const body = recordBody(q("date").value, q("height_cm").value, q("weight_kg").value);
     $("#rec-error").classList.add("hidden");
     try {
-      state.records = await api(`/api/records/${r.id}`, { method: "PUT", body: JSON.stringify(body) });
+      state.records = await saveRecord(`/api/records/${r.id}`, "PUT", body);
       recordsChanged();
     } catch (err) { showError("#rec-error", err); }
   };
@@ -176,7 +187,7 @@ $("#rec-form").onsubmit = async (e) => {
   const body = recordBody(f.date, f.height_cm, f.weight_kg);
   $("#rec-error").classList.add("hidden");
   try {
-    state.records = await api(`/api/children/${state.kid.id}/records`, { method: "POST", body: JSON.stringify(body) });
+    state.records = await saveRecord(`/api/children/${state.kid.id}/records`, "POST", body);
     e.target.reset();
     recordsChanged();
   } catch (err) { showError("#rec-error", err); }

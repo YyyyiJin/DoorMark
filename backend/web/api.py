@@ -38,6 +38,7 @@ class RecordIn(BaseModel):
     date: date
     height_cm: float | None = Field(default=None, gt=30, lt=230)
     weight_kg: float | None = Field(default=None, gt=0.5, lt=250)
+    confirm: bool = False   # save even when the value jumps from the previous visit (the parent checked it)
 
 
 def _require_value(r: RecordIn) -> None:
@@ -110,12 +111,38 @@ def get_records(cid: int, user=Depends(current_user)):
         return child_records(con, owned_child(con, cid, user))
 
 
+JUMP_HINT = "Is this right? A typo or another unit (inches, pounds) often causes this. Confirm to save it anyway."
+
+
+def _jump_check(con, child, r: RecordIn, record_id: int | None = None) -> None:
+    """Refuse (409) a value that jumps more than 1 z from the previous visit, or a height that went down, unless the
+    parent confirms it: such jumps are usually typos or unit mix-ups, which Study B shows a model may not catch."""
+    if r.confirm:
+        return
+    d = r.date.isoformat()
+    before = [x for x in child_records(con, child) if x["date"] < d and x["id"] != record_id]
+    jumps = []
+    for key, value in (("height_cm", r.height_cm), ("weight_kg", r.weight_kg)):
+        prev = next((x for x in reversed(before) if x[key]), None)   # the last earlier visit with this measure
+        if value is None or prev is None:
+            continue
+        try:
+            flags = gr.check_growth_flags(child["sex"], age_months(child["birth_date"], d), **{key: value},
+                                          previous={"age_months": prev["age_months"], key: prev[key]})["flags"]
+        except gr.GrowthRefError:
+            continue
+        jumps += [f"{f} (visit of {prev['date']})" for f in flags if " since " in f or "decreased" in f]
+    if jumps:
+        raise HTTPException(409, f"{'; '.join(jumps)}. {JUMP_HINT}")
+
+
 @router.post("/api/children/{cid}/records")
 def add_record(cid: int, r: RecordIn, user=Depends(current_user)):
     _require_value(r)
     with closing(db()) as con, con:
         child = owned_child(con, cid, user)
         _check_age(child["birth_date"], r.date.isoformat())
+        _jump_check(con, child, r)
         con.execute("INSERT INTO records (child_id, date, height_cm, weight_kg) VALUES (?,?,?,?)",
                     (cid, r.date.isoformat(), r.height_cm, r.weight_kg))
         return child_records(con, child)
@@ -127,6 +154,7 @@ def update_record(rid: int, r: RecordIn, user=Depends(current_user)):
     with closing(db()) as con, con:
         child = owned_child(con, owned_record(con, rid, user)["child_id"], user)
         _check_age(child["birth_date"], r.date.isoformat())
+        _jump_check(con, child, r, record_id=rid)
         con.execute("UPDATE records SET date = ?, height_cm = ?, weight_kg = ? WHERE id = ?",
                     (r.date.isoformat(), r.height_cm, r.weight_kg, rid))
         return child_records(con, child)
@@ -205,7 +233,8 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
         out["predictions"] = baseline_forecast("keep_z", child["sex"], history, targets)["predictions"]
 
     if f.method == "recommended":
-        rng, note, evid = rec.ranges(cfg, out["method"], last_age, out["predictions"], out["provenance"])
+        rng, note, evid = rec.ranges(cfg, out["method"], last_age, out["predictions"], out["provenance"],
+                                     extreme=rec.extreme_measures(child["sex"], history))
         out.update(recommended=True, ranges=rng, range_note=note, range_evidence=evid,
                    coverage=(cfg or {}).get("coverage"), test_children=(cfg or {}).get("test_children"),
                    summary=rec.explain(child["name"], child["sex"], history, out["predictions"], out["method"]))
