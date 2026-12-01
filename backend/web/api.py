@@ -13,13 +13,17 @@ from pydantic import BaseModel, Field
 from growth import growth_ref as gr
 from web.accounts import current_user
 from agents.agent import current_model, env_flag, has_credentials, make_agent, provider
+from agents.providers import ollama_digest
+from evaluation import stat_baseline as SB
 from growth.baselines import baseline_forecast
 from agents.error_codes import user_message
+from web import recommendation as rec
 from web.storage import DAYS_PER_MONTH, age_months, child_records, db, owned_child, owned_record
 
 ROOT = Path(__file__).resolve().parents[2]
-# The app's AI forecasts run without extended thinking (much faster). The evaluation notebook is not affected.
-APP_THINKING = env_flag("TINYTREND_APP_THINKING", False)
+# App forecasts run as they were evaluated: thinking on (Claude, Gemini; Ollama models use their own default, and
+# qwen3 thinks by default). TINYTREND_APP_THINKING=off makes them faster but unevaluated. Chat has its own setting.
+APP_THINKING = env_flag("TINYTREND_APP_THINKING", True)
 
 router = APIRouter()
 
@@ -42,8 +46,15 @@ def _require_value(r: RecordIn) -> None:
 
 
 class ForecastIn(BaseModel):
-    method: Literal["agent", "keep_z"] = "agent"
+    method: Literal["recommended", "agent", "keep_z", "ridge_z"] = "recommended"
     tier: int = Field(default=2, ge=0, le=3)
+
+
+def provenance() -> dict:
+    """What actually produced an AI forecast: provider, model, model ID (digest) and thinking setting."""
+    p, model = provider(), current_model()
+    return {"provider": p, "model": model, "digest": ollama_digest(model) if p == "ollama" else None,
+            "thinking": "model default" if p == "ollama" else ("on" if APP_THINKING else "off")}
 
 
 @router.get("/api/status")
@@ -136,8 +147,26 @@ def no_model_message() -> str:
 FALLBACK_NOTICE = "Showing the keep-percentile baseline instead: {reason}."
 
 
+def _ridge(sex: str, history: list[dict], targets: list[float], cfg: dict | None) -> dict:
+    weights = rec.ridge_weights(cfg)
+    if weights is None:   # no config (or an old feature version): fit on the dev children, as the config would
+        from evaluation.task_sets import main_tasks
+        weights = _cache_ridge.setdefault("w", SB.fit_all(main_tasks("dev")))
+    return SB.predict(weights, sex, history, targets)
+
+
+_cache_ridge: dict = {}
+NON_AI = {"keep_z": lambda sex, h, t, cfg: baseline_forecast("keep_z", sex, h, t), "ridge_z": _ridge}
+
+
+def _agent_tier(method: str) -> int | None:
+    return int(method[-1]) if method.startswith("agent_tier") and method[-1].isdigit() else None
+
+
 @router.post("/api/children/{cid}/forecast")
 def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
+    """One forecast at +6 and +12 months. method="recommended" runs the configured method and adds its measured
+    error range, a template explanation and the evidence; the other methods are the research view."""
     with closing(db()) as con:
         child = owned_child(con, cid, user)
         recs = child_records(con, child)
@@ -148,18 +177,39 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
     if targets[-1] > gr.MAX_AGE_M:
         raise HTTPException(422, "forecast would go beyond 20 years")
     history = [{"age_months": r["age_months"], "height_cm": r["height_cm"], "weight_kg": r["weight_kg"]} for r in recs]
-    notice = None
-    if f.method == "agent" and has_credentials():
-        res = make_agent(tier=f.tier, use_fallbacks=True, thinking=APP_THINKING).forecast(child["sex"], history, targets, language="English")
-        if res.valid:
-            return {"method": f"agent_tier{f.tier}", "predictions": res.predictions, "explanation": res.explanation,
-                    "tool_calls": res.tool_calls, "served_model": res.served_model, "notice": None}
-        notice = FALLBACK_NOTICE.format(reason=f"the agent did not return a valid forecast ({user_message(res.error)})")
+    cfg = rec.load_config() if f.method == "recommended" else None
+    method, tier = f.method, f.tier
+    if f.method == "recommended":
+        method = rec.recommended_method(cfg)
+        tier = _agent_tier(method)
+        if method not in NON_AI and tier is None:   # a strategy chosen by the config: not served by the app yet
+            method = "keep_z"
     elif f.method == "agent":
-        notice = FALLBACK_NOTICE.format(reason=no_model_message())
-    fc = baseline_forecast("keep_z", child["sex"], history, targets)
-    return {"method": "keep_z", "predictions": fc["predictions"], "explanation": None, "tool_calls": [],
-            "served_model": None, "notice": notice}
+        method = f"agent_tier{f.tier}"
+
+    out = {"method": "keep_z", "predictions": None, "explanation": None, "tool_calls": [], "served_model": None,
+           "provenance": None, "notice": None}
+    if method in NON_AI:
+        out.update(method=method, predictions=NON_AI[method](child["sex"], history, targets, cfg)["predictions"])
+    elif not has_credentials():
+        out["notice"] = FALLBACK_NOTICE.format(reason=no_model_message())
+    else:
+        res = make_agent(tier=tier, use_fallbacks=True, thinking=APP_THINKING).forecast(child["sex"], history, targets, language="English")
+        out["provenance"] = {**provenance(), "served_model": res.served_model}
+        if res.valid:
+            out.update(method=method, predictions=res.predictions, explanation=res.explanation,
+                       tool_calls=res.tool_calls, served_model=res.served_model)
+        else:
+            out["notice"] = FALLBACK_NOTICE.format(reason=f"the agent did not return a valid forecast ({user_message(res.error)})")
+    if out["predictions"] is None:
+        out["predictions"] = baseline_forecast("keep_z", child["sex"], history, targets)["predictions"]
+
+    if f.method == "recommended":
+        rng, note, evid = rec.ranges(cfg, out["method"], last_age, out["predictions"], out["provenance"])
+        out.update(recommended=True, ranges=rng, range_note=note, range_evidence=evid,
+                   coverage=(cfg or {}).get("coverage"), test_children=(cfg or {}).get("test_children"),
+                   summary=rec.explain(child["name"], child["sex"], history, out["predictions"], out["method"]))
+    return out
 
 
 @router.get("/api/reference")

@@ -1,0 +1,84 @@
+"""The recommended forecast: which method the app shows, and the error range it shows with it.
+
+Rules from the Product and Agent Design, fixed before the test run:
+- Selection uses dev results only. Eligible: keep_z, ridge_z and at most one strategy that passed the screen. The
+  measure is dev height MAE over all tasks, with keep_z filled in for failed forecasts. The lowest wins; a
+  difference under TIE_CM is a tie, and a tie goes to the simpler method (SIMPLICITY order). One method for all ages.
+- Ranges come from the test run of the chosen method: signed error (true minus forecast) grouped by age band (from
+  the cutoff age), horizon and measure; the range is forecast + [p10, p90]. A group needs MIN_VALUES values from
+  MIN_CHILDREN children, otherwise it has no range.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+BANDS = ((0, 24), (24, 108), (108, 156), (156, 240))   # months; follow the evaluation's cutoff ages
+STUDY_CUTOFFS_M = (9, 15, 48, 84, 120, 144, 168, 192)   # the evaluation's cutoff ages (0.75 ... 16 years)
+NEAR_CUTOFF_M = 12           # the app shows a range only within a year of one of those ages
+COVERAGE = (10, 90)
+MIN_VALUES, MIN_CHILDREN = 30, 10
+TIE_CM = 0.05
+SIMPLICITY = ("keep_z", "ridge_z")   # simpler first; any AI method comes after these
+
+
+def band_of(age_months: float) -> tuple[int, int] | None:
+    for lo, hi in BANDS:
+        if lo <= age_months < hi or (hi == BANDS[-1][1] and age_months == hi):
+            return lo, hi
+    return None
+
+
+def near_study_age(age_months: float) -> bool:
+    return any(abs(age_months - c) <= NEAR_CUTOFF_M for c in STUDY_CUTOFFS_M)
+
+
+def _rank(m: str) -> int:
+    return SIMPLICITY.index(m) if m in SIMPLICITY else len(SIMPLICITY)
+
+
+def height_mae_filled(rows: list[dict], fallback: dict[tuple, float]) -> float:
+    """Height MAE over every (task, target) of `rows`, using `fallback` (keep_z) where the method gave no value."""
+    errs = []
+    for r in rows:
+        if r["measure"] != "height":
+            continue
+        pred = r["pred"] if r.get("valid") and r.get("pred") is not None else fallback[(r["task_id"], r["target_age_months"])]
+        errs.append(abs(r["true"] - pred))
+    return float(np.mean(errs))
+
+
+def select_method(dev_rows: dict[str, list[dict]]) -> dict:
+    """dev_rows: method -> score rows on the dev tasks (must include keep_z). Returns the choice and the numbers."""
+    keep = {(r["task_id"], r["target_age_months"]): r["pred"] for r in dev_rows["keep_z"] if r["measure"] == "height"}
+    mae = {m: round(height_mae_filled(rows, keep), 4) for m, rows in dev_rows.items()}
+    best = min(mae.values())
+    tied = [m for m in mae if mae[m] - best < TIE_CM]
+    chosen = min(tied, key=lambda m: (_rank(m), mae[m]))
+    return {"method": chosen, "dev_height_mae_filled": mae, "tie_cm": TIE_CM, "rule": "lowest dev height MAE "
+            "(keep_z filled in for failed forecasts); differences under tie_cm are ties, won by the simpler method"}
+
+
+def signed_ranges(rows: list[dict]) -> dict:
+    """(band, horizon, measure) -> {p10, p90, n, children}; p10/p90 are None for groups that are too small."""
+    groups: dict[tuple, list[tuple[float, str]]] = {}
+    for r in rows:
+        if not r.get("valid") or r.get("pred") is None:
+            continue
+        key = (band_of(r["cutoff_months"]), int(r["horizon"]), r["measure"])
+        groups.setdefault(key, []).append((r["true"] - r["pred"], r["child_id"]))
+    out = {}
+    for key, vals in groups.items():
+        errs = np.array([e for e, _ in vals])
+        kids = len({c for _, c in vals})
+        ok = len(errs) >= MIN_VALUES and kids >= MIN_CHILDREN
+        lo, hi = (np.percentile(errs, COVERAGE) if ok else (None, None))
+        out[key] = {"p10": None if lo is None else round(float(lo), 3), "p90": None if hi is None else round(float(hi), 3),
+                    "n": int(len(errs)), "children": kids}
+    return out
+
+
+def bands_config(method: str, rows: list[dict]) -> list[dict]:
+    rng = signed_ranges(rows)
+    return [{"ages_months": [lo, hi], "method": method,
+             "range": {m: {str(h): rng.get(((lo, hi), h, m)) for h in (6, 12)} for m in ("height", "weight")}}
+            for lo, hi in BANDS]

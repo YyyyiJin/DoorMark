@@ -1,0 +1,189 @@
+{
+ "version": 1,
+ "created_utc": "2026-12-01T02:23:48+00:00",
+ "commit": "5b5324a",
+ "method": "keep_z",
+ "selected_on": "dev",
+ "ranges_from": "test",
+ "selection": {
+  "method": "keep_z",
+  "dev_height_mae_filled": {
+   "keep_z": 1.0562,
+   "ridge_z": 1.0265
+  },
+  "tie_cm": 0.05,
+  "rule": "lowest dev height MAE (keep_z filled in for failed forecasts); differences under tie_cm are ties, won by the simpler method"
+ },
+ "source_run": null,
+ "model": null,
+ "coverage": [
+  10,
+  90
+ ],
+ "min_values": 30,
+ "min_children": 10,
+ "test_children": 102,
+ "ridge": {
+  "feature_version": 1,
+  "lambda": 1.0,
+  "fitted_on": "dev",
+  "weights": {
+   "height": [
+    0.13866902910995993,
+    0.6222449545099635,
+    -0.2521486842357225,
+    0.019765899855849933,
+    -0.11262014755115518,
+    -0.04098934107296201
+   ],
+   "weight": [
+    -0.10637992718627584,
+    0.380205710108648,
+    -0.006729714210760422,
+    0.03256621321481341,
+    0.027208830456001275,
+    0.06794899160115393
+   ]
+  }
+ },
+ "bands": [
+  {
+   "ages_months": [
+    0,
+    24
+   ],
+   "method": "keep_z",
+   "range": {
+    "height": {
+     "6": {
+      "p10": -1.762,
+      "p90": 2.451,
+      "n": 179,
+      "children": 95
+     },
+     "12": {
+      "p10": -1.823,
+      "p90": 4.302,
+      "n": 84,
+      "children": 84
+     }
+    },
+    "weight": {
+     "6": {
+      "p10": -0.619,
+      "p90": 1.43,
+      "n": 179,
+      "children": 95
+     },
+     "12": {
+      "p10": -0.638,
+      "p90": 2.5,
+      "n": 84,
+      "children": 84
+     }
+    }
+   }
+  },
+  {
+   "ages_months": [
+    24,
+    108
+   ],
+   "method": "keep_z",
+   "range": {
+    "height": {
+     "6": null,
+     "12": {
+      "p10": -1.172,
+      "p90": 0.965,
+      "n": 204,
+      "children": 102
+     }
+    },
+    "weight": {
+     "6": null,
+     "12": {
+      "p10": -1.274,
+      "p90": 1.212,
+      "n": 204,
+      "children": 102
+     }
+    }
+   }
+  },
+  {
+   "ages_months": [
+    108,
+    156
+   ],
+   "method": "keep_z",
+   "range": {
+    "height": {
+     "6": {
+      "p10": -1.039,
+      "p90": 0.961,
+      "n": 204,
+      "children": 102
+     },
+     "12": {
+      "p10": -2.23,
+      "p90": 1.913,
+      "n": 204,
+      "children": 102
+     }
+    },
+    "weight": {
+     "6": {
+      "p10": -1.14,
+      "p90": 1.212,
+      "n": 204,
+      "children": 102
+     },
+     "12": {
+      "p10": -2.124,
+      "p90": 2.395,
+      "n": 204,
+      "children": 102
+     }
+    }
+   }
+  },
+  {
+   "ages_months": [
+    156,
+    240
+   ],
+   "method": "keep_z",
+   "range": {
+    "height": {
+     "6": {
+      "p10": -0.617,
+      "p90": 1.323,
+      "n": 204,
+      "children": 102
+     },
+     "12": {
+      "p10": -0.979,
+      "p90": 2.061,
+      "n": 204,
+      "children": 102
+     }
+    },
+    "weight": {
+     "6": {
+      "p10": -1.761,
+      "p90": 1.427,
+      "n": 204,
+      "children": 102
+     },
+     "12": {
+      "p10": -3.378,
+      "p90": 2.496,
+      "n": 204,
+      "children": 102
+     }
+    }
+   }
+  }
+ ]
+}

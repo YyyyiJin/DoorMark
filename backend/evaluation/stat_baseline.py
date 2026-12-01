@@ -20,6 +20,7 @@ from growth import growth_ref as gr
 
 METHOD = "ridge_z"
 RIDGE_LAMBDA = 1.0
+FEATURE_VERSION = 1   # bump when features() changes; the app refuses ridge weights saved for another version
 MEASURES = ("height", "weight")
 
 
@@ -70,6 +71,21 @@ def _predict_value(w: np.ndarray, sex: str, records: list[dict], measure: str, t
     if L < 0:
         z = min(z, 0.95 / (-L * S))
     return gr.value_from_zscore(sex, t, measure, z)["value"]
+
+
+def fit_all(train_tasks: list[Task], lam: float = RIDGE_LAMBDA) -> dict[str, list[float]]:
+    """Weights per measure fitted on all training children (what test tasks and the app use)."""
+    return {m: [float(x) for x in fit(*_training_rows(train_tasks, m)[:2], lam)] for m in MEASURES}
+
+
+def predict(weights: dict[str, list[float]], sex: str, records: list[dict], target_ages: list[float]) -> dict:
+    """A ridge_z forecast in the same format as growth.baselines.baseline_forecast()."""
+    preds = []
+    for tg in target_ages:
+        vals = {key: _predict_value(np.array(weights[m]), sex, records, m, tg)
+                for m, key in (("height", "height_cm"), ("weight", "weight_kg"))}
+        preds.append({"target_age_months": tg, **vals, **gr.categories(sex, tg, vals["height_cm"], vals["weight_kg"])})
+    return {"valid": True, "predictions": preds, "error": None}
 
 
 def run_ridge(train_tasks: list[Task], eval_tasks: list[Task], out_path: Path | None = None) -> list[dict]:
