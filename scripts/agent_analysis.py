@@ -3,7 +3,7 @@
     python scripts/agent_analysis.py --from results/ollama_qwen3_pilot              # the dev pilot
     python scripts/agent_analysis.py --from results/qwen3-8b_final/main.jsonl --out paper/extra/test
 
-1. Explanations vs numbers. The agent writes a short explanation for parents, often with percentiles ("147.5 cm (69th
+1. Explanations vs numbers (the checker lives in backend/agents/output_checks.py, shared with the app). The agent writes a short explanation for parents, often with percentiles ("147.5 cm (69th
    percentile)", "near the 50th percentile for weight"). Each percentile claim is checked by code:
      - attached to a value ("147.5 cm (69th percentile)"): the value's real percentile at the child's current age or a
        target age must be within TOL_POINT points (TOL_SIDE for "above"/"below");
@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -37,41 +36,14 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 from evaluation.tasks import build_tasks  # noqa: E402
+from agents.output_checks import TOL_POINT, TOL_SIDE, check_explanation  # noqa: E402,F401  (shared with the app)
 from growth import growth_ref as gr  # noqa: E402
 
-TOL_POINT, TOL_SIDE, BIG_Z = 5.0, 2.0, 0.5
+BIG_Z = 0.5
 # Calibrated agent: keep_z's z plus SHRINK x the agent's move, converted back to cm/kg in code. SHRINK is the dev
 # pilot's tier-2 slope (real move per unit of agent move), fixed here on Dec 1 before any test answer is analysed.
 SHRINK = 0.35
 AGENT_PREFIXES = ("agent_", "strat_")
-PCT = r"(\d{1,2}(?:\.\d+)?)(?:st|nd|rd|th)?\s*(?:percentile|centile)"
-ATTACHED = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*(cm|kg)\b[^()]{0,30}?\(\s*(?:~|about|approx\.?|approximately|around|"
-                      r"near|at|the)?\s*(?:(above|below|over|under|exceeds?|exceeding|greater than|higher than|more than|less than|lower than|beneath)\s+)?(?:the\s+)?" + PCT, re.I)
-RANGE = re.compile(r"(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|–|to|and)\s*(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s*"
-                   r"(?:percentile|centile)", re.I)
-FREE = re.compile(r"(?:(above|below|over|under|exceeds?|exceeding|greater than|higher than|more than|less than|lower than|beneath)\s+(?:the\s+)?)?" + PCT, re.I)
-SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
-MEASURE_WORDS = {"height": ("height", "length", "stature", "tall"), "weight": ("weight", "kg", "heav"),
-                 "bmi": ("bmi", "body mass")}
-
-
-def _pct(sex: str, age: float, measure: str, value: float | None) -> float | None:
-    if value is None or not 0 <= age <= gr.MAX_AGE_M:
-        return None
-    try:
-        return gr.compute_zscore(sex, age, measure, value)["percentile"]
-    except gr.GrowthRefError:
-        return None
-
-
-def _ok(stated: float, side: str | None, actual: float) -> bool:
-    side = (side or "").lower()
-    side = "below" if side in ("under", "less than", "lower than", "beneath") else "above" if side and side != "below" else side
-    if side == "above":
-        return actual > stated - TOL_SIDE
-    if side == "below":
-        return actual < stated + TOL_SIDE
-    return abs(actual - stated) <= TOL_POINT
 
 
 def task_sex(tasks: dict, r: dict) -> str:
@@ -83,58 +55,6 @@ def _value(sex: str, age: float, measure: str, z: float) -> float | None:
         return gr.value_from_zscore(sex, age, measure, max(-4.0, min(4.0, z)))["value"]
     except gr.GrowthRefError:
         return None
-
-
-def candidates(task, preds: dict) -> dict[str, list[float]]:
-    """measure -> the child's current and forecast percentiles. preds: {(target_age, measure): value}."""
-    out = {m: [] for m in ("height", "weight", "bmi")}
-    last = {}
-    for r in task.history:
-        for m, key in gr.MEASURE_KEY.items():
-            if r.get(key):
-                last[m] = (r["age_months"], r[key])
-    for m, (a, v) in last.items():
-        out[m].append(_pct(task.sex, a, m, v))
-    lh, lw = task.history[-1].get("height_cm"), task.history[-1].get("weight_kg")
-    if lh and lw and task.history[-1]["age_months"] >= gr.SWITCH_AGE_M:
-        out["bmi"].append(_pct(task.sex, task.history[-1]["age_months"], "bmi", gr.bmi(lh, lw)))
-    for t in task.target_ages:
-        h, w = preds.get((t, "height")), preds.get((t, "weight"))
-        out["height"].append(_pct(task.sex, t, "height", h))
-        out["weight"].append(_pct(task.sex, t, "weight", w))
-        if h and w and t >= gr.SWITCH_AGE_M:
-            out["bmi"].append(_pct(task.sex, t, "bmi", gr.bmi(h, w)))
-    return {m: [p for p in v if p is not None] for m, v in out.items()}
-
-
-def check_explanation(text: str, task, preds: dict) -> list[dict]:
-    """Every percentile claim in the text with its verdict."""
-    cands = candidates(task, preds)
-    ages = [task.history[-1]["age_months"], *task.target_ages]
-    claims = []
-    for sent in SENT.split(text or ""):
-        used = []
-        for m in ATTACHED.finditer(sent):
-            value, unit, side, stated = float(m.group(1)), m.group(2).lower(), m.group(3), float(m.group(4))
-            measure = "height" if unit == "cm" else "weight"
-            actual = [p for a in ages if (p := _pct(task.sex, a, measure, value)) is not None]
-            claims.append({"kind": "value", "text": m.group(0), "ok": any(_ok(stated, side, p) for p in actual)})
-            used.append(m.span())
-        named = [k for k, words in MEASURE_WORDS.items() if any(w in sent.lower() for w in words)]
-        pool = [p for k in (named or cands) for p in cands.get(k, [])]
-        for m in RANGE.finditer(sent):
-            if any(a <= m.start() < b for a, b in used):
-                continue
-            lo, hi = sorted((float(m.group(1)), float(m.group(2))))
-            claims.append({"kind": "range", "text": m.group(0),
-                           "ok": any(lo - TOL_SIDE <= p <= hi + TOL_SIDE for p in pool)})
-            used.append(m.span())
-        for m in FREE.finditer(sent):
-            if any(a <= m.start() < b for a, b in used):
-                continue
-            claims.append({"kind": "free", "text": m.group(0),
-                           "ok": any(_ok(float(m.group(2)), m.group(1), p) for p in pool)})
-    return claims
 
 
 def load(sources: list[str]) -> tuple[list[dict], list[dict]]:

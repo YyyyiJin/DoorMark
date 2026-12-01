@@ -101,6 +101,8 @@ The numbers and the per-band methods above are placeholders, not results; for De
 | Implausible jump since the last visit (often a typo or wrong unit) | `check_growth_flags` with the previous visit runs on entry; the app asks "is this right?" before saving | Measurement form and chat | Should |
 | Child far outside the reference (below 0.1th or above 99.9th percentile) | No forecast range shown; a note suggests talking to a doctor | Forecast card | Should |
 | Ages past the reference (over 20 years) | Already rejected; keep the clear message | Form, forecast | Done |
+| Percentile stated wrongly in the agent's explanation (22% of tier 2 explanations on the dev pilot) | `agents/output_checks.py` checks every percentile claim against `growth_ref.py`; the card marks unsupported ones and says the numbers are checked separately | Research view | Done |
+| Agent moves the child far off their line (about 3x too far on the dev pilot) | Moves beyond 0.5 SD from keep\_z are pulled back to 0.5 SD and the card says so; app only, the study's tiers stay uncapped. On dev this cut tier 2's height error from 1.77 to 1.65 cm (keep\_z 1.22) | Research view | Done |
 
 ## Validation gate
 

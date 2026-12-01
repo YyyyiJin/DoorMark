@@ -95,7 +95,9 @@ def _forecast(args: dict) -> dict:
         method = "keep_z"
         fc = baseline_forecast("keep_z", sex, recs, targets)
     rng, note, evid = rec.ranges(cfg, method, last, fc["predictions"], extreme=rec.extreme_measures(sex, recs))
-    return {"method": method, "predictions": fc["predictions"], "ranges": rng, "range_note": note,
+    shown = [{**p, **{k: round(p[k], nd) for k, nd in (("height_cm", 1), ("weight_kg", 2)) if p.get(k) is not None}}
+             for p in fc["predictions"]]   # a client shows these as they are: no 13-digit centimetres
+    return {"method": method, "predictions": shown, "ranges": rng, "range_note": note,
             "range_evidence": evid, "summary": rec.explain(args.get("name") or "The child", sex, recs,
                                                            fc["predictions"], method),
             "note": "Information, not a diagnosis; ranges describe past errors in the Berkeley Growth Study."}

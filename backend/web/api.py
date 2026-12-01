@@ -17,6 +17,7 @@ from agents.providers import ollama_digest
 from evaluation import stat_baseline as SB
 from growth.baselines import baseline_forecast
 from agents.error_codes import user_message
+from agents import output_checks as OC
 from web import recommendation as rec
 from web.storage import DAYS_PER_MONTH, age_months, child_records, db, owned_child, owned_record
 
@@ -225,8 +226,16 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
         res = make_agent(tier=tier, use_fallbacks=True, thinking=APP_THINKING).forecast(child["sex"], history, targets, language="English")
         out["provenance"] = {**provenance(), "served_model": res.served_model}
         if res.valid:
-            out.update(method=method, predictions=res.predictions, explanation=res.explanation,
-                       tool_calls=res.tool_calls, served_model=res.served_model)
+            # code checks on the agent's answer (agents/output_checks.py): percentile claims in its explanation, and in
+            # the research view a cap on how far it moves the child off their line (the study's tiers stay uncapped,
+            # so the recommended forecast, if it is ever an agent, is served as it was measured)
+            preds, capped = res.predictions, None
+            if f.method == "agent":
+                preds, changes = OC.limit_moves(child["sex"], history, preds)
+                capped = {"limit_z": OC.MOVE_LIMIT_Z, "changes": changes}
+            out.update(method=method, predictions=preds, explanation=res.explanation,
+                       tool_calls=res.tool_calls, served_model=res.served_model, move_limit=capped,
+                       explanation_check=OC.explanation_report(res.explanation, child["sex"], history, res.predictions))
         else:
             out["notice"] = FALLBACK_NOTICE.format(reason=f"the agent did not return a valid forecast ({user_message(res.error)})")
     if out["predictions"] is None:

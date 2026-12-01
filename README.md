@@ -175,6 +175,9 @@ Desktop or Claude Code can use them: z-scores and percentiles, centile curves, g
 {"mcpServers": {"tinytrend": {"command": "<repo>/.venv/bin/python", "args": ["<repo>/backend/mcp_server.py"]}}}
 ```
 
+Checked end to end with the official MCP Python SDK client (`mcp` 2.3.0, protocol 2025-06-18): all six tools list and
+answer, and bad input (an age past 240 months, an unknown tool) comes back as a tool error, not a crash.
+
 ### Tests
 
 ```bash
