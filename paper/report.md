@@ -10,9 +10,9 @@ DRAFT STATUS. Baseline, ridge_z and control numbers below are real (held-out tes
 Every number for the LLM agent is a slot like {{mae:agent_tier2:height:12}}, filled by code. To fill them in:
   1. finish the test run (README, "Reproduce the final results"): run_strategies.py on both Macs, then
      merge_runs.py into results/qwen3-8b_final/main.jsonl (and calc.jsonl for Study B)
-  2. python scripts/paper_results.py --run qwen3-8b_final   (paper/tables.md, numbers.json, Figures 1-3;
+  2. python scripts/paper_results.py --run qwen3-8b_final   (paper/tables.md, numbers.json, Figures 1-4;
      numbers.json "primary" holds H1 and H2)
-     python scripts/calc_report.py --run qwen3-8b_final     (paper/calc_tables.md, calc_numbers.json, Figure 4; H3)
+     python scripts/calc_report.py --run qwen3-8b_final     (paper/calc_tables.md, calc_numbers.json, Figure 5; H3)
   3. python scripts/fill_numbers.py --sheet                (lists every slot with its value; build_paper.py fills
      them, so no number is typed by hand). Then write the [[TBD ...]] sentences and pick the matching [[CHOOSE ONE]]
      option in Results and Discussion (delete the ones that did not happen).
@@ -48,7 +48,7 @@ Pediatricians judge growth on WHO (0–2 y) and CDC (2–20 y) charts, and paren
 ## 3. Controls
 
 1. **Positive (tools are correct).** The WHO median length of a 12-month-old boy returns z = 0.000, the 97th centile 80.2 cm as published, and z → value → z round-trips within 10⁻¹³. **Passed.**
-2. **Negative (the evaluation can fail).** Each task gets another same-sex child's history at the same cutoff. Keep-percentile's 12-month height MAE rises from 1.09 to **6.79 cm** [6.27, 7.35] (Table 3). **Passed for the baselines.** Agent tier 2, on a fixed 30-child subset: {{ctl:shuffled:agent_tier2:height:12}} cm. An agent that does not degrade similarly is ignoring the history (population medians, or recall of the public data).
+2. **Negative (the evaluation can fail).** Each task gets another same-sex child's history at the same cutoff. Keep-percentile's 12-month height MAE rises from 1.09 to **6.79 cm** [6.27, 7.35] (Table 3, Figure 4). **Passed for the baselines.** Agent tier 2, on a fixed 30-child subset: {{ctl:shuffled:agent_tier2:height:12}} cm. An agent that does not degrade similarly is ignoring the history (population medians, or recall of the public data).
 3. **Robustness (noise).** Noise (SD 1 cm, 0.3 kg) on the visible history only: keep-percentile 1.09 → 1.41 cm, z-trend 1.20 → 1.84 cm, since a slope amplifies one bad visit. Agent tier 2: {{ctl:noise:agent_tier2:height:12}} cm.
 4. **Known artifact (24-month switch).** Carrying a z-score across the WHO→CDC switch makes keep-percentile under-predict 6-month height by **−1.40 cm** (MAE 1.71 vs 0.80 cm). Agent tiers 0/2 bias: {{ctlbias:crossing:agent_tier0:height:6}} / {{ctlbias:crossing:agent_tier2:height:6}} cm.
 
@@ -65,7 +65,7 @@ Tiers 1/2 made {{tools:agent_tier1}} / {{tools:agent_tier2}} tool calls per task
 
 **The statistical baseline.** `ridge_z` is more accurate than keep-percentile for 6-month height (−0.08 cm [−0.11, −0.05]) and for weight at both horizons (−0.11 and −0.09 kg), but slightly worse for 12-month height (+0.05 cm [+0.02, +0.08]): a few lines of statistics on the recent z trend already capture some of what keep-percentile misses.
 
-**Study B (Table 5, Figure 4).** Silent-failure rate, no tools: {{calc:calc_tier0:silent_failure}} %; with the calculator: {{calc:calc_tier1:silent_failure}} %; H3 difference {{h3:d}} points [{{h3:lo}}, {{h3:hi}}]. [[TBD: which traps fail most, from the label counts, e.g. units read as centimetres, a z given for an age past 20 years.]]
+**Study B (Table 5, Figure 5).** Silent-failure rate, no tools: {{calc:calc_tier0:silent_failure}} %; with the calculator: {{calc:calc_tier1:silent_failure}} %; H3 difference {{h3:d}} points [{{h3:lo}}, {{h3:hi}}]. [[TBD: which traps fail most, from the label counts, e.g. units read as centimetres, a z given for an age past 20 years.]]
 
 ## 5. Discussion
 
@@ -79,7 +79,7 @@ Tiers 1/2 made {{tools:agent_tier1}} / {{tools:agent_tier2}} tool calls per task
 
 **Next steps.** Velocity-centile tools for puberty ages, a modern cohort, and scoring the parent-facing explanations.
 
-**Reproducibility.** Code, tests and the notebook are at github.com/YyyyiJin/tinytrend; dependencies are pinned in `requirements.txt`, and the data files are not committed: `backend/data_prep.py` downloads Berkeley from a pinned commit, builds the LMS tables, and checks both against fixed SHA-256 checksums. Every random step is seeded (split hash, bootstrap seed 0, noise seed 1, shuffle seed 2). `notebooks/evaluation.ipynb` produces the agent runs; `scripts/paper_results.py` produces every number, table and figure in this report from those runs. Figures 1–3 come from that script and Figure 4 from `scripts/calc_report.py`.
+**Reproducibility.** Code, tests and the notebook are at github.com/YyyyiJin/tinytrend; dependencies are pinned in `requirements.txt`, and the data files are not committed: `backend/data_prep.py` downloads Berkeley from a pinned commit, builds the LMS tables, and checks both against fixed SHA-256 checksums. Every random step is seeded (split hash, bootstrap seed 0, noise seed 1, shuffle seed 2). `notebooks/evaluation.ipynb` produces the agent runs; `scripts/paper_results.py` produces every number, table and figure in this report from those runs. Figures 1–4 correspond one-to-one to that script.
 
 ## References
 
@@ -101,4 +101,6 @@ TABLES_PLACEHOLDER
 
 ![**Figure 3.** 12-month MAE by age at cutoff. Errors peak in infancy and early puberty, where children cross centile lines.](figures/fig3_mae_by_age.png)
 
-![**Figure 4.** Study B: silent failures (a wrong answer with no warning) and z-score error by method, on clean and trap items. Baselines: always z = 0, and the exact formula on the raw input.](figures/fig4_calc.png)
+![**Figure 4.** Controls, 12-month height MAE: own history, history with measurement noise (SD 1 cm), and another child's history (negative control).](figures/fig4_controls.png)
+
+![**Figure 5.** Study B: silent failures (a wrong answer with no warning) and z-score error by method, on clean and trap items. Baselines: always z = 0, and the exact formula on the raw input.](figures/fig5_calc.png)

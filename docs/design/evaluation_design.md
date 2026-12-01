@@ -246,7 +246,7 @@ Runs write JSONL rows; one script turns a run folder into every table, number an
 
 **Required script changes before the test run:** (1) a merge step that combines per-method and per-shard files into `main.jsonl` and the agent logs, with the key and coverage checks above; (2) `paper_results.py` must include tier 3, `ridge_z` and the chosen `strat_*` method (today it keeps only methods starting with `agent` and only tiers 0-2); (3) each file is matched to its own children, so controls on the 30-child subset compare identical targets. All three are tested by a dry run on the dev pilot and screen files before any test compute is spent.
 
-**New figure:** Figure 4 for Study B (the controls figure left the report for the 4-figure limit; Table 3 keeps its numbers): silent-failure rate and z MAE by tier, clean vs trap, from `calc.jsonl`. One script per figure, as the course requires.
+**New figure:** Figure 5 (or a table) for Study B: silent-failure rate and z MAE by tier, clean vs trap, from `calc.jsonl`. One script per figure, as the course requires.
 
 ## Validity
 
