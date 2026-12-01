@@ -41,6 +41,8 @@ def main():
     md = re.sub(r"<!--.*?-->", "", md, flags=re.S)
     tables = (P / "tables.md").read_text() if (P / "tables.md").exists() else "(run scripts/paper_results.py)"
     tables = re.sub(r"<!--.*?-->", "", tables, flags=re.S)
+    if (P / "calc_tables.md").exists():   # Study B, from scripts/calc_report.py
+        tables += "\n\n" + (P / "calc_tables.md").read_text()
     md = md.replace("TABLES_PLACEHOLDER", tables)
     (P / "_work").mkdir(exist_ok=True)
     src = P / "_work" / "report_full.md"
