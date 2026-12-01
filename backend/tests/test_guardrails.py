@@ -77,3 +77,23 @@ def test_no_range_for_values_beyond_the_reference_and_chat_quotes_the_card():
             assert out["method"] == "keep_z" and out["predictions"] == r["predictions"] and out["summary"].startswith("Tom")
         finally:
             os.environ.pop("TINYTREND_RECOMMENDATION", None)
+
+
+def test_extreme_confirmed_measurement_returns_a_forecast_validation_error(tmp_path, monkeypatch):
+    mod = _fresh_app(tmp_path)
+    monkeypatch.setenv("TINYTREND_RECOMMENDATION", str(tmp_path / "missing.json"))
+    monkeypatch.setattr("web.api.has_credentials", lambda: False)
+    with TestClient(mod.app, raise_server_exceptions=False) as client:
+        assert client.post("/api/auth/signup", json={"username": "ann", "password": "secret-pass"}).status_code == 200
+        kid = client.post("/api/children", json={"name": "Emma", "sex": "female", "birth_date": "2020-01-01"}).json()
+        url = f"/api/children/{kid['id']}"
+        assert client.post(f"{url}/records", json={"date": "2024-01-01", "height_cm": 101,
+                                                  "weight_kg": 15}).status_code == 200
+        saved = client.post(f"{url}/records", json={"date": "2024-02-01", "height_cm": 45, "confirm": True})
+        assert saved.status_code == 200
+
+        for method in ("recommended", "keep_z", "agent"):
+            response = client.post(f"{url}/forecast", json={"method": method})
+            assert response.status_code == 422
+            assert "outside the supported forecast range" in response.json()["detail"]
+        assert client.get(f"{url}/records").json()[-1]["height_cm"] == 45

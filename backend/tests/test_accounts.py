@@ -4,6 +4,8 @@ import os
 import sys
 import tempfile
 
+import pytest
+from pydantic import ValidationError
 from starlette.testclient import TestClient
 
 
@@ -94,3 +96,31 @@ def test_edit_account_child_and_records():
         assert (recs[0]["date"], recs[0]["height_cm"], recs[0]["weight_kg"]) == ("2023-02-01", 96.5, 14.2)
         assert b.put(f"/api/records/{rec['id']}", json={"date": "2023-02-01", "height_cm": 50.0}).status_code == 404
         assert a.put(f"/api/records/{rec['id']}", json={"date": "2019-01-01", "height_cm": 50.0}).status_code == 422
+
+
+def test_child_name_is_trimmed_before_validation():
+    from web.api import ChildIn
+
+    fields = {"sex": "female", "birth_date": "2020-01-01"}
+    with pytest.raises(ValidationError, match="at least 1"):
+        ChildIn(name="   ", **fields)
+
+    assert ChildIn(name="  Emma  ", **fields).name == "Emma"
+
+
+def test_blank_name_cannot_replace_a_child_name(tmp_path):
+    app = _fresh_app(tmp_path)
+    with TestClient(app.app) as client:
+        assert client.post("/api/auth/signup", json={"username": "ann", "password": "secret-pass"}).status_code == 200
+        fields = {"sex": "female", "birth_date": "2020-01-01"}
+        created = client.post("/api/children", json={**fields, "name": "Emma"})
+        assert created.status_code == 200
+        child = created.json()
+
+        for response in (
+            client.post("/api/children", json={**fields, "name": "   "}),
+            client.put(f"/api/children/{child['id']}", json={**fields, "name": "   "}),
+        ):
+            assert response.status_code == 422
+            assert response.json()["detail"][0]["loc"] == ["body", "name"]
+        assert client.get("/api/children").json() == [child]

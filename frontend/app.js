@@ -427,10 +427,13 @@ function renderForecast() {
       <div class="pred-date">${fmtDate(ageToDate(age))} <span>· age ${fmtAge(age)}</span></div>
       ${solo ? soloBody(i) + "</div>" : ""}${solo ? "" : `<table class="pred-table"><tbody>${rows.map((m) => `<tr><td><span class="dot" style="background:${m.color}"></span>${name(m)}</td>${cell(m, i)}</tr>`).join("")}</tbody></table></div>`}`;
   };
-  const details = rows.filter((m) => state.forecasts[m.id].status !== "working" && (m.agent || state.forecasts[m.id].result?.notice))
+  const details = rows.filter((m) => {
+    const f = state.forecasts[m.id];
+    return f.status === "failed" || (f.status === "ok" && (m.agent || f.result.notice));
+  })
     .map((m) => {
       const f = state.forecasts[m.id], r = f.result;
-      if (f.status === "failed") return `<details><summary><span class="dot" style="background:${m.color}"></span>${m.label}: failed</summary><p class="notice" data-t="${m.id}"></p></details>`;
+      if (f.status === "failed") return `<details open><summary><span class="dot" style="background:${m.color}"></span>${m.label}: failed</summary><p class="notice" data-t="${m.id}"></p></details>`;
       const tools = r.tool_calls?.length ? `${r.tool_calls.length} tool calls (${[...new Set(r.tool_calls.map((t) => t.name))].join(", ")})` : "no tool calls";
       const cats = r.predictions.map((p, i) => `${i ? "12" : "6"} mo: height ${CAT[p.height_category] ?? "–"}, BMI ${CAT[p.bmi_category] ?? "–"}`).join(" · ");
       const pv = r.provenance;

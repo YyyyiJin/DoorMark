@@ -5,10 +5,10 @@ import json
 from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from growth import growth_ref as gr
 from web.accounts import current_user
@@ -30,7 +30,7 @@ router = APIRouter()
 
 
 class ChildIn(BaseModel):
-    name: str = Field(min_length=1, max_length=40)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
     sex: Literal["male", "female"]
     birth_date: date
 
@@ -75,7 +75,7 @@ def list_children(user=Depends(current_user)):
 def create_child(c: ChildIn, user=Depends(current_user)):
     with closing(db()) as con, con:
         cur = con.execute("INSERT INTO children (name, sex, birth_date, user_id) VALUES (?,?,?,?)",
-                          (c.name.strip(), c.sex, c.birth_date.isoformat(), user["id"]))
+                          (c.name, c.sex, c.birth_date.isoformat(), user["id"]))
         return dict(owned_child(con, cur.lastrowid, user))
 
 
@@ -94,7 +94,7 @@ def update_child(cid: int, c: ChildIn, user=Depends(current_user)):
         for (d,) in con.execute("SELECT date FROM records WHERE child_id = ?", (cid,)):
             _check_age(c.birth_date.isoformat(), d)
         con.execute("UPDATE children SET name = ?, sex = ?, birth_date = ? WHERE id = ?",
-                    (c.name.strip(), c.sex, c.birth_date.isoformat(), cid))
+                    (c.name, c.sex, c.birth_date.isoformat(), cid))
         return dict(owned_child(con, cid, user))
 
 
@@ -185,7 +185,18 @@ def _ridge(sex: str, history: list[dict], targets: list[float], cfg: dict | None
 
 
 _cache_ridge: dict = {}
-NON_AI = {"keep_z": lambda sex, h, t, cfg: baseline_forecast("keep_z", sex, h, t), "ridge_z": _ridge}
+
+
+def _keep_percentile(sex: str, history: list[dict], targets: list[float]) -> dict:
+    try:
+        return baseline_forecast("keep_z", sex, history, targets)
+    except gr.GrowthRefError as exc:
+        raise HTTPException(
+            422, "A measurement is outside the supported forecast range. Check the child's height and weight."
+        ) from exc
+
+
+NON_AI = {"keep_z": lambda sex, h, t, cfg: _keep_percentile(sex, h, t), "ridge_z": _ridge}
 
 
 def _agent_tier(method: str) -> int | None:
@@ -239,7 +250,7 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
         else:
             out["notice"] = FALLBACK_NOTICE.format(reason=f"the agent did not return a valid forecast ({user_message(res.error)})")
     if out["predictions"] is None:
-        out["predictions"] = baseline_forecast("keep_z", child["sex"], history, targets)["predictions"]
+        out["predictions"] = _keep_percentile(child["sex"], history, targets)["predictions"]
 
     if f.method == "recommended":
         rng, note, evid = rec.ranges(cfg, out["method"], last_age, out["predictions"], out["provenance"],
