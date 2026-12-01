@@ -1,0 +1,9 @@
+[run]
+branch = true
+parallel = true
+patch = subprocess
+source_dirs =
+    backend
+    scripts
+omit =
+    */tests/*

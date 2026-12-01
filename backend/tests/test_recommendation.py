@@ -6,6 +6,8 @@ import tempfile
 import pytest
 from starlette.testclient import TestClient
 
+from agents.agent import AgentResult
+from agents.error_codes import NO_SUBMIT, run_error
 from evaluation import recommend as R
 from evaluation import stat_baseline as SB
 from evaluation.task_sets import main_tasks
@@ -77,6 +79,20 @@ def test_ranges_only_for_the_configured_method_and_studied_ages():
     assert rec.ranges(ai, "agent_tier2", 120.0, preds, {"model": "qwen3:8b", "digest": "500a1f067a9f"})[0]
 
 
+def test_ranges_stop_at_the_who_cdc_boundary_even_when_the_band_has_enough_data():
+    cfg = {**CFG, "bands": R.bands_config("keep_z", _rows(1, cutoff=18, horizon=6))}
+    assert cfg["bands"][0]["range"]["height"]["6"]["n"] == 36
+    # A forecast just before 24 months can use the band, but one at exactly 24 months crosses the reference.
+    inside = [{"target_age_months": 23.99, "height_cm": 85.0, "weight_kg": None}]
+    crosses = [{"target_age_months": 24.0, "height_cm": 85.0, "weight_kg": None}]
+
+    ranges, _, _ = rec.ranges(cfg, "keep_z", 17.99, inside)
+    assert ranges[0]["height_cm"] == [86.0, 86.0]
+    ranges, why, evidence = rec.ranges(cfg, "keep_z", 18.0, crosses)
+    assert ranges is None and evidence is None
+    assert "comparable study forecasts" in why
+
+
 def test_template_explanation_names_the_child():
     recs = [{"age_months": 120.0, "height_cm": 140.0, "weight_kg": 33.0}]
     preds = [{"target_age_months": 132.0, "height_cm": 146.0, "weight_kg": 36.0}]
@@ -120,3 +136,40 @@ def test_forecast_endpoint_recommended_and_research_methods():
             assert ridge["method"] == "ridge_z" and ridge["predictions"][0]["height_cm"] != keep["predictions"][0]["height_cm"]
         finally:
             os.environ.pop("TINYTREND_RECOMMENDATION", None)
+
+
+@pytest.mark.parametrize("model_available", [False, True])
+def test_recommended_agent_fallback_has_no_agent_error_range(tmp_path, monkeypatch, model_available):
+    mod = _fresh_app(tmp_path)
+    config = tmp_path / "recommendation.json"
+    config.write_text(json.dumps({**CFG, "method": "agent_tier2"}))
+    monkeypatch.setenv("TINYTREND_RECOMMENDATION", str(config))
+    monkeypatch.setattr(mod.api, "has_credentials", lambda: model_available)
+
+    class InvalidAgent:
+        def forecast(self, *args, **kwargs):
+            return AgentResult(valid=False, error=run_error(NO_SUBMIT), served_model="fake")
+
+    def make_agent(**kwargs):
+        assert model_available, "An unavailable model should not be called"
+        return InvalidAgent()
+
+    monkeypatch.setattr(mod.api, "make_agent", make_agent)
+    monkeypatch.setattr(mod.api, "provenance", lambda: {"model": "fake"})
+    with TestClient(mod.app) as client:
+        assert client.post("/api/auth/signup", json={"username": "ann", "password": "secret-pass"}).status_code == 200
+        created = client.post("/api/children", json={"name": "Emma", "sex": "female", "birth_date": "2014-01-01"})
+        assert created.status_code == 200
+        child = f"/api/children/{created.json()['id']}"
+        assert client.post(f"{child}/records", json={"date": "2024-01-01", "height_cm": 138.5,
+                                                    "weight_kg": 32.0}).status_code == 200
+        fallback = client.post(f"{child}/forecast", json={})
+        keep = client.post(f"{child}/forecast", json={"method": "keep_z"})
+
+    assert fallback.status_code == keep.status_code == 200
+    result = fallback.json()
+    assert result["method"] == "keep_z" and result["predictions"] == keep.json()["predictions"]
+    assert result["ranges"] is None
+    assert "recommended method did not produce this forecast" in result["range_note"]
+    reason = "did not return a valid forecast" if model_available else "no model available"
+    assert reason in result["notice"]
