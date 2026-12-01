@@ -44,6 +44,11 @@ def main():
     if (P / "calc_tables.md").exists():   # Study B, from scripts/calc_report.py
         tables += "\n\n" + (P / "calc_tables.md").read_text()
     md = md.replace("TABLES_PLACEHOLDER", tables)
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from fill_numbers import fill, load   # {{slots}} -> numbers from the result files
+    md, missing = fill(md, *load(P))
+    if missing:
+        print(f"{len(missing)} number slots still missing (shown highlighted): {', '.join(missing[:6])}...")
     (P / "_work").mkdir(exist_ok=True)
     src = P / "_work" / "report_full.md"
     src.write_text(md)

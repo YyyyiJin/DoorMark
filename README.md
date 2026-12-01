@@ -154,7 +154,9 @@ for t in calc0 calc1; do                                              # Study B,
   python scripts/run_strategies.py --method $t --tasks test --run qwen3-8b_final/parts/calc
 done
 python scripts/merge_runs.py --from results/qwen3-8b_final/parts/calc --into results/qwen3-8b_final/calc.jsonl --tasks test
-python scripts/calc_report.py --run qwen3-8b_final                    # Study B table, H3, Figure 5
+python scripts/calc_report.py --run qwen3-8b_final                    # Study B table, H3, Figure 4
+python scripts/fill_numbers.py --sheet                                 # every report number slot with its value
+python scripts/build_paper.py                                          # paper/report.pdf, slots filled by code
 
 python scripts/make_recommendation.py                                 # the app's method and error ranges
 ```
