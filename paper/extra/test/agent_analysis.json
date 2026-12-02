@@ -1,0 +1,307 @@
+{
+ "sources": [
+  "main.jsonl"
+ ],
+ "methods": {
+  "agent_tier0": {
+   "explanations": {
+    "n": 791,
+    "with_percentile_claims": 262,
+    "claims": 342,
+    "unsupported_claims": 155,
+    "explanations_with_unsupported": 132,
+    "examples": [
+     {
+      "task_id": "203@4y",
+      "claim": "above the 97th percentile"
+     },
+     {
+      "task_id": "206@4y",
+      "claim": "97th percentile"
+     },
+     {
+      "task_id": "206@14y",
+      "claim": "97th percentile"
+     },
+     {
+      "task_id": "206@12y",
+      "claim": "above the 97th percentile"
+     },
+     {
+      "task_id": "266@1.25y",
+      "claim": "14.3 kg (85th percentile"
+     }
+    ],
+    "by_kind": {
+     "value": [
+      45,
+      29
+     ],
+     "range": [
+      42,
+      3
+     ],
+     "free": [
+      255,
+      123
+     ]
+    }
+   },
+   "moves": {
+    "values": 2566,
+    "corr": 0.3109479294658618,
+    "slope": 0.1891562996842661,
+    "big_moves": 449,
+    "big_share": 0.17498051441932969,
+    "big_direction_right": 0.6614699331848553,
+    "big_err_agent": 3.769053497942387,
+    "big_err_keep": 1.5044827835818368,
+    "small_err_agent": 1.0474134615384618,
+    "small_err_keep": 0.8283427992122527
+   },
+   "cost": {
+    "forecasts": 791,
+    "median_turns": 1.0,
+    "mean_tool_calls": 0.0,
+    "median_output_tokens": 2257.0,
+    "median_input_tokens": 894.0,
+    "median_seconds": 105.53,
+    "height_mae": 1.5628916601714733
+   },
+   "calibrated": {
+    "shrink": 0.35,
+    "height_mae_agent": 1.5628916601714733,
+    "height_mae_calibrated": 0.9780446433781114,
+    "height_mae_keep_z": 0.9564036068520103,
+    "weight_mae_agent": 1.4467186282151208,
+    "weight_mae_calibrated": 1.0844035551573028,
+    "weight_mae_keep_z": 1.1067820531691883
+   }
+  },
+  "agent_tier1": {
+   "explanations": {
+    "n": 790,
+    "with_percentile_claims": 451,
+    "claims": 1009,
+    "unsupported_claims": 104,
+    "explanations_with_unsupported": 74,
+    "examples": [
+     {
+      "task_id": "206@7y",
+      "claim": "125.5 cm (95th percentile"
+     },
+     {
+      "task_id": "266@10y",
+      "claim": "50th percentile"
+     },
+     {
+      "task_id": "266@12y",
+      "claim": "59th percentile"
+     },
+     {
+      "task_id": "272@1.25y",
+      "claim": "50th percentile"
+     },
+     {
+      "task_id": "272@10y",
+      "claim": "157.7 cm (75th percentile"
+     }
+    ],
+    "by_kind": {
+     "value": [
+      597,
+      49
+     ],
+     "range": [
+      49,
+      0
+     ],
+     "free": [
+      363,
+      55
+     ]
+    }
+   },
+   "moves": {
+    "values": 2562,
+    "corr": 0.11420072097144009,
+    "slope": 0.09161511871814905,
+    "big_moves": 491,
+    "big_share": 0.1916471506635441,
+    "big_direction_right": 0.5865580448065173,
+    "big_err_agent": 4.886237918215614,
+    "big_err_keep": 1.3021628198578759,
+    "small_err_agent": 1.1489802371541502,
+    "small_err_keep": 0.86575814955005
+   },
+   "cost": {
+    "forecasts": 791,
+    "median_turns": 1.0,
+    "mean_tool_calls": 2.8672566371681416,
+    "median_output_tokens": 3441.0,
+    "median_input_tokens": 1461.0,
+    "median_seconds": 172.25,
+    "height_mae": 1.9337751756440287
+   },
+   "calibrated": {
+    "shrink": 0.35,
+    "height_mae_agent": 1.9337751756440287,
+    "height_mae_calibrated": 1.1107488137580503,
+    "height_mae_keep_z": 0.95739972356473,
+    "weight_mae_agent": 2.1504363778298203,
+    "weight_mae_calibrated": 1.279061760045555,
+    "weight_mae_keep_z": 1.107066913739073
+   }
+  },
+  "agent_tier2": {
+   "explanations": {
+    "n": 791,
+    "with_percentile_claims": 629,
+    "claims": 1275,
+    "unsupported_claims": 222,
+    "explanations_with_unsupported": 162,
+    "examples": [
+     {
+      "task_id": "203@7y",
+      "claim": "26.4 kg (near the 50th percentile"
+     },
+     {
+      "task_id": "203@10y",
+      "claim": "97th percentile"
+     },
+     {
+      "task_id": "206@16y",
+      "claim": "182.5 cm tall (97th percentile"
+     },
+     {
+      "task_id": "224@4y",
+      "claim": "110 cm (near 50th percentile"
+     },
+     {
+      "task_id": "224@16y",
+      "claim": "exceeding the 97th percentile"
+     }
+    ],
+    "by_kind": {
+     "value": [
+      435,
+      101
+     ],
+     "range": [
+      156,
+      14
+     ],
+     "free": [
+      684,
+      107
+     ]
+    }
+   },
+   "moves": {
+    "values": 2566,
+    "corr": 0.15352067425090443,
+    "slope": 0.11453016326943025,
+    "big_moves": 436,
+    "big_share": 0.16991426344505067,
+    "big_direction_right": 0.5894495412844036,
+    "big_err_agent": 4.421414225941424,
+    "big_err_keep": 1.3004160706543624,
+    "small_err_agent": 1.204528735632184,
+    "small_err_keep": 0.877649795694192
+   },
+   "cost": {
+    "forecasts": 791,
+    "median_turns": 2.0,
+    "mean_tool_calls": 2.402022756005057,
+    "median_output_tokens": 3388.0,
+    "median_input_tokens": 4907.0,
+    "median_seconds": 177.84,
+    "height_mae": 1.8037770849571322
+   },
+   "calibrated": {
+    "shrink": 0.35,
+    "height_mae_agent": 1.8037770849571322,
+    "height_mae_calibrated": 1.0760190638051252,
+    "height_mae_keep_z": 0.9564036068520103,
+    "weight_mae_agent": 2.1038238503507407,
+    "weight_mae_calibrated": 1.2666005043287092,
+    "weight_mae_keep_z": 1.1067820531691883
+   }
+  },
+  "agent_tier3": {
+   "explanations": {
+    "n": 791,
+    "with_percentile_claims": 529,
+    "claims": 957,
+    "unsupported_claims": 227,
+    "explanations_with_unsupported": 161,
+    "examples": [
+     {
+      "task_id": "203@4y",
+      "claim": "50th percentile"
+     },
+     {
+      "task_id": "203@14y",
+      "claim": "165.4 cm (50th percentile"
+     },
+     {
+      "task_id": "206@7y",
+      "claim": "50th percentile"
+     },
+     {
+      "task_id": "266@1.25y",
+      "claim": "83.5 cm (50th percentile"
+     },
+     {
+      "task_id": "266@7y",
+      "claim": "125.6 cm (~5th percentile"
+     }
+    ],
+    "by_kind": {
+     "value": [
+      351,
+      100
+     ],
+     "range": [
+      82,
+      5
+     ],
+     "free": [
+      524,
+      122
+     ]
+    }
+   },
+   "moves": {
+    "values": 2566,
+    "corr": 0.2202853659135944,
+    "slope": 0.15692704428179272,
+    "big_moves": 462,
+    "big_share": 0.18004676539360873,
+    "big_direction_right": 0.6103896103896104,
+    "big_err_agent": 4.303047430830039,
+    "big_err_keep": 1.4014982919086563,
+    "small_err_agent": 1.0808349514563111,
+    "small_err_keep": 0.8470745240177078
+   },
+   "cost": {
+    "forecasts": 791,
+    "median_turns": 1.0,
+    "mean_tool_calls": 1.515802781289507,
+    "median_output_tokens": 2932.0,
+    "median_input_tokens": 1680.0,
+    "median_seconds": 144.4,
+    "height_mae": 1.7162361652377245
+   },
+   "calibrated": {
+    "shrink": 0.35,
+    "height_mae_agent": 1.7162361652377245,
+    "height_mae_calibrated": 1.041827475138155,
+    "height_mae_keep_z": 0.9564036068520103,
+    "weight_mae_agent": 1.8022829306313326,
+    "weight_mae_calibrated": 1.1863333075624838,
+    "weight_mae_keep_z": 1.1067820531691883
+   }
+  }
+ }
+}

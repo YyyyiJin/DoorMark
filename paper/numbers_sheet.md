@@ -1,0 +1,28 @@
+# Report numbers (from scripts/fill_numbers.py; do not edit by hand)
+
+| Slot | Value |
+|---|---|
+| `mae:agent_tier2:height:12` | 2.10 |
+| `ctl:shuffled:agent_tier2:height:12` | missing |
+| `ctl:noise:agent_tier2:height:12` | 2.61 |
+| `ctlbias:crossing:agent_tier0:height:6` | −0.55 |
+| `ctlbias:crossing:agent_tier2:height:6` | −0.62 |
+| `mae:agent_tier0:height:12` | 1.90 |
+| `mae:agent_tier0:weight:12` | 1.85 |
+| `invalid:agent_tier0` | 0.0 |
+| `mae:agent_tier1:height:12` | 2.17 |
+| `mae:agent_tier1:weight:12` | 2.43 |
+| `mae:agent_tier2:weight:12` | 2.40 |
+| `pair:agent_tier1:agent_tier0:height:12:d` | +0.28 |
+| `pair:agent_tier1:agent_tier0:height:12:lo` | +0.04 |
+| `pair:agent_tier1:agent_tier0:height:12:hi` | +0.50 |
+| `pair:agent_tier2:agent_tier1:height:12:d` | −0.07 |
+| `pair:agent_tier2:agent_tier1:height:12:lo` | −0.28 |
+| `pair:agent_tier2:agent_tier1:height:12:hi` | +0.13 |
+| `tools:agent_tier1` | 2.9 |
+| `tools:agent_tier2` | 2.4 |
+| `calc:calc_tier0:silent_failure` | 38.9 |
+| `calc:calc_tier1:silent_failure` | 1.7 |
+| `h3:d` | −37.2 |
+| `h3:lo` | −43.2 |
+| `h3:hi` | −31.3 |
