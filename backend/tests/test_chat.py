@@ -8,6 +8,8 @@ from types import SimpleNamespace as NS
 
 from starlette.testclient import TestClient
 
+from test_accounts import query_one
+
 
 def _fresh_app(tmp):
     os.environ["TINYTREND_DB"] = os.path.join(tmp, "app.db")
@@ -111,10 +113,10 @@ def test_chat_tools_are_per_account_and_validated():
     from agents import chat
     with tempfile.TemporaryDirectory() as tmp:
         mod, c, kid = _setup(tmp)
-        ann = mod.db().execute("SELECT * FROM users WHERE username='ann'").fetchone()
+        ann = query_one(mod, "SELECT * FROM users WHERE username='ann'")
         bob_c = TestClient(mod.app)
         bob_c.post("/api/auth/signup", json={"username": "bob", "password": "bob-pass-1"})
-        bob = mod.db().execute("SELECT * FROM users WHERE username='bob'").fetchone()
+        bob = query_one(mod, "SELECT * FROM users WHERE username='bob'")
         # bob's chat cannot see or change ann's child
         assert json.loads(chat.run_chat_tool("list_children", {}, bob)[0]) == {"children": []}
         text, err, action = chat.run_chat_tool("add_measurement", {"child_id": kid["id"], "date": "2023-01-01",
@@ -131,7 +133,7 @@ def test_chat_tools_are_per_account_and_validated():
         # a correction keeps the fields that were not given
         _, _, a = chat.run_chat_tool("add_measurement", {"child_id": kid["id"], "date": "2023-01-01",
                                                          "height": {"value": 95, "unit": "cm"}, "weight": {"value": 14, "unit": "kg"}}, ann)
-        rid = mod.db().execute("SELECT id FROM records").fetchone()[0]
+        rid = query_one(mod, "SELECT id FROM records")[0]
         text, err, a = chat.run_chat_tool("update_measurement", {"record_id": rid, "height": {"value": 95.5, "unit": "cm"}}, ann)
         assert not err and a["title"] == "Measurement updated"
         assert json.loads(text)["saved"]["weight_kg"] == 14
