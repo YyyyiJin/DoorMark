@@ -22,9 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from agents.tools import TOOL_SPECS, run_tool  # noqa: E402
-from evaluation import stat_baseline as SB  # noqa: E402
 from growth import growth_ref as gr  # noqa: E402
-from growth.baselines import baseline_forecast  # noqa: E402
 from web import recommendation as rec  # noqa: E402
 from web import units  # noqa: E402
 
@@ -84,22 +82,22 @@ def _forecast(args: dict) -> dict:
     if not any(r.get("height_cm") or r.get("weight_kg") for r in recs):
         raise ToolFailure("every measurement is empty: give height_cm or weight_kg")
     last = recs[-1]["age_months"]
-    targets = [round(last + 6, 2), round(last + 12, 2)]
-    if targets[-1] > gr.MAX_AGE_M:
+    targets = rec.forecast_targets(last)
+    if targets is None:
         raise ToolFailure("the forecast would go past 20 years, where the growth charts end")
+    # the app's recommended forecast (web/recommendation.py), except that the server runs no model: an AI method
+    # chosen by the config is answered with keep_z, which then carries no range, as on the card
     cfg = rec.load_config()
-    method = rec.recommended_method(cfg)
-    if method == SB.METHOD and rec.ridge_weights(cfg):
-        fc = SB.predict(rec.ridge_weights(cfg), sex, recs, targets)
-    else:   # keep_z, or an AI method the server does not run: the evaluated keep-percentile forecast
-        method = "keep_z"
-        fc = baseline_forecast("keep_z", sex, recs, targets)
-    rng, note, evid = rec.ranges(cfg, method, last, fc["predictions"], extreme=rec.extreme_measures(sex, recs))
+    method = rec.servable_method(cfg)
+    try:
+        method, fc, _ = rec.non_ai_forecast(method if method in rec.NON_AI else "keep_z", sex, recs, targets, cfg)
+    except gr.GrowthRefError as e:
+        raise ToolFailure(str(e))
+    card = rec.card(cfg, args.get("name") or "The child", sex, recs, method, last, fc["predictions"])
     shown = [{**p, **{k: round(p[k], nd) for k, nd in (("height_cm", 1), ("weight_kg", 2)) if p.get(k) is not None}}
              for p in fc["predictions"]]   # a client shows these as they are: no 13-digit centimetres
-    return {"method": method, "predictions": shown, "ranges": rng, "range_note": note,
-            "range_evidence": evid, "summary": rec.explain(args.get("name") or "The child", sex, recs,
-                                                           fc["predictions"], method),
+    return {"method": method, "predictions": shown,
+            **{k: card[k] for k in ("ranges", "range_note", "range_evidence", "summary")},
             "note": "Information, not a diagnosis; ranges describe past errors in the Berkeley Growth Study."}
 
 

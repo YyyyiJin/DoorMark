@@ -33,6 +33,7 @@ backend/
   growth/              growth curves and baselines, no LLM
     growth_ref.py      LMS z-score maths, WHO (0-24 m) / CDC (24-240 m) reference, centile curves, growth flags
     baselines.py       keep_z (main baseline), keep_z_mean3, z_trend
+    ridge.py           ridge_z forecasts from saved weights (the app, the MCP server and the evaluation use it)
   agents/              the LLM agents
     agent.py           forecast agent (written once, runs on any provider; outputs through a strict
                        `submit_forecast` tool)
@@ -44,12 +45,13 @@ backend/
     providers/         the one tool-use loop both agents run on (loop.py) and the Claude / Gemini / Ollama
                        backends (anthropic_backend.py, gemini_backend.py, ollama_backend.py)
   web/                 the app server's parts: storage.py (SQLite), accounts.py (log-in, sessions),
-                       api.py (children, measurements, forecasts), chat_api.py (chat tools)
+                       api.py (children, measurements, forecasts), chat_api.py (chat tools),
+                       recommendation.py (the recommended forecast, shared with the MCP server)
   evaluation/
     tasks.py           builds hidden-future forecasting tasks from Berkeley data, dev/test split, noise and
                        shuffled-history controls
     task_sets.py       named task sets (quick, screen, pilot, dev, test, crossing, control) and sharding by child
-    stat_baseline.py   ridge_z: ridge regression on recent z-scores, fitted on dev children
+    stat_baseline.py   ridge_z: fits the ridge regression on dev children and scores it
     calc_items.py, calc_scoring.py   Study B items with an exact answer key, and their scoring
     recommend.py       the app's method selection rule (dev only) and measured error ranges (test)
     runner.py          runs baselines / agent tiers, appends rows to JSONL (resumable)

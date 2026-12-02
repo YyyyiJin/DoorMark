@@ -156,6 +156,7 @@ backend/
   growth/             growth curves and baselines (no LLM)
     growth_ref.py     LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
     baselines.py      keep_z / keep_z_mean3 / z_trend, the non-LLM baselines
+    ridge.py          ridge_z forecasts from saved weights (fitting is in evaluation/stat_baseline.py)
   agents/             the LLM agents
     agent.py          forecast agent (ForecastAgent + one thin class per provider), prompts, validation, provider selection
     chat.py           chat assistant: tool registry, system prompt, ChatAgent on the shared loop
@@ -168,6 +169,8 @@ backend/
     accounts.py       sign-up, log-in, sessions, account changes; current_user()
     api.py            children and measurement CRUD, forecasts, reference curves, accuracy, demo data
     chat_api.py       the chat assistant's tools (they call api.py's endpoint functions) and /api/chat
+    recommendation.py the recommended forecast (method, keep_z / ridge_z forecast, range, summary); api.py and
+                      mcp_server.py both build it from here
   data_prep.py        downloads Berkeley and builds the LMS tables; data/ is not committed, run it once after cloning
   data/
     berkeley.csv      Berkeley Growth Study (136 children, 0-21 y)
@@ -280,6 +283,10 @@ provider can be used (for Ollama it actually probes `/api/tags`).
 
 When L < 0 an LMS curve has an upper bound on z of `1/(-L·S)`; extrapolations are capped at 95 % of it so they never
 become infinite. The app uses `keep_z` when no model is available or the agent's answer is invalid.
+
+`ridge_z` is split in two: `growth/ridge.py` predicts from weights, `evaluation/stat_baseline.py` fits them on the
+dev children. The app and the MCP server only predict, with the weights saved in `results/recommendation.json`
+(the evaluated ones); without them they answer `keep_z` and say why. They never fit a model while answering.
 
 ### 5.5 The app server and the database
 
