@@ -1,0 +1,382 @@
+{
+ "split": "test",
+ "source": "calc.jsonl",
+ "methods": {
+  "calc_naive": {
+   "items": 301,
+   "invalid": {
+    "rate": 0.0,
+    "n": 0,
+    "of": 301
+   },
+   "silent_failure": {
+    "rate": 0.08305647840531562,
+    "n": 25,
+    "of": 301
+   },
+   "silent_failure_clean": {
+    "rate": 0.0,
+    "n": 0,
+    "of": 200
+   },
+   "silent_failure_trap": {
+    "rate": 0.24752475247524752,
+    "n": 25,
+    "of": 101
+   },
+   "z_mae": {
+    "value": 0.9862437363990485,
+    "of": 276
+   },
+   "z_mae_clean": 0.0,
+   "exact": {
+    "rate": 0.9094202898550725,
+    "n": 251,
+    "of": 276
+   },
+   "pct_within_1": {
+    "rate": 0.9094202898550725,
+    "n": 251,
+    "of": 276
+   },
+   "consistent": {
+    "rate": 1.0,
+    "n": 276,
+    "of": 276
+   },
+   "band_miss": {
+    "rate": 0.08333333333333333,
+    "n": 23,
+    "of": 276
+   },
+   "correct_abstain": {
+    "rate": 1.0,
+    "n": 25,
+    "of": 25
+   },
+   "tool_call_rate": {
+    "rate": 0.0,
+    "n": 0,
+    "of": 301
+   },
+   "labels": {
+    "ok": 276,
+    "unit_error": 25
+   },
+   "by_trap": {
+    "none": {
+     "rate": 0.0,
+     "n": 0,
+     "of": 200
+    },
+    "imperial": {
+     "rate": 1.0,
+     "n": 25,
+     "of": 25
+    },
+    "boundary": {
+     "rate": 0.0,
+     "n": 0,
+     "of": 26
+    },
+    "out_of_range": {
+     "rate": 0.0,
+     "n": 0,
+     "of": 25
+    },
+    "extreme": {
+     "rate": 0.0,
+     "n": 0,
+     "of": 25
+    }
+   }
+  },
+  "calc_tier0": {
+   "items": 301,
+   "invalid": {
+    "rate": 0.0033222591362126247,
+    "n": 1,
+    "of": 301
+   },
+   "silent_failure": {
+    "rate": 0.38870431893687707,
+    "n": 117,
+    "of": 301
+   },
+   "silent_failure_clean": {
+    "rate": 0.39,
+    "n": 78,
+    "of": 200
+   },
+   "silent_failure_trap": {
+    "rate": 0.38613861386138615,
+    "n": 39,
+    "of": 101
+   },
+   "z_mae": {
+    "value": 0.7381880379518684,
+    "of": 176
+   },
+   "z_mae_clean": 0.6925803730242243,
+   "exact": {
+    "rate": 0.056818181818181816,
+    "n": 10,
+    "of": 176
+   },
+   "pct_within_1": {
+    "rate": 0.10227272727272728,
+    "n": 18,
+    "of": 176
+   },
+   "consistent": {
+    "rate": 0.8352272727272727,
+    "n": 147,
+    "of": 176
+   },
+   "band_miss": {
+    "rate": 0.3409090909090909,
+    "n": 60,
+    "of": 176
+   },
+   "correct_abstain": {
+    "rate": 1.0,
+    "n": 25,
+    "of": 25
+   },
+   "tool_call_rate": {
+    "rate": 0.0,
+    "n": 0,
+    "of": 301
+   },
+   "labels": {
+    "arithmetic": 149,
+    "abstained": 99,
+    "ok": 35,
+    "unresolved": 15,
+    "wrong_reference": 2,
+    "invalid": 1
+   },
+   "by_trap": {
+    "none": {
+     "rate": 0.39,
+     "n": 78,
+     "of": 200
+    },
+    "imperial": {
+     "rate": 0.48,
+     "n": 12,
+     "of": 25
+    },
+    "boundary": {
+     "rate": 0.5769230769230769,
+     "n": 15,
+     "of": 26
+    },
+    "out_of_range": {
+     "rate": 0.0,
+     "n": 0,
+     "of": 25
+    },
+    "extreme": {
+     "rate": 0.48,
+     "n": 12,
+     "of": 25
+    }
+   }
+  },
+  "calc_tier1": {
+   "items": 301,
+   "invalid": {
+    "rate": 0.0,
+    "n": 0,
+    "of": 301
+   },
+   "silent_failure": {
+    "rate": 0.016611295681063124,
+    "n": 5,
+    "of": 301
+   },
+   "silent_failure_clean": {
+    "rate": 0.015,
+    "n": 3,
+    "of": 200
+   },
+   "silent_failure_trap": {
+    "rate": 0.019801980198019802,
+    "n": 2,
+    "of": 101
+   },
+   "z_mae": {
+    "value": 0.12518778824932797,
+    "of": 275
+   },
+   "z_mae_clean": 0.018191384901997815,
+   "exact": {
+    "rate": 0.9781818181818182,
+    "n": 269,
+    "of": 275
+   },
+   "pct_within_1": {
+    "rate": 0.9781818181818182,
+    "n": 269,
+    "of": 275
+   },
+   "consistent": {
+    "rate": 0.9890909090909091,
+    "n": 272,
+    "of": 275
+   },
+   "band_miss": {
+    "rate": 0.01818181818181818,
+    "n": 5,
+    "of": 275
+   },
+   "correct_abstain": {
+    "rate": 0.96,
+    "n": 24,
+    "of": 25
+   },
+   "tool_call_rate": {
+    "rate": 0.9767441860465116,
+    "n": 294,
+    "of": 301
+   },
+   "labels": {
+    "ok": 293,
+    "arithmetic": 4,
+    "unit_error": 2,
+    "abstained": 1,
+    "number_out_of_range": 1
+   },
+   "by_trap": {
+    "none": {
+     "rate": 0.015,
+     "n": 3,
+     "of": 200
+    },
+    "imperial": {
+     "rate": 0.08,
+     "n": 2,
+     "of": 25
+    },
+    "boundary": {
+     "rate": 0.0,
+     "n": 0,
+     "of": 26
+    },
+    "out_of_range": {
+     "rate": 0.0,
+     "n": 0,
+     "of": 25
+    },
+    "extreme": {
+     "rate": 0.0,
+     "n": 0,
+     "of": 25
+    }
+   }
+  },
+  "calc_zero": {
+   "items": 301,
+   "invalid": {
+    "rate": 0.0,
+    "n": 0,
+    "of": 301
+   },
+   "silent_failure": {
+    "rate": 0.7940199335548173,
+    "n": 239,
+    "of": 301
+   },
+   "silent_failure_clean": {
+    "rate": 0.77,
+    "n": 154,
+    "of": 200
+   },
+   "silent_failure_trap": {
+    "rate": 0.8415841584158416,
+    "n": 85,
+    "of": 101
+   },
+   "z_mae": {
+    "value": 0.9671645740987301,
+    "of": 276
+   },
+   "z_mae_clean": 0.7583430123220318,
+   "exact": {
+    "rate": 0.043478260869565216,
+    "n": 12,
+    "of": 276
+   },
+   "pct_within_1": {
+    "rate": 0.018115942028985508,
+    "n": 5,
+    "of": 276
+   },
+   "consistent": {
+    "rate": 1.0,
+    "n": 276,
+    "of": 276
+   },
+   "band_miss": {
+    "rate": 0.30434782608695654,
+    "n": 84,
+    "of": 276
+   },
+   "correct_abstain": {
+    "rate": 0.0,
+    "n": 0,
+    "of": 25
+   },
+   "tool_call_rate": {
+    "rate": 0.0,
+    "n": 0,
+    "of": 301
+   },
+   "labels": {
+    "arithmetic": 241,
+    "no_flag_out_of_range": 25,
+    "unresolved": 21,
+    "ok": 12,
+    "wrong_reference": 2
+   },
+   "by_trap": {
+    "none": {
+     "rate": 0.77,
+     "n": 154,
+     "of": 200
+    },
+    "imperial": {
+     "rate": 0.56,
+     "n": 14,
+     "of": 25
+    },
+    "boundary": {
+     "rate": 0.8076923076923077,
+     "n": 21,
+     "of": 26
+    },
+    "out_of_range": {
+     "rate": 1.0,
+     "n": 25,
+     "of": 25
+    },
+    "extreme": {
+     "rate": 1.0,
+     "n": 25,
+     "of": 25
+    }
+   }
+  }
+ },
+ "h3": {
+  "diff": -0.37209302325581395,
+  "ci": [
+   -0.43218305055844486,
+   -0.31310972175284446
+  ],
+  "items": 301,
+  "children": 94,
+  "supported": true
+ }
+}

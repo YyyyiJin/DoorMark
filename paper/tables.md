@@ -4,21 +4,21 @@
 
 | Contrast | Height (cm) | Weight (kg) |
 |---|---|---|
-| H1: LLM + z + curves - LLM, no tools | TBD | TBD |
-| H2: LLM + z + curves - keep-percentile | TBD | TBD |
+| H1: LLM + z + curves - LLM, no tools | +0.24 [+0.08, +0.44] | +0.66 [+0.29, +1.14] |
+| H2: LLM + z + curves - keep-percentile | +0.85 [+0.71, +1.01] | +1.00 [+0.67, +1.46] |
 
 **Table 1.** MAE with 95% CI (bootstrap over children) on the held-out test split.
 
 | Method | Height 6 m (cm) | Height 12 m (cm) | Weight 6 m (kg) | Weight 12 m (kg) | Invalid |
 |---|---|---|---|---|---|
-| keep-percentile (`keep_z`) | 0.80 [0.74, 0.88] | 1.09 [0.99, 1.17] | 0.81 [0.74, 0.89] | 1.36 [1.24, 1.48] | 0.0% |
-| mean-of-3 z (`keep_z_mean3`) | 1.24 [1.13, 1.36] | 1.49 [1.37, 1.61] | 1.37 [1.25, 1.50] | 1.77 [1.61, 1.94] | 0.0% |
-| z-trend (`z_trend`) | 0.80 [0.73, 0.87] | 1.19 [1.09, 1.28] | 0.75 [0.69, 0.82] | 1.39 [1.28, 1.52] | 0.0% |
-| ridge on z (`ridge_z`) | 0.73 [0.67, 0.79] | 1.13 [1.05, 1.21] | 0.70 [0.63, 0.77] | 1.27 [1.15, 1.39] | 0.0% |
-| LLM, no tools (`agent_tier0`) | TBD | TBD | TBD | TBD | TBD |
-| LLM + z tools (`agent_tier1`) | TBD | TBD | TBD | TBD | TBD |
-| LLM + z + curves (`agent_tier2`) | TBD | TBD | TBD | TBD | TBD |
-| LLM + z + curves + flags (`agent_tier3`) | TBD | TBD | TBD | TBD | TBD |
+| keep-percentile (`keep_z`) | 0.80 [0.74, 0.88] | 1.09 [1.00, 1.18] | 0.81 [0.74, 0.89] | 1.36 [1.24, 1.48] | 0.0% |
+| mean-of-3 z (`keep_z_mean3`) | 1.24 [1.13, 1.35] | 1.49 [1.38, 1.61] | 1.37 [1.25, 1.50] | 1.77 [1.62, 1.95] | 0.0% |
+| z-trend (`z_trend`) | 0.80 [0.73, 0.87] | 1.19 [1.11, 1.28] | 0.75 [0.69, 0.82] | 1.39 [1.28, 1.52] | 0.0% |
+| ridge on z (`ridge_z`) | 0.73 [0.67, 0.79] | 1.13 [1.05, 1.21] | 0.70 [0.64, 0.76] | 1.27 [1.16, 1.40] | 0.0% |
+| LLM, no tools (`agent_tier0`) | 1.16 [1.08, 1.26] | 1.90 [1.78, 2.03] | 0.97 [0.89, 1.05] | 1.85 [1.72, 2.01] | 0.0% |
+| LLM + z tools (`agent_tier1`) | 1.65 [1.49, 1.82] | 2.17 [1.99, 2.37] | 1.82 [1.57, 2.10] | 2.43 [2.16, 2.70] | 0.2% |
+| LLM + z + curves (`agent_tier2`) | 1.46 [1.32, 1.60] | 2.10 [1.92, 2.27] | 1.75 [1.38, 2.28] | 2.40 [2.04, 2.89] | 0.0% |
+| LLM + z + curves + flags (`agent_tier3`) | 1.38 [1.24, 1.53] | 2.00 [1.82, 2.18] | 1.41 [1.18, 1.66] | 2.13 [1.89, 2.40] | 0.0% |
 
 **Table 2.** Paired difference in absolute error, A minus B, on identical targets (negative = A more accurate). 95% CI by child bootstrap.
 
@@ -27,22 +27,22 @@
 | mean-of-3 z vs keep-percentile | +0.43 [+0.36, +0.50] | +0.41 [+0.35, +0.47] | +0.56 [+0.49, +0.64] | +0.42 [+0.35, +0.49] |
 | z-trend vs keep-percentile | -0.00 [-0.05, +0.05] | +0.11 [+0.04, +0.17] | -0.06 [-0.10, -0.02] | +0.04 [-0.02, +0.10] |
 | ridge on z vs keep-percentile | -0.08 [-0.11, -0.05] | +0.05 [+0.02, +0.08] | -0.11 [-0.15, -0.08] | -0.09 [-0.11, -0.06] |
-| LLM, no tools vs keep-percentile | TBD | TBD | TBD | TBD |
-| LLM + z tools vs keep-percentile | TBD | TBD | TBD | TBD |
-| LLM + z + curves vs keep-percentile | TBD | TBD | TBD | TBD |
-| LLM + z + curves + flags vs keep-percentile | TBD | TBD | TBD | TBD |
-| LLM + z tools vs LLM, no tools | TBD | TBD | TBD | TBD |
-| LLM + z + curves vs LLM + z tools | TBD | TBD | TBD | TBD |
-| LLM + z + curves + flags vs LLM + z + curves | TBD | TBD | TBD | TBD |
+| LLM, no tools vs keep-percentile | +0.36 [+0.26, +0.47] | +0.81 [+0.66, +0.98] | +0.16 [+0.09, +0.23] | +0.49 [+0.37, +0.62] |
+| LLM + z tools vs keep-percentile | +0.85 [+0.67, +1.04] | +1.09 [+0.90, +1.27] | +1.01 [+0.78, +1.25] | +1.07 [+0.86, +1.31] |
+| LLM + z + curves vs keep-percentile | +0.65 [+0.51, +0.81] | +1.01 [+0.83, +1.20] | +0.94 [+0.58, +1.47] | +1.05 [+0.73, +1.49] |
+| LLM + z + curves + flags vs keep-percentile | +0.58 [+0.44, +0.73] | +0.91 [+0.75, +1.09] | +0.60 [+0.40, +0.86] | +0.78 [+0.56, +1.02] |
+| LLM + z tools vs LLM, no tools | +0.49 [+0.32, +0.67] | +0.28 [+0.04, +0.50] | +0.85 [+0.61, +1.11] | +0.57 [+0.31, +0.84] |
+| LLM + z + curves vs LLM + z tools | -0.19 [-0.39, +0.01] | -0.07 [-0.28, +0.13] | -0.07 [-0.45, +0.44] | -0.02 [-0.40, +0.43] |
+| LLM + z + curves + flags vs LLM + z + curves | -0.08 [-0.25, +0.09] | -0.10 [-0.31, +0.14] | -0.34 [-0.90, +0.08] | -0.27 [-0.75, +0.11] |
 
 **Table 3.** Controls: 12-month MAE under each condition (height cm / weight kg).
 
 | Method | Own history | Noisy history | Other child's history | Crossing 24 m: 6-month height bias |
 |---|---|---|---|---|
-| keep-percentile | 1.09 / 1.36 | 1.41 / 1.38 | 6.79 / 7.25 | -1.40 cm (MAE 1.71) |
-| z-trend | 1.19 / 1.39 | 1.83 / 1.45 | 7.01 / 7.38 | -1.12 cm (MAE 1.83) |
-| ridge on z | 1.13 / 1.27 | 1.54 / 1.31 | 6.79 / 7.24 | -0.92 cm (MAE 1.46) |
-| LLM + z + curves | TBD | TBD | TBD | TBD |
+| keep-percentile | 1.09 / 1.36 | 1.45 / 1.58 | 6.79 / 7.25 | -1.40 cm (MAE 1.71) |
+| z-trend | 1.19 / 1.39 | 1.79 / 1.59 | 7.01 / 7.38 | -1.12 cm (MAE 1.83) |
+| ridge on z | 1.13 / 1.27 | 1.61 / 1.50 | 6.79 / 7.24 | -0.92 cm (MAE 1.46) |
+| LLM + z + curves | 2.10 / 2.40 | 2.61 / 2.52 | TBD | -0.62 cm (MAE 2.32) |
 
 **Table 4.** Supplementary: height at 18 years, all cutoffs 2-14 y pooled (102 children, 714 tasks). MAE and paired difference vs keep-percentile, 95% CI by child bootstrap.
 
