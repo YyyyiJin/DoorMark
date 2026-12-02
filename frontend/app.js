@@ -3,10 +3,11 @@ const showError = (sel, err) => { $(sel).textContent = err.message; $(sel).class
 const recordBody = (date, h, w) => ({ date, height_cm: h ? +h : null, weight_kg: w ? +w : null });
 // Save a measurement; a value that jumps from the previous visit comes back as 409 and is saved only if the parent confirms.
 const saveRecord = async (path, method, body) => {
+  const view = state.childView;
   try {
     return await api(path, { method, body: JSON.stringify(body) });
   } catch (err) {
-    if (err.status !== 409 || !window.confirm(err.message)) throw err;
+    if (err.status !== 409 || state.childView !== view || !window.confirm(err.message)) throw err;
     return api(path, { method, body: JSON.stringify({ ...body, confirm: true }) });
   }
 };
@@ -23,7 +24,7 @@ const api = async (path, opts = {}) => {
   return body;
 };
 
-const state = { kids: [], kid: null, records: [], measure: "height", chart: null, llm: false };
+const state = { kids: [], kid: null, childView: null, records: [], measure: "height", chart: null, chartDraw: null, llm: false };
 const SEX = { male: "Boy", female: "Girl" };
 const UNIT = { height: "cm", weight: "kg" };
 const KEY = { height: "height_cm", weight: "weight_kg" };
@@ -68,21 +69,44 @@ async function loadKids(selectId, select = true) {
 }
 
 function showKid(on) {
+  if (!on) {
+    state.childView = null;
+    resetRecordForm();
+    clearForecasts(true);
+    clearChart();
+  }
   $("#kid-detail").classList.toggle("hidden", !on);
   $("#no-kid").classList.toggle("hidden", on);
 }
 
 async function selectKid(id) {
+  if (state.kid?.id !== id) resetRecordForm();
+  const view = {};
+  state.childView = view;
   state.kid = state.kids.find((k) => k.id === id);
+  state.records = [];
   clearForecasts(true);
+  clearChart();
   closeEditKid();
   document.querySelectorAll("#kid-list li").forEach((li) => li.classList.toggle("active", +li.dataset.id === id));
   renderKidHead();
-  showKid(true);
-  state.records = await api(`/api/children/${id}/records`);
   renderRecords();
+  showKid(true);
+  const add = $("#rec-form button[type=submit]");
+  add.disabled = true;
+  try {
+    const records = await api(`/api/children/${id}/records`);
+    if (state.childView !== view) return;
+    state.records = records;
+    renderRecords();
+  } catch (err) {
+    if (state.childView === view) showError("#rec-error", err);
+    return;
+  } finally {
+    if (state.childView === view) add.disabled = false;
+  }
   await renderChart();
-  refreshForecasts();
+  if (state.childView === view) refreshForecasts();
 }
 
 function renderKidHead() {
@@ -136,6 +160,11 @@ $("#demo-btn").onclick = async () => {
 };
 
 // ------------------------------------------------------------ records
+function resetRecordForm() {
+  $("#rec-form").reset();
+  $("#rec-error").classList.add("hidden");
+}
+
 function renderRecords() {
   const tb = $("#rec-body");
   tb.innerHTML = "";
@@ -148,16 +177,23 @@ function renderRecords() {
       <td><span class="rec-actions"><button title="Edit" class="rec-edit">✎</button><button title="Delete" class="rec-del">✕</button></span></td>`;
     tr.querySelector(".rec-del").onclick = async () => {
       if (!confirm(`Delete the measurement of ${r.date}?`)) return;
-      await api(`/api/records/${r.id}`, { method: "DELETE" });
-      state.records = await api(`/api/children/${state.kid.id}/records`);
-      recordsChanged();
+      const view = state.childView, id = state.kid.id;
+      try {
+        await api(`/api/records/${r.id}`, { method: "DELETE" });
+        if (state.childView !== view) return;
+        const records = await api(`/api/children/${id}/records`);
+        if (state.childView === view) recordsChanged(records);
+      } catch (err) {
+        if (state.childView === view) showError("#rec-error", err);
+      }
     };
     tr.querySelector(".rec-edit").onclick = () => editRecordRow(tr, r);
     tb.appendChild(tr);
   }
 }
 
-function recordsChanged() {
+function recordsChanged(records) {
+  state.records = records;
   clearForecasts();
   renderRecords(); renderChart();
   refreshForecasts();
@@ -172,25 +208,32 @@ function editRecordRow(tr, r) {
   q("date").value = r.date; q("height_cm").value = r.height_cm ?? ""; q("weight_kg").value = r.weight_kg ?? "";
   tr.querySelector(".rec-cancel").onclick = renderRecords;
   tr.querySelector(".rec-save").onclick = async () => {
+    const view = state.childView;
     const body = recordBody(q("date").value, q("height_cm").value, q("weight_kg").value);
     $("#rec-error").classList.add("hidden");
     try {
-      state.records = await saveRecord(`/api/records/${r.id}`, "PUT", body);
-      recordsChanged();
-    } catch (err) { showError("#rec-error", err); }
+      const records = await saveRecord(`/api/records/${r.id}`, "PUT", body);
+      if (state.childView === view) recordsChanged(records);
+    } catch (err) {
+      if (state.childView === view) showError("#rec-error", err);
+    }
   };
 }
 
 $("#rec-form").onsubmit = async (e) => {
   e.preventDefault();
+  const view = state.childView;
   const f = Object.fromEntries(new FormData(e.target));
   const body = recordBody(f.date, f.height_cm, f.weight_kg);
   $("#rec-error").classList.add("hidden");
   try {
-    state.records = await saveRecord(`/api/children/${state.kid.id}/records`, "POST", body);
+    const records = await saveRecord(`/api/children/${state.kid.id}/records`, "POST", body);
+    if (state.childView !== view) return;
     e.target.reset();
-    recordsChanged();
-  } catch (err) { showError("#rec-error", err); }
+    recordsChanged(records);
+  } catch (err) {
+    if (state.childView === view) showError("#rec-error", err);
+  }
 };
 
 // ------------------------------------------------------------ chart
@@ -202,13 +245,23 @@ document.querySelectorAll("#measure-seg button").forEach((b) => {
   };
 });
 
+function clearChart() {
+  state.chart?.destroy();
+  state.chart = null;
+}
+
 async function renderChart() {
+  const view = state.childView;
+  if (!view) return;
+  const draw = {};
+  state.chartDraw = draw;
   const m = state.measure, key = KEY[m];
   const pts = state.records.filter((r) => r[key] != null).map((r) => ({ x: r.age_months / 12, y: r[key] }));
   const lastAge = state.records.length ? state.records[state.records.length - 1].age_months : 24;
   const firstAge = state.records.length ? state.records[0].age_months : 0;
   const start = Math.max(0, firstAge - 3), end = Math.min(240, lastAge + 15);
   const ref = await api(`/api/reference?sex=${state.kid.sex}&measure=${m}&start=${start}&end=${end}`);
+  if (state.childView !== view || state.chartDraw !== draw) return;
   const line = (c) => ref.points.map((p) => ({ x: p.age_months / 12, y: p[c] }));
 
   const ds = [
@@ -268,7 +321,7 @@ async function renderChart() {
         callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y.toFixed(1)} ${UNIT[m]} (${fmtAge(c.parsed.x * 12)})` } },
     },
   };
-  if (state.chart) state.chart.destroy();
+  clearChart();
   state.chart = new Chart($("#chart"), { type: "line", data: { datasets: ds }, options: opts });
 }
 
@@ -626,13 +679,14 @@ function renderBotReply(el, r) {   // action cards first (what was changed), the
 async function afterChat(changed) {   // show what the assistant saved without losing the open chart
   if (!changed.length) return;
   const cur = state.kid?.id;
+  const view = state.childView;
   if (cur == null) { showTab("child"); return loadKids(changed[0]); }   // e.g. the first child was just added
   await loadKids(cur, false);
-  if (changed.includes(cur)) {
+  if (state.childView === view && changed.includes(cur)) {
     state.kid = state.kids.find((k) => k.id === cur);
     renderKidHead();
-    state.records = await api(`/api/children/${cur}/records`);
-    recordsChanged();
+    const records = await api(`/api/children/${cur}/records`);
+    if (state.childView === view) recordsChanged(records);
   }
 }
 

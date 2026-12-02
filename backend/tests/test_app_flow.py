@@ -4,9 +4,29 @@ import os
 import tempfile
 from datetime import date, timedelta
 
+import pytest
 from starlette.testclient import TestClient
 
 from test_accounts import _fresh_app
+
+
+@pytest.mark.parametrize(("start", "end"), [(24, 23), (241, 260), (-20, -1), ("nan", 12), (12, "inf")])
+def test_bad_reference_ranges_return_validation_errors(tmp_path, start, end):
+    with TestClient(_fresh_app(tmp_path).app, raise_server_exceptions=False) as client:
+        response = client.get("/api/reference", params={"sex": "female", "measure": "height", "start": start, "end": end})
+
+    assert response.status_code == 422
+    assert "reference" in response.json()["detail"]
+
+
+def test_reference_ranges_still_clip_to_the_supported_ages(tmp_path):
+    with TestClient(_fresh_app(tmp_path).app) as client:
+        response = client.get("/api/reference", params={"sex": "female", "measure": "height", "start": -10, "end": 250})
+
+    assert response.status_code == 200
+    points = response.json()["points"]
+    assert (points[0]["age_months"], points[0]["reference"]) == (0.0, "who")
+    assert (points[-1]["age_months"], points[-1]["reference"]) == (240.0, "cdc")
 
 
 def test_parent_flow_from_signup_to_logout():
