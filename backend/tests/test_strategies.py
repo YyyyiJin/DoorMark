@@ -178,3 +178,71 @@ def test_tiers_never_retry():
     agent = ForecastAgent(ScriptedBackend([bad, bad]), 2)
     r = agent.forecast("female", HIST, [54, 60])
     assert agent.max_resubmits == 0 and not r.valid and r.turns == 1
+
+
+# ---------------------------------------------------------------- forced answer (pct_forced)
+class ForcingBackend(ScriptedBackend):
+    """A scripted backend that supports forced answers; records the ForcedAnswer each send() was asked for."""
+    forced_answers = True
+
+    def send(self, conv):
+        self.forces = getattr(self, "forces", []) + [conv.force]
+        return self.turns.pop(0)
+
+
+def _pinned(changes, targets=(54, 60)):
+    """A forced answer in the pinned shape: one key per target age."""
+    preds = {f"{t:g}_months": {"height_z_change": changes[0], "weight_z_change": changes[1]} for t in targets}
+    return Turn(calls=[ToolCall("submit_percentile_forecast", {"predictions": preds, "explanation": "x"})])
+
+
+def test_pct_forced_asks_for_schema_checked_json_when_the_model_stops():
+    be = ForcingBackend([Turn(text="I think it stays."), _pinned((0.0, 0.0))])
+    r = StrategyAgent(be, STRATEGIES["pct_forced"]).forecast("female", HIST, [54, 60])
+    assert r.valid, r.error
+    assert r.extra["forced_answer"] == "no submit" and be.sent == [[]]   # no reminder text: the forced call is it
+    first, forced = be.forces
+    assert first is None and forced.name == "submit_percentile_forecast"
+    preds = forced.schema["properties"]["predictions"]
+    assert preds["required"] == ["54_months", "60_months"] and preds["additionalProperties"] is False
+    assert "target_age_months" not in preds["properties"]["54_months"]["properties"]
+    keep = baseline_forecast("keep_z", "female", HIST, [54, 60])["predictions"]
+    assert [p["target_age_months"] for p in r.predictions] == [54, 60]
+    assert abs(r.predictions[1]["height_cm"] - keep[1]["height_cm"]) < 0.01
+
+
+def test_pct_forced_replaces_a_malformed_answer_once():
+    missing = _pct_turn((0.0, 0.0), targets=(54,))
+    be = ForcingBackend([missing, _pinned((0.1, 0.0))])
+    r = StrategyAgent(be, STRATEGIES["pct_forced"]).forecast("female", HIST, [54, 60])
+    assert r.valid and r.extra["forced_answer"].startswith("invalid: invalid forecast: missing target age 60")
+    assert "missing target age 60" in be.sent[0][0][0]           # the model saw why
+    be = ForcingBackend([missing, _pinned((0.0, None))])
+    r = StrategyAgent(be, STRATEGIES["pct_forced"]).forecast("female", HIST, [54, 60])
+    assert not r.valid and "weight_z_change" in r.error and r.turns == 2   # the forced answer is checked too, once
+
+
+def test_pct_forced_answers_on_the_last_turn():
+    from agents.agent import MAX_TURNS
+    look = Turn(calls=[ToolCall("compute_zscore", {"sex": "female", "age_months": 48, "measure": "height",
+                                                   "value": 103.5})])
+    be = ForcingBackend([look] * (MAX_TURNS - 1) + [_pinned((0.0, 0.0))])
+    r = StrategyAgent(be, STRATEGIES["pct_forced"]).forecast("female", HIST, [54, 60])
+    assert r.valid and r.turns == MAX_TURNS and r.extra["forced_answer"] == "turn limit"
+    assert be.forces[-1] is not None and not any(be.forces[:-1])
+
+
+def test_tiers_and_plain_pct_never_force():
+    from agents.agent import ForecastAgent
+    from agents.error_codes import NO_SUBMIT
+    be = ForcingBackend([Turn(text="a"), Turn(text="b")])
+    r = ForecastAgent(be, 2).forecast("female", HIST, [54, 60])
+    assert r.error == NO_SUBMIT and not any(be.forces) and "forced_answer" not in r.extra
+    be = ForcingBackend([_pct_turn((0.0, 0.0), targets=(54,))])
+    r = StrategyAgent(be, STRATEGIES["pct"]).forecast("female", HIST, [54, 60])
+    assert not r.valid and not any(be.forces)
+
+
+def test_pct_forced_needs_a_backend_that_can_force():
+    with pytest.raises(ValueError, match="forced answers"):
+        StrategyAgent(ScriptedBackend([]), STRATEGIES["pct_forced"])
