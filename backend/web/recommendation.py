@@ -158,10 +158,13 @@ def ranges(cfg: dict | None, method_used: str, last_age: float, predictions: lis
     return out, note, evid
 
 
+def ordinal(n: int) -> str:
+    """1st, 2nd, 3rd, 4th, ..., 11th-13th, 21st, ..."""
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
 def _ordinal(p: float) -> str:
-    n = max(1, min(99, int(round(p))))
-    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
+    return ordinal(max(1, min(99, int(round(p)))))
 
 
 def _pct(sex: str, age: float, measure: str, value: float | None) -> float | None:

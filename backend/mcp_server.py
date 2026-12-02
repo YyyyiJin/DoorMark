@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agents.tools import TOOL_SPECS, run_tool  # noqa: E402
+from agents.tools import TOOL_SPECS, run_allowed  # noqa: E402
 from growth import growth_ref as gr  # noqa: E402
 from web import recommendation as rec  # noqa: E402
 from web import units  # noqa: E402
@@ -112,7 +112,7 @@ def call_tool(name: str, args: dict) -> tuple[dict, bool]:
             return _forecast(args), False
     except ToolFailure as e:
         return {"error": str(e)}, True
-    text, is_err = run_tool(name, args, 3)   # tier 3 holds every growth tool
+    text, is_err = run_allowed(name, args, ALL_TOOLS)
     return json.loads(text), is_err
 
 

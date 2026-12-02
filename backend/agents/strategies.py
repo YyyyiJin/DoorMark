@@ -18,9 +18,9 @@ from __future__ import annotations
 import statistics
 from dataclasses import dataclass
 
-from agents.agent import SYSTEM_PROMPT, AgentResult, ForecastAgent, make_agent
-from agents.error_codes import INVALID_FORECAST, is_infra_error, run_error, tool_error
-from agents.tools import TOOL_SPECS, run_tool, tools_for_tier
+from agents.agent import SYSTEM_PROMPT, AgentResult, ForecastAgent, make_agent, match_target
+from agents.error_codes import INVALID_FORECAST, is_infra_error, run_error
+from agents.tools import TOOL_SPECS, tools_for_tier
 from growth import growth_ref as gr
 from growth.baselines import predict_baseline
 
@@ -143,12 +143,8 @@ def current_z_lines(sex: str, records: list[dict]) -> str:
 
 
 def z_to_value(sex: str, age_months: float, measure: str, z: float) -> float:
-    """Same safeguards as the baselines: |z| <= 4, and below the LMS upper limit when L < 0."""
-    z = max(-4.0, min(4.0, z))
-    L, _, S, _ = gr.lms(sex, measure, age_months)
-    if L < 0:
-        z = min(z, 0.95 / (-L * S))
-    return gr.value_from_zscore(sex, age_months, measure, z)["value"]
+    """Same safeguards as ridge_z: |z| <= 4, and below the LMS upper limit when L < 0 (growth_ref.forecast_value)."""
+    return gr.forecast_value(sex, age_months, measure, max(-4.0, min(4.0, z)))
 
 
 class StrategyAgent(ForecastAgent):
@@ -174,11 +170,6 @@ class StrategyAgent(ForecastAgent):
             return base + "\n\n" + current_z_lines(sex, records)
         return base
 
-    def call_tool(self, name, args):
-        if self.strategy.kind == "pct" and name not in PCT_TOOLS:
-            return tool_error(f"tool {name} is not available")
-        return run_tool(name, args, 2)   # tier 2 holds every tool a strategy may offer; the line above narrows it
-
     def parse_submit(self, args, sex, records, target_ages, res: AgentResult):
         if self.strategy.kind != "pct":
             return super().parse_submit(args, sex, records, target_ages, res)
@@ -188,11 +179,9 @@ class StrategyAgent(ForecastAgent):
         now = {m: current_z(sex, records, m) for m in ("height", "weight")}
         out, clipped, changes = [], 0, []
         for t in target_ages:
-            match = [p for p in preds if isinstance(p, dict) and isinstance(p.get("target_age_months"), (int, float))
-                     and abs(p["target_age_months"] - t) <= 0.6]
-            if not match:
+            p, vals = match_target(preds, t), {}
+            if p is None:
                 return None, f"missing target age {t}"
-            p, vals = match[0], {}
             for m, key in (("height", "height_cm"), ("weight", "weight_kg")):
                 dz = p.get(f"{m}_z_change")
                 if now[m] is None:

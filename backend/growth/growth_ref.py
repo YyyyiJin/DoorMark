@@ -104,6 +104,15 @@ def value_from_zscore(sex: str, age_months: float, measure: str, z: float, refer
     return {"value": v, "percentile": 100 * _ND.cdf(z), "reference": ref}
 
 
+def forecast_value(sex: str, age_months: float, measure: str, z: float) -> float:
+    """The value at a forecast z-score. With L < 0 the LMS curve has an upper limit on z (1 / (-L*S)); a forecast
+    beyond it is capped just below (95 % of it) so it stays finite. Used by every method that forecasts a z-score."""
+    L, _, S, _ = lms(sex, measure, age_months)
+    if L < 0:
+        z = min(z, 0.95 / (-L * S))
+    return value_from_zscore(sex, age_months, measure, z)["value"]
+
+
 def z_series(sex: str, records: list[dict], measure: str) -> list[tuple[float, float]]:
     """(age_months, z) of one measure over a child's records, oldest first. Records without that measure, or with a
     value the reference cannot score (e.g. an age beyond 240 months), are skipped."""

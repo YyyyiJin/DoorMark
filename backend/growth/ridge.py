@@ -41,11 +41,7 @@ def predict_value(w: np.ndarray, sex: str, records: list[dict], measure: str, t:
     f = features(sex, records, measure, t)
     if f is None:
         return None
-    z = max(-4.0, min(4.0, f[0] + float(f[1] @ w)))
-    L, _, S, _ = gr.lms(sex, measure, t)
-    if L < 0:
-        z = min(z, 0.95 / (-L * S))
-    return gr.value_from_zscore(sex, t, measure, z)["value"]
+    return gr.forecast_value(sex, t, measure, max(-4.0, min(4.0, f[0] + float(f[1] @ w))))
 
 
 def predict(weights: dict[str, list[float]], sex: str, records: list[dict], target_ages: list[float]) -> dict:

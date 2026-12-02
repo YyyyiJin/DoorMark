@@ -10,13 +10,13 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
-from growth import growth_ref as gr
-from web.accounts import current_user
-from agents.agent import current_model, env_flag, has_credentials, make_agent, provider
-from agents.providers import ollama_digest
-from agents.error_codes import user_message
 from agents import output_checks as OC
+from agents.agent import current_model, env_flag, has_credentials, make_agent, provider
+from agents.error_codes import user_message
+from agents.providers import ollama_digest
+from growth import growth_ref as gr
 from web import recommendation as rec
+from web.accounts import current_user
 from web.storage import DAYS_PER_MONTH, age_months, child_records, db, owned_child, owned_record
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -159,8 +159,7 @@ def _pct_words(p: float) -> str:
         return "above the 99th percentile"
     if p < 0.5:
         return "below the 1st percentile"
-    n = round(p)
-    return f"at the {n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')} percentile"
+    return f"at the {rec.ordinal(round(p))} percentile"
 
 
 @router.post("/api/children/{cid}/records")

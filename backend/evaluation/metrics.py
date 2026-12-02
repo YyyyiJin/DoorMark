@@ -45,7 +45,7 @@ def per_target(df: pd.DataFrame) -> pd.DataFrame:
     return g.agg(err=("err", "mean"), abs_err=("abs_err", "mean"), abs_z_err=("abs_z_err", "mean"))
 
 
-def _boot_mean_ci(values: np.ndarray, groups: np.ndarray, rng: np.random.Generator, n_boot: int = N_BOOT):
+def boot_mean_ci(values: np.ndarray, groups: np.ndarray, rng: np.random.Generator, n_boot: int = N_BOOT):
     uniq = np.unique(groups)
     idx = {g: np.where(groups == g)[0] for g in uniq}
     sums = np.array([values[idx[g]].sum() for g in uniq])
@@ -63,7 +63,7 @@ def summary_table(df: pd.DataFrame, seed: int = 0) -> pd.DataFrame:
     rows = []
     for (method, measure, horizon), g in pt.groupby(["method", "measure", "horizon"]):
         attempts = df[(df.method == method) & (df.measure == measure) & (df.horizon == horizon)]
-        lo, hi = _boot_mean_ci(g["abs_err"].to_numpy(), g["child_id"].to_numpy(), rng)
+        lo, hi = boot_mean_ci(g["abs_err"].to_numpy(), g["child_id"].to_numpy(), rng)
         t1, t2 = HIT_THRESHOLDS[measure]
         rows.append({
             "method": method, "measure": measure, "horizon_m": horizon, "n_targets": len(g),
@@ -99,8 +99,8 @@ def paired_compare(df: pd.DataFrame, a: str, b: str, seed: int = 0) -> pd.DataFr
         d = (A.loc[k, "abs_err"] - B.loc[k, "abs_err"]).to_numpy()
         dz = (A.loc[k, "abs_z_err"] - B.loc[k, "abs_z_err"]).to_numpy()
         children = A.loc[k, "child_id"].to_numpy()
-        lo, hi = _boot_mean_ci(d, children, rng)
-        zlo, zhi = _boot_mean_ci(dz, children, rng)
+        lo, hi = boot_mean_ci(d, children, rng)
+        zlo, zhi = boot_mean_ci(dz, children, rng)
         rows.append({"a": a, "b": b, "measure": measure, "horizon_m": horizon, "n_targets": len(k),
                      "n_children": len(np.unique(children)), "mean_diff": d.mean(), "CI_low": lo, "CI_high": hi,
                      "z_mean_diff": dz.mean(), "z_CI_low": zlo, "z_CI_high": zhi,

@@ -223,14 +223,17 @@ docs/                 design doc, this guide, screenshots
 - Every tier has `submit_forecast`, the agent's **only** output channel (`strict: true`).
 - No tool returns a forecast; the agent has to decide how the child will grow, which is exactly what is evaluated.
 - `run_tool(name, args, tier)` rejects tools outside the tier and returns `(json_text, is_error)`; exceptions become a
-  tool error (`{"error": ...}`, see section 5.8) for the model instead of crashing the loop.
+  tool error (`{"error": ...}`, see section 5.8) for the model instead of crashing the loop. `run_allowed(name, args,
+  allowed)` is the same with an explicit list: the agents pass the tools they offered, the MCP server its own list.
 - The app's front end offers agent tiers 0/1/2 (see `METHODS` in `frontend/app.js`); the API accepts 0-3.
 
 ### 5.3 agents/agent.py and agents/providers/: the agent loop
 
 The tool-use loop exists **once**, in `providers.run_tool_loop()` (`agents/providers/loop.py`). Both agents are written once on top of it:
 `agent.ForecastAgent` (the forecast) and `chat.ChatAgent` (the assistant). Each only says what to do with a model turn
-(run the tools, check `submit_forecast`, send a reminder, or stop). A provider is a `Backend` that only knows its API:
+(run the tools, check `submit_forecast`, send a reminder, or stop). `ForecastAgent`, the strategies and Study B's
+`PercentileAgent` share `agent.ToolAgent`, which runs the offered tools, sends the one reminder and records usage;
+each only adds how its submission is checked. A provider is a `Backend` that only knows its API:
 
 | `Backend` method | Does |
 |---|---|
@@ -258,14 +261,14 @@ priority (`GeminiChat` builds its `GeminiBackend` with `priority=True`); the eva
 (`TINYTREND_APP_THINKING`, default off); the evaluation runner and notebook keep the default (on), so results stay
 comparable with earlier runs.
 
-Loop rules (in `ForecastAgent.forecast()` and `run_tool_loop()`, the same for every provider):
+Loop rules (in `ToolAgent._run()`, `ForecastAgent.forecast()` and `run_tool_loop()`, the same for every provider):
 
 1. Same `SYSTEM_PROMPT` and `format_user_prompt()`.
 2. At most `MAX_TURNS = 12` turns.
 3. Tool calls are executed and their results sent back; a `submit_forecast` call is checked by `_validate()` and ends the loop.
 4. If the model stops without calling any tool, one reminder ("Please call submit_forecast now") is added; a second
    stop is invalid (`no submit_forecast call`).
-5. `_validate()`: one entry per target age (±0.6 months), height 30-230 cm, weight 1-250 kg.
+5. `_validate()`: one entry per target age (±0.6 months, `match_target()`), height 30-230 cm, weight 1-250 kg.
 
 `AgentResult.error` is a run error (section 5.8): infrastructure errors are not scored and are retried, every other
 code is an invalid model output.
@@ -282,7 +285,7 @@ provider can be used (for Ollama it actually probes `/api/tags`).
 | `z_trend` | extrapolate the linear z trend of the last 3 measurements, slope halved, z clipped to ±4 |
 
 When L < 0 an LMS curve has an upper bound on z of `1/(-L·S)`; extrapolations are capped at 95 % of it so they never
-become infinite. The app uses `keep_z` when no model is available or the agent's answer is invalid.
+become infinite (`growth_ref.forecast_value()`, shared with `ridge_z` and the pct strategies). The app uses `keep_z` when no model is available or the agent's answer is invalid.
 
 `ridge_z` is split in two: `growth/ridge.py` predicts from weights, `evaluation/stat_baseline.py` fits them on the
 dev children. The app and the MCP server only predict, with the weights saved in `results/recommendation.json`

@@ -109,7 +109,7 @@ def pooled_paired(df: pd.DataFrame, a: str, b: str, seed: int = SEED) -> dict:
             out[meas] = None
             continue
         d = (A.loc[k, "abs_err"] - B.loc[k, "abs_err"]).to_numpy()
-        lo, hi = M._boot_mean_ci(d, A.loc[k, "child_id"].to_numpy(), rng)
+        lo, hi = M.boot_mean_ci(d, A.loc[k, "child_id"].to_numpy(), rng)
         out[meas] = {"mean_diff": float(d.mean()), "CI_low": lo, "CI_high": hi, "n_targets": int(len(k)),
                      "n_children": int(A.loc[k, "child_id"].nunique())}
     return out

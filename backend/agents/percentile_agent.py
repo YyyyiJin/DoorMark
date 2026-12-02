@@ -1,26 +1,26 @@
 """Study B agent: one measurement in, its z-score and percentile out (the calculator audit).
 
-A sibling of ForecastAgent on the same run_tool_loop(), so every provider works unchanged. The tiers reuse Study A's
-tool lists: tier 0 = no tools, tier 1 = compute_zscore + value_from_zscore. The prompt never names the traps.
+A sibling of ForecastAgent on the same ToolAgent base and run_tool_loop(), so every provider works unchanged. The
+tiers reuse Study A's tool lists: tier 0 = no tools, tier 1 = compute_zscore + value_from_zscore. The prompt never
+names the traps.
 
-Loop rules as in Study A: tool calls are executed (only the tier's tools); a `submit_percentile` call is validated
-and ends the loop; a turn without a tool call gets one reminder, a second one is invalid; at most MAX_TURNS turns.
+Loop rules as in Study A (ToolAgent): tool calls are executed (only the tier's tools); a `submit_percentile` call is
+validated and ends the loop; a turn without a tool call gets one reminder, a second one is invalid; at most MAX_TURNS
+turns. Unlike Study A, two `submit_percentile` calls in one turn are invalid.
 """
 from __future__ import annotations
 
 import math
-import time
 from dataclasses import dataclass, field
 
-from agents.agent import make_agent
-from agents.error_codes import INVALID_PERCENTILE, NO_SUBMIT_PERCENTILE, run_error, tool_error_message
-from agents.providers import Backend, Turn, run_tool_loop
-from agents.tools import SUBMIT_PERCENTILE_SPEC, TIERS, TOOL_SPECS, run_tool
+from agents.agent import ToolAgent, make_agent
+from agents.error_codes import INVALID_PERCENTILE, NO_SUBMIT_PERCENTILE, run_error
+from agents.providers import Backend, Turn
+from agents.tools import SUBMIT_PERCENTILE_SPEC, TIERS, TOOL_SPECS
 
 MAX_TURNS = 6
 CALC_TIERS = (0, 1)
 SUBMIT = SUBMIT_PERCENTILE_SPEC["name"]
-NUDGE = f"Please call {SUBMIT} now with your answer."
 QUESTION = "What are this child's z-score and percentile on the standard growth reference?"
 UNIT_WORDS = {"cm": "cm", "kg": "kg", "in": "in", "lb": "lb"}
 
@@ -86,57 +86,35 @@ def validate_answer(args: dict) -> tuple[dict | None, str | None]:
     return {"z": float(z), "percentile": float(p), "reference": ref, "warning": warn}, None
 
 
-class PercentileAgent:
+class PercentileAgent(ToolAgent):
+    system_prompt = SYSTEM_PROMPT
+    submit_name = SUBMIT
+    nudge = "Please call {submit} now with your answer."
+    no_submit_code = NO_SUBMIT_PERCENTILE
+    max_turns = MAX_TURNS
+
     def __init__(self, backend: Backend, tier: int):
         if tier not in CALC_TIERS:
             raise ValueError(f"Study B tiers are {CALC_TIERS}, got {tier!r}")
-        self.backend, self.tier = backend, tier
-        self.tools = [TOOL_SPECS[n] for n in TIERS[tier]] + [SUBMIT_PERCENTILE_SPEC]
-
-    @property
-    def model(self) -> str:
-        return self.backend.model
+        super().__init__(backend, [TOOL_SPECS[n] for n in TIERS[tier]] + [SUBMIT_PERCENTILE_SPEC])
+        self.tier = tier
 
     def answer(self, sex: str, age_months: float, measure: str, value: float, unit: str) -> CalcResult:
-        t0 = time.time()
         res = CalcResult(valid=False)
-        conv = self.backend.start(SYSTEM_PROMPT, self.tools,
-                                  [{"role": "user", "content": format_calc_prompt(sex, age_months, measure, value, unit)}])
 
-        def handle(turn: Turn):
-            submits = [c for c in turn.calls if c.name == SUBMIT]
-            if submits:
-                if len(submits) > 1:
-                    res.error = run_error(INVALID_PERCENTILE, f"{SUBMIT} called {len(submits)} times")
-                    return None
-                ans, err = validate_answer(submits[0].args)
-                if err:
-                    res.error = run_error(INVALID_PERCENTILE, err)
-                else:
-                    res.valid = True
-                    res.z, res.percentile, res.reference, res.warning = (ans[k] for k in ("z", "percentile", "reference", "warning"))
+        def on_submit(turn: Turn, submits):
+            if len(submits) > 1:
+                res.error = run_error(INVALID_PERCENTILE, f"{SUBMIT} called {len(submits)} times")
                 return None
-            if not turn.calls:
-                if res.nudged:
-                    res.error = run_error(NO_SUBMIT_PERCENTILE)
-                    return None
-                res.nudged = True
-                return NUDGE
-            results = []
-            for c in turn.calls:
-                text, is_err = run_tool(c.name, c.args, self.tier)
-                res.tool_calls.append({"name": c.name, "input": c.args, "error": tool_error_message(text) if is_err else None})
-                results.append((text, is_err))
-            return results
+            ans, err = validate_answer(submits[0].args)
+            if err:
+                res.error = run_error(INVALID_PERCENTILE, err)
+            else:
+                res.valid = True
+                res.z, res.percentile, res.reference, res.warning = (ans[k] for k in ("z", "percentile", "reference", "warning"))
+            return None
 
-        out = run_tool_loop(self.backend, conv, handle, MAX_TURNS)
-        res.turns, res.served_model = out.turns, out.served_model
-        res.input_tokens, res.output_tokens = out.input_tokens, out.output_tokens
-        res.error = out.run_error() or res.error
-        if res.error:
-            res.valid = False
-        res.seconds = round(time.time() - t0, 2)
-        return res
+        return self._run(format_calc_prompt(sex, age_months, measure, value, unit), res, on_submit)
 
 
 def make_percentile_agent(tier: int) -> PercentileAgent:

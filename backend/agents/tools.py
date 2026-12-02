@@ -180,9 +180,14 @@ def tools_for_tier(tier: int) -> list[dict]:
 
 
 def run_tool(name: str, args: dict, tier: int) -> tuple[str, bool]:
-    """Execute a calculation tool. Returns (json_text, is_error); errors follow error_codes.tool_error().
-    Rejects tools outside the tier."""
-    if name not in TIERS.get(tier, []):
+    """Execute a calculation tool of `tier`; a tool outside the tier is rejected (see run_allowed)."""
+    return run_allowed(name, args, TIERS.get(tier, []))
+
+
+def run_allowed(name: str, args: dict, allowed) -> tuple[str, bool]:
+    """Execute a calculation tool if it is in `allowed` (the tools the model was offered). Returns (json_text,
+    is_error); errors follow error_codes.tool_error()."""
+    if name not in allowed:
         return tool_error(f"tool {name} is not available")
     try:
         if name == "compute_zscore":

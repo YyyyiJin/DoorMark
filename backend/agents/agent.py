@@ -18,12 +18,12 @@ from agents.providers import (GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_MODEL, Anthro
                        pick_gemini_model, run_tool_loop, _resolved_gemini_model)
 from agents.providers import _GEMINI_LIMITER  # noqa: F401  (re-exported: app.py reserves chat slots through agent)
 from agents.error_codes import INVALID_FORECAST, NO_SUBMIT, run_error, tool_error, tool_error_message
-from agents.tools import check_tier, run_tool, tools_for_tier
+from agents.tools import check_tier, run_allowed, tools_for_tier
 
 DEFAULT_MODEL = os.environ.get("TINYTREND_MODEL", "claude-opus-5-5")
 DEFAULT_EFFORT = os.environ.get("TINYTREND_EFFORT", "medium")
 MAX_TURNS = 12
-NUDGE = "Please call submit_forecast now with your forecast."
+TARGET_TOLERANCE_M = 0.6   # a prediction answers a target age if it is within this many months of it
 
 SYSTEM_PROMPT = """You are a pediatric growth forecasting assistant.
 You receive one child's sex and past measurements (age in months, height in cm, weight in kg) and must forecast
@@ -69,17 +69,22 @@ def format_user_prompt(sex: str, records: list[dict], target_ages: list[float], 
             f"Write the explanation in {language}.")
 
 
+def match_target(preds: list, t: float) -> dict | None:
+    """The first prediction for target age `t` (within TARGET_TOLERANCE_M months), or None."""
+    return next((p for p in preds if isinstance(p, dict) and isinstance(p.get("target_age_months"), (int, float))
+                 and abs(p["target_age_months"] - t) <= TARGET_TOLERANCE_M), None)
+
+
 def _validate(inp: dict, target_ages: list[float]) -> tuple[list[dict] | None, str | None]:
     preds = inp.get("predictions")
     if not isinstance(preds, list) or not preds:
         return None, "no predictions"
     out = []
     for t in target_ages:
-        match = [p for p in preds if isinstance(p, dict) and isinstance(p.get("target_age_months"), (int, float))
-                 and abs(p["target_age_months"] - t) <= 0.6]
-        if not match:
+        match = match_target(preds, t)
+        if match is None:
             return None, f"missing target age {t}"
-        p = dict(match[0])
+        p = dict(match)
         h, w = p.get("height_cm"), p.get("weight_kg")
         if not isinstance(h, (int, float)) or not (30 <= h <= 230):
             return None, f"implausible height {h!r} at {t}"
@@ -90,69 +95,44 @@ def _validate(inp: dict, target_ages: list[float]) -> tuple[list[dict] | None, s
     return out, None
 
 
-class ForecastAgent:
-    """The forecast agent, identical on every provider: only `backend` differs.
+class ToolAgent:
+    """What every agent run on the shared loop does the same way: start the conversation, execute the calculation
+    tools the model was offered (`run_allowed`), remind it once when it stops without calling `submit_name` (a second
+    time ends the run with `no_submit_code`), and record turns, tokens, tool calls and time on the result.
+    Subclasses set the prompt, the tools and `submit_name`, and pass `_run()` the function that checks a submission."""
 
-    `AgentResult.error` is a run error (see error_codes.py).
+    system_prompt: str
+    submit_name: str
+    nudge = "Please call {submit} now with your forecast."
+    no_submit_code = NO_SUBMIT
+    max_turns = MAX_TURNS
 
-    Loop rules: tool calls are executed (only the tier's tools) and their results sent back; a `submit_forecast`
-    call is checked by `_validate()` and ends the loop; a turn with no tool call gets one reminder, a second one is
-    invalid; at most MAX_TURNS model calls.
-
-    The hooks below (system_prompt, user_prompt, parse_submit, call_tool) are what strategies.py overrides; the tier
-    agent uses them unchanged."""
-
-    system_prompt = SYSTEM_PROMPT
-    submit_name = "submit_forecast"
-    max_resubmits = 0   # frozen tiers: an invalid submission ends the run. A strategy may allow fixing it once.
-
-    def __init__(self, backend: Backend, tier: int):
-        check_tier(tier)
-        self.backend, self.tier = backend, tier
-        self.tools = tools_for_tier(tier)
+    def __init__(self, backend: Backend, tools: list[dict]):
+        self.backend, self.tools = backend, tools
 
     @property
     def model(self) -> str:
         return self.backend.model
 
-    def user_prompt(self, sex: str, records: list[dict], target_ages: list[float], language: str) -> str:
-        return format_user_prompt(sex, records, target_ages, language)
-
-    def parse_submit(self, args: dict, sex: str, records: list[dict], target_ages: list[float],
-                     res: AgentResult) -> tuple[list[dict] | None, str | None]:
-        return _validate(args, target_ages)
-
     def call_tool(self, name: str, args: dict) -> tuple[str, bool]:
-        return run_tool(name, args, self.tier)
+        return run_allowed(name, args, [t["name"] for t in self.tools if t["name"] != self.submit_name])
 
-    def forecast(self, sex: str, records: list[dict], target_ages: list[float], language: str = "English") -> AgentResult:
+    def _run(self, prompt: str, res, on_submit):
+        """Run the loop for one question. `on_submit(turn, submits)` gets the turn's calls of `submit_name`, records
+        the outcome on `res` and returns None (done) or the replies to send back. Returns `res`."""
         t0 = time.time()
-        res = AgentResult(valid=False)
-        conv = self.backend.start(self.system_prompt, self.tools,
-                                  [{"role": "user", "content": self.user_prompt(sex, records, target_ages, language)}])
+        conv = self.backend.start(self.system_prompt, self.tools, [{"role": "user", "content": prompt}])
 
         def handle(turn: Turn):
-            submit = next((c for c in turn.calls if c.name == self.submit_name), None)
-            if submit is not None:
-                preds, err = self.parse_submit(submit.args, sex, records, target_ages, res)
-                if err and res.extra.get("resubmits", 0) < self.max_resubmits:
-                    res.extra["resubmits"] = res.extra.get("resubmits", 0) + 1
-                    res.extra.setdefault("resubmit_errors", []).append(err)
-                    return [tool_error(f"invalid forecast: {err}. Fix it and call {self.submit_name} again, with one "
-                                       f"entry for every requested target age.") if c is submit
-                            else tool_error(f"not run: call {self.submit_name} again with the corrected forecast")
-                            for c in turn.calls]
-                if err:
-                    res.error = run_error(INVALID_FORECAST, err)
-                else:
-                    res.valid, res.predictions, res.explanation = True, preds, submit.args.get("explanation")
-                return None
+            submits = [c for c in turn.calls if c.name == self.submit_name]
+            if submits:
+                return on_submit(turn, submits)
             if not turn.calls:
                 if res.nudged:
-                    res.error = run_error(NO_SUBMIT)
+                    res.error = run_error(self.no_submit_code)
                     return None
                 res.nudged = True
-                return NUDGE if self.submit_name == "submit_forecast" else f"Please call {self.submit_name} now with your forecast."
+                return self.nudge.format(submit=self.submit_name)
             results = []
             for c in turn.calls:
                 text, is_err = self.call_tool(c.name, c.args)
@@ -161,12 +141,64 @@ class ForecastAgent:
                 results.append((text, is_err))
             return results
 
-        out = run_tool_loop(self.backend, conv, handle, MAX_TURNS)
+        out = run_tool_loop(self.backend, conv, handle, self.max_turns)
         res.turns, res.served_model = out.turns, out.served_model
         res.input_tokens, res.output_tokens = out.input_tokens, out.output_tokens
-        res.error = out.run_error() or res.error   # res.error: set by handle() (invalid forecast, no submit)
+        res.error = out.run_error() or res.error   # res.error: set by handle() (invalid answer, no submit)
+        if res.error:
+            res.valid = False
         res.seconds = round(time.time() - t0, 2)
         return res
+
+
+class ForecastAgent(ToolAgent):
+    """The forecast agent, identical on every provider: only `backend` differs.
+
+    `AgentResult.error` is a run error (see error_codes.py).
+
+    Loop rules (ToolAgent): tool calls are executed (only the tier's tools) and their results sent back; a
+    `submit_forecast` call is checked by `_validate()` and ends the loop; a turn with no tool call gets one reminder,
+    a second one is invalid; at most MAX_TURNS model calls.
+
+    The hooks below (system_prompt, user_prompt, parse_submit, the tool list) are what strategies.py overrides; the
+    tier agent uses them unchanged."""
+
+    system_prompt = SYSTEM_PROMPT
+    submit_name = "submit_forecast"
+    max_resubmits = 0   # frozen tiers: an invalid submission ends the run. A strategy may allow fixing it once.
+
+    def __init__(self, backend: Backend, tier: int):
+        check_tier(tier)
+        super().__init__(backend, tools_for_tier(tier))
+        self.tier = tier
+
+    def user_prompt(self, sex: str, records: list[dict], target_ages: list[float], language: str) -> str:
+        return format_user_prompt(sex, records, target_ages, language)
+
+    def parse_submit(self, args: dict, sex: str, records: list[dict], target_ages: list[float],
+                     res: AgentResult) -> tuple[list[dict] | None, str | None]:
+        return _validate(args, target_ages)
+
+    def forecast(self, sex: str, records: list[dict], target_ages: list[float], language: str = "English") -> AgentResult:
+        res = AgentResult(valid=False)
+
+        def on_submit(turn: Turn, submits):
+            submit = submits[0]
+            preds, err = self.parse_submit(submit.args, sex, records, target_ages, res)
+            if err and res.extra.get("resubmits", 0) < self.max_resubmits:
+                res.extra["resubmits"] = res.extra.get("resubmits", 0) + 1
+                res.extra.setdefault("resubmit_errors", []).append(err)
+                return [tool_error(f"invalid forecast: {err}. Fix it and call {self.submit_name} again, with one "
+                                   f"entry for every requested target age.") if c is submit
+                        else tool_error(f"not run: call {self.submit_name} again with the corrected forecast")
+                        for c in turn.calls]
+            if err:
+                res.error = run_error(INVALID_FORECAST, err)
+            else:
+                res.valid, res.predictions, res.explanation = True, preds, submit.args.get("explanation")
+            return None
+
+        return self._run(self.user_prompt(sex, records, target_ages, language), res, on_submit)
 
 
 # ---------------------------------------------------------------- one class per provider (constructors only)
