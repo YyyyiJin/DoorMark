@@ -7,7 +7,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from web import units
-from test_accounts import _fresh_app
+from test_accounts import _fresh_app, query_one
 
 
 def test_units_are_converted_in_code():
@@ -25,7 +25,7 @@ def _app(tmp):
     mod = _fresh_app(tmp)
     c = TestClient(mod.app)
     c.post("/api/auth/signup", json={"username": "ann", "password": "secret-pass"})
-    user = mod.db().execute("SELECT * FROM users WHERE username='ann'").fetchone()
+    user = query_one(mod, "SELECT * FROM users WHERE username='ann'")
     return mod, c, user
 
 

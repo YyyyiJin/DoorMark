@@ -20,6 +20,12 @@ def _fresh_app(tmp):
         os.environ.pop("TINYTREND_DB")
 
 
+def query_one(mod, sql: str):
+    """One row from the app's database, closing the connection (an open one leaks a ResourceWarning)."""
+    with closing(mod.db()) as con:
+        return con.execute(sql).fetchone()
+
+
 def test_accounts_and_isolation():
     with tempfile.TemporaryDirectory() as tmp:
         mod = _fresh_app(tmp)
@@ -50,8 +56,8 @@ def test_accounts_and_isolation():
         assert a.get("/api/auth/me").json() == {"username": "ann"}
         # passwords are stored hashed
         import sqlite3
-        con = sqlite3.connect(os.path.join(tmp, "app.db"))
-        assert "secret-pass" not in str(con.execute("SELECT * FROM users").fetchall())
+        with closing(sqlite3.connect(os.path.join(tmp, "app.db"))) as con:
+            assert "secret-pass" not in str(con.execute("SELECT * FROM users").fetchall())
 
 
 def test_old_database_is_migrated():
