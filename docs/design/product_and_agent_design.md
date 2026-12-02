@@ -92,7 +92,7 @@ The numbers and the per-band methods above are placeholders, not results; for De
 
 ## Guardrails from Study B
 
-**Study B's trap categories become checks in code, so the app never depends on the model getting a calculation right.** Study B has not run yet; it will tell us how often the model fails each trap, which sets the priority. The app already rejects ages over 240 months, heights outside 30-230 cm and weights outside 0.5-250 kg.
+**Study B's trap categories become checks in code, so the app never depends on the model getting a calculation right.** On the 301 test items the model without tools gave a wrong answer with no warning 38.9% of the time and 1.7% with the calculator (H3 −37.2 points, 95% CI −43.2 to −31.3); its silent failures were spread over clean items (39%), unit traps (48%), the 24-month boundary (58%) and extreme values (48%), so every trap below matters. The app already rejects ages over 240 months, heights outside 30-230 cm and weights outside 0.5-250 kg.
 
 | Trap (Study B) | Guardrail | Where | Priority |
 | --- | --- | --- | --- |
