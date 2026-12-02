@@ -131,7 +131,7 @@ def test_host_gets_a_scheme_and_loses_a_trailing_slash(monkeypatch):
 
 def test_dotenv_reads_keys_but_the_shell_wins(tmp_path, monkeypatch):
     f = tmp_path / ".env"
-    f.write_text("# a comment\n\nexport TT_A=one\nTT_B = 'two'\nTT_C=\"three\"\nTT_EMPTY=\nnot a line\nTT_SHELL=file\n")
+    f.write_text("# a comment\n\nexport TT_A=one\nTT_B = 'two'\nTT_C=\"three\"\nTT_EMPTY=\nnot a line\nTT_SHELL=file\n", encoding="utf-8")
     for k in ("TT_A", "TT_B", "TT_C", "TT_EMPTY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("TT_SHELL", "shell")

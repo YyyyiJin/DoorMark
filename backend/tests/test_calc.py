@@ -222,10 +222,10 @@ def test_run_calc_resumes_and_skips_infra_errors(tmp_path, items):
     stats = run_calc(sub, out, tier=1, agent_factory=lambda t: FakeAgent(sub, fail={sub[0].item_id}), progress=False)
     assert stats["calls"] == 5 and stats["infra_errors"] == 1
     run_calc(sub, out, tier=1, agent_factory=lambda t: FakeAgent(sub), progress=False)
-    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert sorted(r["item_id"] for r in rows) == sorted(i.item_id for i in sub)
     assert all(r["label"] == "ok" and r["method"] == "calc_tier1" for r in rows)
-    assert len(out.with_name("calc_tier1_agent_log.jsonl").read_text().splitlines()) == 7
+    assert len(out.with_name("calc_tier1_agent_log.jsonl").read_text(encoding="utf-8").splitlines()) == 7
 
 
 def test_merge_checks_study_b_coverage(tmp_path, items):
@@ -251,12 +251,12 @@ def test_merge_writes_run_config_and_rejects_mixed_models(tmp_path, items):
     run_calc(sub, parts / "calc_tier1.jsonl", tier=1, agent_factory=lambda t: FakeAgent(sub), progress=False)
     info = {"method": "calc_tier1", "model": "qwen3:8b", "model_digest": "500a1f067a9f", "commit": "abc1234",
             "provider": "ollama", "started_utc": "2026-12-01T00:00:00+00:00", "finished_utc": "2026-12-01T01:00:00+00:00"}
-    (parts / "calc_tier1_info.json").write_text(json.dumps(info))
+    (parts / "calc_tier1_info.json").write_text(json.dumps(info), encoding="utf-8")
     s = merge([str(parts)], tmp_path / "out" / "calc.jsonl", None)
     assert not s["problems"]
-    cfg = json.loads((tmp_path / "out" / "run_config.json").read_text())
+    cfg = json.loads((tmp_path / "out" / "run_config.json").read_text(encoding="utf-8"))
     assert cfg["model_digest"] == "500a1f067a9f" and cfg["parts"][0]["file"] == "calc_tier1_info.json"
-    (parts / "calc_tier0_info.json").write_text(json.dumps({**info, "method": "calc_tier0", "model_digest": "other"}))
+    (parts / "calc_tier0_info.json").write_text(json.dumps({**info, "method": "calc_tier0", "model_digest": "other"}), encoding="utf-8")
     s = merge([str(parts)], tmp_path / "out2" / "calc.jsonl", None)
     assert any("model_digest" in p for p in s["problems"])
 

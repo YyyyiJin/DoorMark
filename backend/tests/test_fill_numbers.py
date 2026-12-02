@@ -36,7 +36,7 @@ def _fake_results():
 
 
 def test_every_slot_in_the_report_resolves_when_the_results_are_in():
-    md = (ROOT / "paper" / "report.md").read_text()
+    md = (ROOT / "paper" / "report.md").read_text(encoding="utf-8")
     slots = set(SLOT.findall(md))
     assert len(slots) >= 20
     out, missing = fill(md, *_fake_results())
@@ -62,11 +62,11 @@ def test_real_baseline_numbers_match_the_text_and_missing_ones_stay_visible(tmp_
     assert out == "Tier 2: [[TBD: mae:agent_tier2:height:12]] cm" and missing == ["mae:agent_tier2:height:12"]
     with pytest.raises(ValueError):
         resolve("nonsense:1", nums, calc)
-    (tmp_path / "calc_numbers.json").write_text(json.dumps({**_fake_results()[1], "split": "dev"}))
+    (tmp_path / "calc_numbers.json").write_text(json.dumps({**_fake_results()[1], "split": "dev"}), encoding="utf-8")
     assert load(tmp_path)[1] == {}   # a dev audit never fills the report
 
 
 def test_build_strips_comments_before_filling():
-    md = (ROOT / "paper" / "report.md").read_text()
+    md = (ROOT / "paper" / "report.md").read_text(encoding="utf-8")
     body = re.sub(r"<!--.*?-->", "", md, flags=re.S)
     assert "[[TBD]]" not in body   # every bare number gap became a slot

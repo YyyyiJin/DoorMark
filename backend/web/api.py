@@ -295,7 +295,7 @@ def accuracy():
     p = ROOT / "results" / "latest_summary.json"
     if not p.exists():
         return {"available": False}
-    return {"available": True, **json.loads(p.read_text())}
+    return {"available": True, **json.loads(p.read_text(encoding="utf-8"))}
 
 
 @router.post("/api/demo")

@@ -125,7 +125,7 @@ def main(argv=None):
             "reps": 1, "children": sorted({t.child_id for t in tasks}), "started_utc": started, "sc": a.sc, "workers": a.workers, "commit": git_commit(),
             "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "hours": round((time.time() - t0) / 3600, 3), "stats": stats}
-    (out.parent / f"{stem}_info.json").write_text(json.dumps(info, indent=2) + "\n")
+    (out.parent / f"{stem}_info.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     print(f"DONE {name}: {json.dumps(stats)} in {info['hours']} h", flush=True)
 
 

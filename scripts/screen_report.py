@@ -48,7 +48,7 @@ def load(runs: list[str], task_ids: set[str]) -> tuple[pd.DataFrame, pd.DataFram
     for r in runs:
         for f in sorted(run_dir(r).glob("*.jsonl")):
             target = logs if f.name.endswith("_agent_log.jsonl") else rows
-            with open(f) as fh:
+            with open(f, encoding="utf-8") as fh:
                 target += [json.loads(line) for line in fh if line.strip()]
     df = pd.DataFrame(rows)
     if len(df):
@@ -122,7 +122,7 @@ def main(argv=None):
     base = run_dir(a.runs[0])
     base.mkdir(parents=True, exist_ok=True)
     t.to_csv(base / f"report_{a.tasks}.csv", index=False)
-    (base / f"report_{a.tasks}.md").write_text(md + "\n")
+    (base / f"report_{a.tasks}.md").write_text(md + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

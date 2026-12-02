@@ -59,7 +59,7 @@ def _done_keys(path: Path) -> set[tuple]:
     if not path.exists():
         return set()
     keys = set()
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             r = json.loads(line)
             if is_infra_error(r.get("error")):
@@ -72,7 +72,7 @@ def run_baselines(tasks: list[Task], out_path: Path, methods=BASELINES) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     done = _done_keys(out_path)
     n = 0
-    with open(out_path, "a") as f:
+    with open(out_path, "a", encoding="utf-8") as f:
         for task in tasks:
             for m in methods:
                 if (m, 0, task.task_id) in done:
@@ -105,7 +105,7 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
         fc = {"valid": res.valid, "predictions": res.predictions, "error": res.error}
         return task, rep, res, score_rows(task, method, rep, fc)
 
-    with open(out_path, "a") as f, open(log_path, "a") as lg, ThreadPoolExecutor(max_workers=workers) as ex:
+    with open(out_path, "a", encoding="utf-8") as f, open(log_path, "a", encoding="utf-8") as lg, ThreadPoolExecutor(max_workers=workers) as ex:
         futs = [ex.submit(work, t, r) for t, r in jobs]
         for i, fut in enumerate(as_completed(futs), 1):
             # results are handled here, in this thread only, so the files need no lock
@@ -144,7 +144,7 @@ def run_agent(tasks: list[Task], out_path: Path, tier: int, reps: int = 1, worke
 def _done_calc_keys(path: Path) -> set[tuple]:
     if not path.exists():
         return set()
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return {(r["method"], r["rep"], r["item_id"]) for r in map(json.loads, f) if not is_infra_error(r.get("error"))}
 
 
@@ -167,7 +167,7 @@ def run_calc(items: list, out_path: Path, tier: int, reps: int = 1, workers: int
     def work(it, rep):
         return it, rep, agent.answer(it.sex, it.age_months, it.measure, it.value, it.unit)
 
-    with open(out_path, "a") as f, open(log_path, "a") as lg, ThreadPoolExecutor(max_workers=workers) as ex:
+    with open(out_path, "a", encoding="utf-8") as f, open(log_path, "a", encoding="utf-8") as lg, ThreadPoolExecutor(max_workers=workers) as ex:
         futs = [ex.submit(work, it, r) for it, r in jobs]
         for i, fut in enumerate(as_completed(futs), 1):
             it, rep, res = fut.result()

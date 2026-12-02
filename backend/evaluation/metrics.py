@@ -25,7 +25,7 @@ NORMAL_CATEGORIES = ("normal", "healthy")
 def load_predictions(path: Path | str) -> pd.DataFrame:
     """Rows from runs that failed for server/API reasons (older versions wrote them) are dropped:
     they say nothing about the model. Retried runs of the same task are kept."""
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         df = pd.DataFrame([json.loads(l) for l in f])
     infra = df["error"].map(is_infra_error)
     if infra.any():
@@ -131,7 +131,7 @@ def classification_table(df: pd.DataFrame) -> pd.DataFrame:
 
 def tool_usage(log_path: Path | str) -> pd.DataFrame:
     """From the agent log: tool calls per run, tool error rate, turns, tokens."""
-    with open(log_path) as f:
+    with open(log_path, encoding="utf-8") as f:
         logs = [json.loads(l) for l in f]
     logs = [r for r in logs if not (r.get("infra_error") or is_infra_error(r.get("error")))]
     rows = []

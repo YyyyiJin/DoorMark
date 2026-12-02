@@ -35,7 +35,7 @@ def keep_rows(tasks):
 def read_rows(path: Path, method: str) -> list[dict]:
     if not path.exists():
         raise SystemExit(f"{path} not found (needed for {method})")
-    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     rows = [r for r in rows if r["method"] == method and r.get("rep", 0) == 0]
     if not rows:
         raise SystemExit(f"no {method} rows in {path}")
@@ -69,7 +69,7 @@ def main(argv=None) -> int:
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     (out.parent / "selection.json").write_text(json.dumps({**selection, "dev_children": len({t.child_id for t in dev})},
-                                                          indent=1) + "\n")
+                                                          indent=1) + "\n", encoding="utf-8")
     chosen = selection["method"]
     if chosen == "keep_z":
         test_rows = keep_rows(test)
@@ -90,7 +90,7 @@ def main(argv=None) -> int:
                   "weights": SB.fit_all(dev)},
         "bands": R.bands_config(chosen, test_rows),
     }
-    out.write_text(json.dumps(cfg, indent=1) + "\n")
+    out.write_text(json.dumps(cfg, indent=1) + "\n", encoding="utf-8")
     print(f"recommended: {chosen}  (dev height MAE, keep_z filled: {selection['dev_height_mae_filled']})")
     for b in cfg["bands"]:
         h = b["range"]["height"]

@@ -37,7 +37,7 @@ def _tables() -> dict:
     if not DATA.exists():
         raise RuntimeError(f"{DATA.name} not found: the data files are not in the repository; build them once with: "
                            "cd backend && ../.venv/bin/python data_prep.py")
-    return json.loads(DATA.read_text())
+    return json.loads(DATA.read_text(encoding="utf-8"))
 
 
 def choose_reference(age_months: float) -> str:

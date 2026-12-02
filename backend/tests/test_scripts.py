@@ -21,11 +21,17 @@ def test_the_saved_app_recommendation_is_reproduced_exactly(tmp_path):
     """results/recommendation.json is what the app serves; rebuilding it from the data must give the same file."""
     out = tmp_path / "recommendation.json"
     assert make_recommendation.main(["--out", str(out)]) == 0
-    saved, rebuilt = json.loads((ROOT / "results" / "recommendation.json").read_text()), json.loads(out.read_text())
+    saved = json.loads((ROOT / "results" / "recommendation.json").read_text(encoding="utf-8"))
+    rebuilt = json.loads(out.read_text(encoding="utf-8"))
+    # the ridge weights come from a linear solve: their last digits differ between platforms' maths libraries
+    w_saved, w_rebuilt = saved["ridge"].pop("weights"), rebuilt["ridge"].pop("weights")
+    assert w_saved.keys() == w_rebuilt.keys()
+    for m in w_saved:
+        assert w_rebuilt[m] == pytest.approx(w_saved[m], rel=1e-9, abs=1e-12)
     assert {k: v for k, v in rebuilt.items() if k not in ("created_utc", "commit")} == \
            {k: v for k, v in saved.items() if k not in ("created_utc", "commit")}
-    assert json.loads((tmp_path / "selection.json").read_text()) == \
-           json.loads((ROOT / "results" / "selection.json").read_text())
+    assert json.loads((tmp_path / "selection.json").read_text(encoding="utf-8")) == \
+           json.loads((ROOT / "results" / "selection.json").read_text(encoding="utf-8"))
     assert rebuilt["selected_on"] == "dev" and rebuilt["ranges_from"] == "test"
 
 
@@ -35,7 +41,7 @@ def test_make_recommendation_needs_a_run_for_an_ai_candidate(tmp_path):
     with pytest.raises(SystemExit, match="not found"):
         make_recommendation.read_rows(tmp_path / "missing.jsonl", "strat_pct")
     p = tmp_path / "dev.jsonl"
-    p.write_text(json.dumps({"method": "keep_z", "rep": 0}) + "\n")
+    p.write_text(json.dumps({"method": "keep_z", "rep": 0}) + "\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="no strat_pct rows"):
         make_recommendation.read_rows(p, "strat_pct")
 
@@ -59,8 +65,8 @@ def _agent_run(folder: Path, n_tasks: int = 8, move_z: float = 1.0):
                      "explanation": f"Height will be {h:.1f} cm ({right}th percentile). "
                                     f"Later {h:.1f} cm ({(right + 45) % 100}th percentile)."})
     logs.append({**logs[0], "infra_error": True})   # infra failures are left out of the cost numbers
-    (folder / "agent_tier2.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    (folder / "agent_tier2_agent_log.jsonl").write_text("".join(json.dumps(r) + "\n" for r in logs))
+    (folder / "agent_tier2.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    (folder / "agent_tier2_agent_log.jsonl").write_text("".join(json.dumps(r) + "\n" for r in logs), encoding="utf-8")
     return rows
 
 
@@ -68,7 +74,7 @@ def test_agent_analysis_end_to_end_on_a_run_without_keep_z_rows(tmp_path):
     rows = _agent_run(tmp_path / "run")
     out = tmp_path / "out"
     assert agent_analysis.main(["--from", str(tmp_path / "run"), "--out", str(out)]) == 0
-    res = json.loads((out / "agent_analysis.json").read_text())["methods"]["agent_tier2"]
+    res = json.loads((out / "agent_analysis.json").read_text(encoding="utf-8"))["methods"]["agent_tier2"]
 
     e = res["explanations"]
     assert (e["n"], e["claims"], e["unsupported_claims"], e["explanations_with_unsupported"]) == (8, 16, 8, 8)
@@ -83,7 +89,7 @@ def test_agent_analysis_end_to_end_on_a_run_without_keep_z_rows(tmp_path):
     assert c["height_mae_keep_z"] is not None   # keep_z was recomputed for the same tasks
     assert c["weight_mae_agent"] == pytest.approx(c["weight_mae_keep_z"])
     assert (out / "fig_moves.png").stat().st_size > 1000
-    md = (out / "agent_analysis.md").read_text()
+    md = (out / "agent_analysis.md").read_text(encoding="utf-8")
     assert "| agent_tier2 | 8 | 8 | 16 | 8 (50.0%) | 8 (100.0%) |" in md
 
 
@@ -97,14 +103,14 @@ def test_agent_analysis_value_helper_stays_on_the_chart():
 
 def test_fill_numbers_cli_lists_every_slot_and_writes_the_sheet(tmp_path, monkeypatch, capsys):
     (tmp_path / "report.md").write_text("keep_z {{mae:keep_z:height:12}} cm, tier 2 {{mae:agent_tier2:height:12}}"
-                                        " cm, again {{mae:keep_z:height:12}}. [[TBD: say why]] [[CHOOSE ONE: a | b]]")
+                                        " cm, again {{mae:keep_z:height:12}}. [[TBD: say why]] [[CHOOSE ONE: a | b]]", encoding="utf-8")
     (tmp_path / "numbers.json").write_text(json.dumps({"summary": [
-        {"method": "keep_z", "measure": "height", "horizon_m": 12, "MAE": 1.094, "bias": 0.1}]}))
+        {"method": "keep_z", "measure": "height", "horizon_m": 12, "MAE": 1.094, "bias": 0.1}]}), encoding="utf-8")
     monkeypatch.setattr(fill_numbers, "P", tmp_path)
     real_load = fill_numbers.load
     monkeypatch.setattr(fill_numbers, "load", lambda paper=tmp_path: real_load(paper))
     assert fill_numbers.main(["--sheet"]) == 0
     printed = capsys.readouterr().out
     assert "1 of 2 slots filled; 2 sentences still need a person" in printed
-    sheet = (tmp_path / "numbers_sheet.md").read_text()
+    sheet = (tmp_path / "numbers_sheet.md").read_text(encoding="utf-8")
     assert "| `mae:keep_z:height:12` | 1.09 |" in sheet and "| `mae:agent_tier2:height:12` | missing |" in sheet

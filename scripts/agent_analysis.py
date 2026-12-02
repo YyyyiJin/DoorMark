@@ -66,7 +66,7 @@ def load(sources: list[str]) -> tuple[list[dict], list[dict]]:
             if not f.exists():
                 continue
             target = logs if f.name.endswith("_agent_log.jsonl") else rows
-            target += [json.loads(line) for line in f.read_text().splitlines() if line.strip()]
+            target += [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
     return rows, logs
 
 
@@ -180,8 +180,8 @@ def main(argv=None) -> int:
     plt.close(fig)
     for m in agents:
         out["methods"][m].pop("_moves")
-    (outdir / "agent_analysis.json").write_text(json.dumps(out, indent=1) + "\n")
-    (outdir / "agent_analysis.md").write_text(report(out))
+    (outdir / "agent_analysis.json").write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    (outdir / "agent_analysis.md").write_text(report(out), encoding="utf-8")
     print(report(out))
     return 0
 

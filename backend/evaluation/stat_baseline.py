@@ -73,6 +73,6 @@ def run_ridge(train_tasks: list[Task], eval_tasks: list[Task], out_path: Path | 
     if out_path is not None:
         old = []
         if out_path.exists():
-            old = [l for l in out_path.read_text().splitlines() if l and json.loads(l)["method"] != METHOD]
-        out_path.write_text("".join(l + "\n" for l in old) + "".join(json.dumps(r) + "\n" for r in rows))
+            old = [l for l in out_path.read_text(encoding="utf-8").splitlines() if l and json.loads(l)["method"] != METHOD]
+        out_path.write_text("".join(l + "\n" for l in old) + "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return rows

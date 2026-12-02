@@ -67,7 +67,7 @@ def _files(sources: list[str]) -> tuple[list[Path], list[Path]]:
 
 
 def _read(path: Path) -> list[dict]:
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
 
 
@@ -78,7 +78,7 @@ def run_infos(sources: list[str]) -> list[dict]:
         p = Path(s)
         for f in sorted(p.glob("*_info.json") if p.is_dir() else []):
             try:
-                out.append({"file": f.name, **json.loads(f.read_text())})
+                out.append({"file": f.name, **json.loads(f.read_text(encoding="utf-8"))})
             except ValueError:
                 continue
     return out
@@ -87,7 +87,7 @@ def run_infos(sources: list[str]) -> list[dict]:
 def write_run_config(path: Path, infos: list[dict]) -> None:
     """One record per run: shared settings at the top, every part's details below. Parts already in the file (from
     another merge into the same run, e.g. main and crossing) are kept."""
-    old = json.loads(path.read_text()) if path.exists() else {}
+    old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     parts = {p["file"]: p for p in old.get("parts", [])}
     parts.update({i["file"]: i for i in infos})
     allp = sorted(parts.values(), key=lambda p: p["file"])
@@ -101,7 +101,7 @@ def write_run_config(path: Path, infos: list[dict]) -> None:
     starts = [p["started_utc"] for p in allp if p.get("started_utc")]
     ends = [p["finished_utc"] for p in allp if p.get("finished_utc")]
     path.write_text(json.dumps({**shared, "started_utc": min(starts) if starts else None,
-                                "finished_utc": max(ends) if ends else None, "parts": allp}, indent=1) + "\n")
+                                "finished_utc": max(ends) if ends else None, "parts": allp}, indent=1) + "\n", encoding="utf-8")
 
 
 def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool = False, force: bool = False) -> dict:
@@ -178,11 +178,11 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
         print("MERGE FAILED:\n  " + "\n  ".join(problems), file=sys.stderr)
         return summary
     into.parent.mkdir(parents=True, exist_ok=True)
-    into.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    into.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     if infos:
         write_run_config(into.parent / "run_config.json", infos)
     if logs:
-        log_out.write_text("".join(json.dumps(r) + "\n" for r in logs.values()))
+        log_out.write_text("".join(json.dumps(r) + "\n" for r in logs.values()), encoding="utf-8")
     return summary
 
 
@@ -201,7 +201,7 @@ def main(argv=None) -> int:
         print(f"  {m}: {c['tasks']}/{c['expected']} tasks" + (f", {c['n_missing']} missing" if c["n_missing"] else ""))
     if s["problems"]:
         return 1
-    into.with_name(into.stem + "_merge.json").write_text(json.dumps(s, indent=1) + "\n")
+    into.with_name(into.stem + "_merge.json").write_text(json.dumps(s, indent=1) + "\n", encoding="utf-8")
     print(f"wrote {into} ({s['rows']} rows, {s['forecasts']} forecasts)")
     return 0
 

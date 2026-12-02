@@ -40,7 +40,7 @@ def load_config() -> dict | None:
         return None
     if _cache.get("key") != (str(p), mtime):
         try:
-            _cache.update(key=(str(p), mtime), cfg=json.loads(p.read_text()))
+            _cache.update(key=(str(p), mtime), cfg=json.loads(p.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             _cache.update(key=(str(p), mtime), cfg=None)
     return _cache["cfg"]

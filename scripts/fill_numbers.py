@@ -95,7 +95,7 @@ def resolve(slot: str, nums: dict, calc: dict) -> str | None:
 
 
 def load(paper: Path = P) -> tuple[dict, dict]:
-    read = lambda n: json.loads((paper / n).read_text()) if (paper / n).exists() else {}
+    read = lambda n: json.loads((paper / n).read_text(encoding="utf-8")) if (paper / n).exists() else {}
     calc = read("calc_numbers.json")
     if calc and calc.get("split") != "test":   # a dev audit must never fill the report
         calc = {}
@@ -120,7 +120,7 @@ def main(argv=None) -> int:
     ap.add_argument("--sheet", action="store_true", help="write paper/numbers_sheet.md")
     a = ap.parse_args(argv)
     nums, calc = load()
-    md = (P / "report.md").read_text()
+    md = (P / "report.md").read_text(encoding="utf-8")
     slots = list(dict.fromkeys(SLOT.findall(md)))
     rows = [(s, resolve(s, nums, calc)) for s in slots]
     for s, v in rows:
@@ -131,7 +131,7 @@ def main(argv=None) -> int:
     if a.sheet:
         (P / "numbers_sheet.md").write_text(
             "# Report numbers (from scripts/fill_numbers.py; do not edit by hand)\n\n| Slot | Value |\n|---|---|\n"
-            + "".join(f"| `{s}` | {v if v is not None else 'missing'} |\n" for s, v in rows))
+            + "".join(f"| `{s}` | {v if v is not None else 'missing'} |\n" for s, v in rows), encoding="utf-8")
         print(f"wrote {P / 'numbers_sheet.md'}")
     return 0
 
