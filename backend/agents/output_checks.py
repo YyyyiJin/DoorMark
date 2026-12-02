@@ -15,7 +15,9 @@
 2. Move limit. `limit_moves` pulls a forecast that moves the child more than MOVE_LIMIT_Z off their current
    percentile line (keep_z's forecast) back to that limit, in z, converted to cm/kg by the growth formula. On the dev
    pilot the agent moved children about 3x too far, and capping at 0.5 lowered every tier's error without making it
-   beat keep_z. App only: the study's agent tiers are never capped.
+   beat keep_z. The test run agrees: per unit of the agent's move the child really moved 0.09-0.19 (tier 2: 0.11),
+   and on its big moves the agent got the direction right only 59-66% of the time (paper/extra/test).
+   App only: the study's agent tiers are never capped.
 """
 from __future__ import annotations
 

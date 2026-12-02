@@ -1,7 +1,9 @@
 # Final report
 
 * `report.md` – the report source (Question, Method, Controls, Results, Discussion; max 3 pages of text).
-  Agent numbers are marked `[[TBD]]` until the agent tiers have been run on the test split.
+  Numbers are written as slots (`{{mae:agent_tier2:height:12}}`) that `scripts/build_paper.py` fills from
+  `numbers.json` and `calc_numbers.json` (see `scripts/fill_numbers.py`); a slot with no number yet, and a sentence
+  that still needs a person, show as `[[TBD ...]]`.
 * `report.pdf` – built from `report.md`; TBD placeholders are highlighted in yellow.
 * `tables.md`, `numbers.json`, `figures/` – generated, do not edit by hand.
 

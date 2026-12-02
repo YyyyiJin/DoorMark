@@ -25,7 +25,7 @@ Nov 29, 2026 · JJ (Jie Li) · Revised after the dev pilot and the strategy scre
 | Branch `feat/forecast-strategies` | Strategies, `ridge_z`, task sets, run, merge and report scripts; 39 tests pass | Merged into main (PR #16, Nov 29), not reviewed |
 | Dev pilot results | qwen3:8b, 10 dev children, tiers 0-3, 308 forecasts | Done |
 | Strategy screen | 8 then 24 dev tasks; `pct` kept, others dropped; sc3 and qwen3:32b checks on the M1 Max | Round 1 done; round 2 partial (sc3 and 32B pending) |
-| `paper/report.md` | 38 `[[TBD]]` placeholders for agent numbers | Waits on the test run |
+| `paper/report.md` | Agent numbers filled from the test run by `scripts/fill_numbers.py` (Dec 2); the judgment sentences and the shuffled control remain | Numbers in; conclusions to write |
 
 ## Course requirements
 
@@ -35,7 +35,7 @@ Most of the method already meets the rubric; the gaps are the agent results, two
 | --- | --- | --- |
 | One-sentence question with a comparison | Done | H1 and H2 in `paper/report.md` |
 | A control or baseline that could fail | Done | Negative, noise and positive controls; 3 baselines |
-| Results with uncertainty, limitations stated | Partial | Done for baselines; agent rows are `[[TBD]]` |
+| Results with uncertainty, limitations stated | Partial | All rows have 95% child-bootstrap CIs (Dec 2); the conclusion sentences are still to write |
 | Fixed seeds, pinned dependencies | Done | Seeds 0/1/2, `requirements.txt` pinned |
 | README: division of work | Missing | Not in the README |
 | README: AI-tool disclosure | Missing | Not in the README; required, and non-disclosure is penalized |
