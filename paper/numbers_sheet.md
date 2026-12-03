@@ -3,6 +3,12 @@
 | Slot | Value |
 |---|---|
 | `mae:agent_tier2:height:12` | 2.10 |
+| `pair:strat_pct_retry:keep_z:height:12:d` | +0.21 |
+| `pair:strat_pct_retry:keep_z:height:12:lo` | +0.15 |
+| `pair:strat_pct_retry:keep_z:height:12:hi` | +0.27 |
+| `pair:strat_pct_retry:agent_tier2:height:12:d` | −0.81 |
+| `pair:strat_pct_retry:agent_tier2:height:12:lo` | −1.00 |
+| `pair:strat_pct_retry:agent_tier2:height:12:hi` | −0.61 |
 | `ctl:shuffled:agent_tier2:height:12` | 6.67 |
 | `ctl:shuffled:keep_z:height:12` | 6.59 |
 | `ctl:noise:agent_tier2:height:12` | 2.61 |

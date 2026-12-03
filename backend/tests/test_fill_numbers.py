@@ -22,7 +22,8 @@ def _fake_results():
                          "CI_high": 0.05}
     endpoint = {"height": {"mean_diff": 0.31, "CI_low": 0.11, "CI_high": 0.52}, "weight": {"mean_diff": -0.05,
                                                                                       "CI_low": -0.2, "CI_high": 0.1}}
-    nums = {"summary": summary, "paired": [pair("agent_tier1", "agent_tier0"), pair("agent_tier2", "agent_tier1")],
+    nums = {"summary": summary, "paired": [pair("agent_tier1", "agent_tier0"), pair("agent_tier2", "agent_tier1"),
+                                                 pair("strat_pct_retry", "keep_z"), pair("strat_pct_retry", "agent_tier2")],
             "crossing": [row(m, "height", 6, 1.7, -1.4) for m in ("keep_z",) + AGENTS],
             "noise": [row(m, "height", 12, 1.5) for m in ("keep_z", "agent_tier2")],
             "shuffled": [row(m, "height", 12, 6.2) for m in ("keep_z", "agent_tier2")],
@@ -71,3 +72,25 @@ def test_build_strips_comments_before_filling():
     md = (ROOT / "paper" / "report.md").read_text(encoding="utf-8")
     body = re.sub(r"<!--.*?-->", "", md, flags=re.S)
     assert "[[TBD]]" not in body   # every bare number gap became a slot
+
+
+def test_dev_check_rule(monkeypatch, tmp_path):
+    """The second dev check passes at or under +0.1 cm (height, keep_z filled in) and needs every task answered."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import dev_check
+    import pandas as pd
+    tasks = [type("T", (), {"child_id": c, "task_id": c})() for c in ("c1", "c2")]
+    monkeypatch.setattr(dev_check, "pilot_children", lambda: [])
+    monkeypatch.setattr(dev_check, "main_tasks", lambda split: tasks)
+    monkeypatch.setattr(dev_check.P, "baseline_frame", lambda *a, **k: pd.DataFrame())
+    monkeypatch.setattr(dev_check.P.M, "load_predictions", lambda f: pd.DataFrame(
+        {"method": ["strat_x"] * 2, "child_id": ["c1", "c2"], "task_id": ["c1", "c2"]}))
+
+    def rows(err):
+        keys = [("h1", "height", "c1"), ("h2", "height", "c2"), ("w1", "weight", "c1"), ("w2", "weight", "c2")]
+        return pd.DataFrame([{"key": k, "measure": m, "child_id": c, "method": meth, "abs_err": 1.0 if meth == "keep_z" else err}
+                             for meth in ("keep_z", "strat_x") for k, m, c in keys])
+    for err, passed in ((1.1, True), (1.2, False)):
+        monkeypatch.setattr(dev_check.P.M, "per_target", lambda df, e=err: rows(e))
+        res = dev_check.check(tmp_path / "x.jsonl", "strat_x")
+        assert res["passed"] is passed and abs(res["height"]["diff"] - (err - 1.0)) < 1e-6
