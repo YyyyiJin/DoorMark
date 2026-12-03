@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from contextlib import closing
 from datetime import date, timedelta
+from math import isfinite
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -274,7 +275,11 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
 
 @router.get("/api/reference")
 def reference(sex: Literal["male", "female"], measure: Literal["height", "weight"], start: float = 0, end: float = 60):
+    if not isfinite(start) or not isfinite(end):
+        raise HTTPException(422, "reference ages must be finite numbers")
     start, end = max(0.0, start), min(gr.MAX_AGE_M, end)
+    if end < start:
+        raise HTTPException(422, "reference start must be at or before end within the 0–240 month range")
     step = max(0.5, (end - start) / 80)
     return gr.get_reference_curve(sex, measure, start, end, step)
 
