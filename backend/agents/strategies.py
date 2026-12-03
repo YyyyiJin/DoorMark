@@ -13,6 +13,9 @@ pct_retry     as pct, but a malformed answer (in the screen: a missing target ag
 pct_forced    as pct, but a run that would end without a usable answer (no submit, a malformed one, the last turn) gets
               one more model call whose reply is constrained to the answer's JSON schema, with every target age a
               required key (Ollama `format`; ToolAgent.forced_answer). Ollama only
+pct_neutral   as pct_retry, but the prompt no longer names puberty as a reason to move: on test, 85-100% of pct_retry's
+              moves at 9 y and older were upward although those children's z did not rise on average (the references
+              already contain the average spurt). Only the background paragraph differs from pct_retry
 
 SelfConsistentAgent wraps any agent: N independent answers, the median value per target and measure.
 """
@@ -65,6 +68,26 @@ expected timing of the pubertal spurt). Use the tools if they help you look at t
 When you are done, call `submit_percentile_forecast` exactly once with one entry per requested target age.
 Do not stop without calling `submit_percentile_forecast`."""
 
+PCT_BACKGROUND = """Background you can rely on: healthy children usually track along their own centile line, so a change of 0 is the
+usual answer; growth velocity changes with age (fast in infancy, slower in childhood, a pubertal spurt around 10-14
+years for girls and 12-16 for boys), and early or late puberty moves a child's percentile temporarily.
+Under 24 months the WHO standard applies (recumbent length), from 24 months the CDC 2000 reference applies.
+
+Move away from 0 only for a reason you can state from the history (a steady trend over several visits, or the
+expected timing of the pubertal spurt). Use the tools if they help you look at the history or at normal growth."""
+PCT_NEUTRAL_BACKGROUND = """Background you can rely on: healthy children usually track along their own centile line, so a change of 0 is the
+usual answer. The z-score already allows for normal growth at every age, including the average pubertal spurt, so age
+alone is never a reason to change it: an average child stays at z change 0 through puberty. Around puberty a child's
+percentile rises if they mature early and falls if they mature late, and the history rarely shows which, so a coming
+spurt is not a reason to move up.
+Under 24 months the WHO standard applies (recumbent length), from 24 months the CDC 2000 reference applies.
+
+Move away from 0 only for a reason you can state from the history (a steady trend over several visits). Use the tools
+if they help you look at the history or at normal growth."""
+PCT_NEUTRAL_PROMPT = PCT_PROMPT.replace(PCT_BACKGROUND, PCT_NEUTRAL_BACKGROUND)
+
+assert PCT_NEUTRAL_PROMPT != PCT_PROMPT
+
 PCT_BOUND_RULE = "\n\nEach change must be between -{cap} and +{cap}; larger changes are cut to that limit."
 
 _PCT_PRED = {
@@ -106,6 +129,7 @@ class Strategy:
     cap: float | None = None  # "pct" only: largest allowed |change| in z
     retries: int = 0          # invalid submissions the agent may fix after seeing the validation error
     forced: bool = False      # a last constrained-JSON answer instead of an invalid run (backends with forced_answers)
+    prompt: str | None = None  # "pct" only: a system prompt other than PCT_PROMPT
 
 
 STRATEGIES = {
@@ -116,6 +140,8 @@ STRATEGIES = {
     "pct_retry": Strategy("pct_retry", "pct; a malformed answer gets its validation error back once", "pct", retries=1),
     "pct_forced": Strategy("pct_forced", "pct; a missing or malformed answer is asked for once more as schema-checked "
                            "JSON", "pct", forced=True),
+    "pct_neutral": Strategy("pct_neutral", "pct_retry without puberty as a reason to move", "pct", retries=1,
+                            prompt=PCT_NEUTRAL_PROMPT),
 }
 
 
@@ -167,7 +193,7 @@ class StrategyAgent(ForecastAgent):
         if strategy.kind == "pct":
             self.tools = [TOOL_SPECS[n] for n in PCT_TOOLS] + [PCT_SUBMIT_SPEC]
             self.submit_name = PCT_SUBMIT_SPEC["name"]
-            self.system_prompt = PCT_PROMPT + (PCT_BOUND_RULE.format(cap=strategy.cap) if strategy.cap else "")
+            self.system_prompt = (strategy.prompt or PCT_PROMPT) + (PCT_BOUND_RULE.format(cap=strategy.cap) if strategy.cap else "")
         else:
             self.tools = tools_for_tier(strategy.tier)
             self.system_prompt = SYSTEM_PROMPT + {"recipe": RECIPE_RULES, "anchor": ANCHOR_RULES}[strategy.name]

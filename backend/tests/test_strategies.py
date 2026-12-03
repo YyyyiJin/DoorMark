@@ -246,3 +246,14 @@ def test_tiers_and_plain_pct_never_force():
 def test_pct_forced_needs_a_backend_that_can_force():
     with pytest.raises(ValueError, match="forced answers"):
         StrategyAgent(ScriptedBackend([]), STRATEGIES["pct_forced"])
+
+
+def test_pct_neutral_differs_from_pct_retry_only_in_the_puberty_text():
+    from dataclasses import replace
+    from agents.strategies import PCT_NEUTRAL_PROMPT, PCT_PROMPT
+    n, r = STRATEGIES["pct_neutral"], STRATEGIES["pct_retry"]
+    assert replace(n, name=r.name, description=r.description, prompt=None) == r
+    agent = StrategyAgent(None, n)
+    assert agent.system_prompt == PCT_NEUTRAL_PROMPT and "pubertal spurt)" not in agent.system_prompt
+    assert "expected timing of the pubertal spurt" in PCT_PROMPT and "not a reason to move up" in PCT_NEUTRAL_PROMPT
+    assert StrategyAgent(None, r).system_prompt == PCT_PROMPT
