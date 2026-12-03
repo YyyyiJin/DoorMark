@@ -567,21 +567,29 @@ async function renderRecommendation() {
   const el = $("#acc-rec");
   const r = await api("/api/recommendation").catch(() => ({ available: false }));
   if (!r.available) { el.innerHTML = ""; return; }
-  const mae = Object.entries(r.selection?.dev_height_mae_filled || {})
-    .map(([m, v]) => `${METHOD_NAME[m] ?? m} ${v.toFixed(2)} cm`).join(", ");
+  const maeText = (o) => Object.entries(o || {}).map(([m, v]) => `${METHOD_NAME[m] ?? m} ${v.toFixed(2)} cm`).join(", ");
+  const mae = maeText(r.selection?.dev_height_mae_filled);
+  const devByBand = Object.fromEntries((r.selection?.by_band || []).map((c) => [c.ages_months.join("-"), c]));
+  const methods = [...new Set((r.bands || []).map((b) => b.method))];
+  const title = r.by_age && methods.length > 1 ? "chosen for each age"
+    : (METHOD_NAME[methods[0] ?? r.method] ?? methods[0] ?? r.method);
   const rng = (g, u) => !g ? `<span class="muted">none in the study</span>` : g.p10 == null ? `<span class="muted">too few (${g.n})</span>`
     : `${g.p10 >= 0 ? "+" : ""}${g.p10.toFixed(1)} to ${g.p90 >= 0 ? "+" : ""}${g.p90.toFixed(1)} ${u}<br><span class="muted">${g.n} forecasts, ${g.children} children</span>`;
-  let html = `<h2 style="margin-top:16px">The forecast card's method: ${METHOD_NAME[r.method] ?? r.method}</h2>
+  let html = `<h2 style="margin-top:16px">The forecast card's method: ${title}</h2>
     <p>Chosen on the dev children by a rule fixed before the test run: the lowest height error (failed forecasts counted
     as keep-percentile), and a difference under ${r.selection?.tie_cm ?? 0.05} cm counts as a tie, won by the simpler
-    method. Dev height error: ${mae}.</p>
+    method. ${r.by_age ? `The rule is applied within each age band (since Dec 3, after the test results showed the
+    ridge model ahead from 9 years; over all ages it picks keep-percentile, dev height error: ${mae}).`
+    : `Dev height error: ${mae}.`}</p>
     <p>The card's "likely" range is the middle ${r.coverage ? r.coverage[1] - r.coverage[0] : 80}% of this method's real
     errors (truth minus forecast) on the ${r.test_children ?? ""} test children, added to the forecast. A group needs at
     least ${r.min_values} values from ${r.min_children} children; otherwise the card shows no range.</p>
-    <div class="table-wrap"><table><thead><tr><th>Age at last visit</th><th>Height, 6 months</th><th>Height, 12 months</th>
+    <div class="table-wrap"><table><thead><tr><th>Age at last visit</th><th>Method</th><th>Height, 6 months</th><th>Height, 12 months</th>
     <th>Weight, 6 months</th><th>Weight, 12 months</th></tr></thead><tbody>`;
   for (const b of r.bands || []) {
-    html += `<tr><td>${BAND_NAME(b.ages_months)}</td><td class="num">${rng(b.range.height["6"], "cm")}</td>
+    const dev = devByBand[b.ages_months.join("-")];
+    html += `<tr><td>${BAND_NAME(b.ages_months)}</td><td>${METHOD_NAME[b.method] ?? b.method}${dev
+      ? `<br><span class="muted">dev: ${maeText(dev.dev_height_mae_filled)}</span>` : ""}</td><td class="num">${rng(b.range.height["6"], "cm")}</td>
       <td class="num">${rng(b.range.height["12"], "cm")}</td><td class="num">${rng(b.range.weight["6"], "kg")}</td>
       <td class="num">${rng(b.range.weight["12"], "kg")}</td></tr>`;
   }

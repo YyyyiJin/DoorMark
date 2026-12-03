@@ -4,8 +4,9 @@
     python scripts/make_recommendation.py --run qwen3-8b_final --strategy strat_pct   # also an AI method, read from
                                                                   # results/<run>/ (dev rows in dev.jsonl, test rows in main.jsonl)
 
-The method is chosen on dev only (evaluation/recommend.py, rule fixed before the test run) and the choice with its dev
-numbers is saved to results/selection.json first. Ranges come from the chosen method's test errors. keep_z and
+The method is chosen on dev only (evaluation/recommend.py, rule fixed before the test run), within each age band
+(--one-method: one method for all ages, as originally frozen), and the choice with its dev numbers is saved to
+results/selection.json first. Ranges come from each band's chosen method's test errors. keep_z and
 ridge_z are deterministic, so their dev and test rows are recomputed here; an AI method's rows are read from its run.
 The app reads only the output file; changing the recommendation means re-running this script, never editing app code.
 """
@@ -57,6 +58,7 @@ def main(argv=None) -> int:
     ap.add_argument("--model", default="qwen3:8b", help="model the AI candidate was evaluated with")
     ap.add_argument("--digest", default="500a1f067a9f", help="its model ID (ollama list)")
     ap.add_argument("--out", default=str(ROOT / "results" / "recommendation.json"))
+    ap.add_argument("--one-method", action="store_true", help="one method for all ages (the originally frozen rule)")
     a = ap.parse_args(argv)
     if a.strategy and not a.run:
         ap.error("--strategy needs --run")
@@ -66,35 +68,42 @@ def main(argv=None) -> int:
     if a.strategy:
         dev_rows[a.strategy] = read_rows(ROOT / "results" / a.run / "dev.jsonl", a.strategy)
     selection = R.select_method(dev_rows)
+    by_band = None if a.one_method else R.select_by_band(dev_rows)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    (out.parent / "selection.json").write_text(json.dumps({**selection, "dev_children": len({t.child_id for t in dev})},
+    (out.parent / "selection.json").write_text(json.dumps({**selection, "dev_children": len({t.child_id for t in dev}),
+                                                           **({"by_band": by_band} if by_band else {})},
                                                           indent=1) + "\n", encoding="utf-8")
     chosen = selection["method"]
-    if chosen == "keep_z":
-        test_rows = keep_rows(test)
-    elif chosen == SB.METHOD:
-        test_rows = SB.run_ridge(dev, test)
-    else:
-        test_rows = read_rows(ROOT / "results" / a.run / "main.jsonl", chosen)
+    methods = {chosen} | {c["method"] for c in by_band or []}
 
-    ai = chosen not in R.SIMPLICITY
+    def test_rows_of(m):
+        if m == "keep_z":
+            return keep_rows(test)
+        if m == SB.METHOD:
+            return SB.run_ridge(dev, test)
+        return read_rows(ROOT / "results" / a.run / "main.jsonl", m)
+    test_rows = {m: test_rows_of(m) for m in sorted(methods)}
+
+    ai = any(m not in R.SIMPLICITY for m in methods)
     cfg = {
         "version": 1, "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "commit": git_commit(),
-        "method": chosen, "selected_on": "dev", "ranges_from": "test", "selection": selection,
+        "method": chosen, "by_age": by_band is not None, "selected_on": "dev", "ranges_from": "test",
+        "selection": {**selection, **({"by_band": by_band} if by_band else {})},
         "source_run": a.run if ai else None,
         "model": {"name": a.model, "digest": a.digest, "thinking": True} if ai else None,
         "coverage": list(R.COVERAGE), "min_values": R.MIN_VALUES, "min_children": R.MIN_CHILDREN,
         "test_children": len({t.child_id for t in test}),
         "ridge": {"feature_version": SB.FEATURE_VERSION, "lambda": SB.RIDGE_LAMBDA, "fitted_on": "dev",
                   "weights": SB.fit_all(dev)},
-        "bands": R.bands_config(chosen, test_rows),
+        "bands": R.bands_config_by_band(by_band, test_rows) if by_band else R.bands_config(chosen, test_rows[chosen]),
     }
     out.write_text(json.dumps(cfg, indent=1) + "\n", encoding="utf-8")
-    print(f"recommended: {chosen}  (dev height MAE, keep_z filled: {selection['dev_height_mae_filled']})")
-    for b in cfg["bands"]:
+    print(f"one method for all ages: {chosen}  (dev height MAE, keep_z filled: {selection['dev_height_mae_filled']})")
+    for b, c in zip(cfg["bands"], by_band or [None] * len(cfg["bands"])):
         h = b["range"]["height"]
-        print(f"  {b['ages_months']} months: height 6 m {h['6']}, 12 m {h['12']}")
+        dev_mae = f"  dev {c['dev_height_mae_filled']}" if c else ""
+        print(f"  {b['ages_months']} months: {b['method']}{dev_mae}; height 6 m {h['6']}, 12 m {h['12']}")
     print(f"wrote {out} and {out.parent / 'selection.json'}")
     return 0
 

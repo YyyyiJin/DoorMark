@@ -256,7 +256,7 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
     history = [{"age_months": r["age_months"], "height_cm": r["height_cm"], "weight_kg": r["weight_kg"]} for r in recs]
     recommended = f.method == "recommended"
     cfg = rec.load_config() if recommended or f.method == "ridge_z" else None   # ridge_z: the saved, evaluated weights
-    method = rec.servable_method(cfg) if recommended else f"agent_tier{f.tier}" if f.method == "agent" else f.method
+    method = rec.servable_method(cfg, last_age) if recommended else f"agent_tier{f.tier}" if f.method == "agent" else f.method
 
     out = {"method": "keep_z", "predictions": None, "explanation": None, "tool_calls": [], "served_model": None,
            "provenance": None, "notice": None}
@@ -290,7 +290,7 @@ def recommendation():
     cfg = rec.load_config()
     if not cfg:
         return {"available": False}
-    keys = ("method", "selected_on", "ranges_from", "selection", "coverage", "min_values", "min_children",
+    keys = ("method", "by_age", "selected_on", "ranges_from", "selection", "coverage", "min_values", "min_children",
             "test_children", "bands", "model")
     return {"available": True, **{k: cfg.get(k) for k in keys}}
 

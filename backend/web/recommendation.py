@@ -46,8 +46,15 @@ def load_config() -> dict | None:
     return _cache["cfg"]
 
 
-def recommended_method(cfg: dict | None) -> str:
-    return cfg["method"] if cfg else "keep_z"
+def recommended_method(cfg: dict | None, age: float | None = None) -> str:
+    """The configured method; with a per-age config (cfg["by_age"]) the method of the age band of `age`."""
+    if not cfg:
+        return "keep_z"
+    if age is not None and cfg.get("by_age"):
+        band = _band(cfg, age)
+        if band and band.get("method"):
+            return band["method"]
+    return cfg["method"]
 
 
 def ridge_weights(cfg: dict | None) -> dict | None:
@@ -63,10 +70,10 @@ def agent_tier(method: str) -> int | None:
     return int(method[-1]) if method.startswith("agent_tier") and method[-1].isdigit() else None
 
 
-def servable_method(cfg: dict | None) -> str:
-    """The configured method if this code can run it (keep_z, ridge_z, an agent tier); keep_z otherwise (e.g. a
-    strategy, which the app does not serve yet)."""
-    m = recommended_method(cfg)
+def servable_method(cfg: dict | None, age: float | None = None) -> str:
+    """The configured method (for this age) if this code can run it (keep_z, ridge_z, an agent tier); keep_z otherwise
+    (e.g. a strategy, which the app does not serve yet)."""
+    m = recommended_method(cfg, age)
     return m if m in NON_AI or agent_tier(m) is not None else "keep_z"
 
 
@@ -119,7 +126,7 @@ def ranges(cfg: dict | None, method_used: str, last_age: float, predictions: lis
         return None, "the latest height and weight " + EXTREME_NOTE.replace("is outside", "are outside"), None
     if not cfg:
         return None, "no recommendation file yet (run scripts/make_recommendation.py)", None
-    if method_used != cfg["method"]:
+    if method_used != recommended_method(cfg, last_age):
         return None, "the recommended method did not produce this forecast", None
     model = cfg.get("model")
     if model and (not served or served.get("model") != model["name"] or served.get("digest") != model["digest"]):

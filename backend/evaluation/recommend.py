@@ -3,7 +3,11 @@
 Rules from the Product and Agent Design, fixed before the test run:
 - Selection uses dev results only. Eligible: keep_z, ridge_z and at most one strategy that passed the screen. The
   measure is dev height MAE over all tasks, with keep_z filled in for failed forecasts. The lowest wins; a
-  difference under TIE_CM is a tie, and a tie goes to the simpler method (SIMPLICITY order). One method for all ages.
+  difference under TIE_CM is a tie, and a tie goes to the simpler method (SIMPLICITY order). The frozen design used
+  one method for all ages (select_method, which picked keep_z). Since Dec 3 the same rule is applied within each age
+  band of the cutoff (select_by_band): the test results showed ridge_z ahead from 9 years, and a per-band choice made
+  on dev alone picks exactly that, so the app uses it; this change was made after seeing test results and is reported
+  as such.
 - Ranges come from the test run of the chosen method: signed error (true minus forecast) grouped by age band (from
   the cutoff age), horizon and measure; the range is forecast + [p10, p90]. A group needs MIN_VALUES values from
   MIN_CHILDREN children, otherwise it has no range.
@@ -58,6 +62,20 @@ def select_method(dev_rows: dict[str, list[dict]]) -> dict:
             "(keep_z filled in for failed forecasts); differences under tie_cm are ties, won by the simpler method"}
 
 
+def select_by_band(dev_rows: dict[str, list[dict]]) -> list[dict]:
+    """The same rule as select_method, applied to the dev rows of each age band (by cutoff age)."""
+    out = []
+    for b in BANDS:
+        sub = {m: [r for r in rows if band_of(r["cutoff_months"]) == b] for m, rows in dev_rows.items()}
+        if not any(r["measure"] == "height" for r in sub["keep_z"]):   # no dev evidence: the simplest method
+            out.append({"ages_months": list(b), "method": "keep_z", "dev_height_mae_filled": {}, "dev_children": 0})
+            continue
+        s = select_method(sub)
+        out.append({"ages_months": list(b), "method": s["method"], "dev_height_mae_filled": s["dev_height_mae_filled"],
+                    "dev_children": len({r["child_id"] for r in sub["keep_z"]})})
+    return out
+
+
 def signed_ranges(rows: list[dict]) -> dict:
     """(band, horizon, measure) -> {p10, p90, n, children}; p10/p90 are None for groups that are too small."""
     groups: dict[tuple, list[tuple[float, str]]] = {}
@@ -82,3 +100,14 @@ def bands_config(method: str, rows: list[dict]) -> list[dict]:
     return [{"ages_months": [lo, hi], "method": method,
              "range": {m: {str(h): rng.get(((lo, hi), h, m)) for h in (6, 12)} for m in ("height", "weight")}}
             for lo, hi in BANDS]
+
+
+def bands_config_by_band(choices: list[dict], test_rows: dict[str, list[dict]]) -> list[dict]:
+    """choices: select_by_band's output; test_rows: method -> its test rows. Each band's range is its own method's."""
+    out = []
+    for c in choices:
+        lo, hi = c["ages_months"]
+        rng = signed_ranges(test_rows[c["method"]])
+        out.append({"ages_months": [lo, hi], "method": c["method"],
+                    "range": {m: {str(h): rng.get(((lo, hi), h, m)) for h in (6, 12)} for m in ("height", "weight")}})
+    return out

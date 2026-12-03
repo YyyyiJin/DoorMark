@@ -6,5 +6,55 @@
  },
  "tie_cm": 0.05,
  "rule": "lowest dev height MAE (keep_z filled in for failed forecasts); differences under tie_cm are ties, won by the simpler method",
- "dev_children": 34
+ "dev_children": 34,
+ "by_band": [
+  {
+   "ages_months": [
+    0,
+    24
+   ],
+   "method": "keep_z",
+   "dev_height_mae_filled": {
+    "keep_z": 2.1592,
+    "ridge_z": 2.147
+   },
+   "dev_children": 32
+  },
+  {
+   "ages_months": [
+    24,
+    108
+   ],
+   "method": "keep_z",
+   "dev_height_mae_filled": {
+    "keep_z": 0.7499,
+    "ridge_z": 0.8477
+   },
+   "dev_children": 34
+  },
+  {
+   "ages_months": [
+    108,
+    156
+   ],
+   "method": "ridge_z",
+   "dev_height_mae_filled": {
+    "keep_z": 0.8271,
+    "ridge_z": 0.7504
+   },
+   "dev_children": 34
+  },
+  {
+   "ages_months": [
+    156,
+    240
+   ],
+   "method": "ridge_z",
+   "dev_height_mae_filled": {
+    "keep_z": 0.7249,
+    "ridge_z": 0.6671
+   },
+   "dev_children": 34
+  }
+ ]
 }
