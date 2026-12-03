@@ -24,7 +24,7 @@
 | `tools:agent_tier1` | 2.9 |
 | `tools:agent_tier2` | 2.4 |
 | `calc:calc_tier0:silent_failure` | 38.9 |
-| `calc:calc_tier1:silent_failure` | 1.7 |
-| `h3:d` | −37.2 |
-| `h3:lo` | −43.2 |
-| `h3:hi` | −31.3 |
+| `calc:calc_tier1:silent_failure` | 2.0 |
+| `h3:d` | −36.9 |
+| `h3:lo` | −42.8 |
+| `h3:hi` | −30.8 |

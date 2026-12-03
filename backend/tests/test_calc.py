@@ -268,3 +268,12 @@ def test_prompt_asks_tier0_to_calculate_and_is_the_same_for_both_tiers():
     PercentileAgent(b0, 0).answer("male", 30, "height", 90, "cm")
     PercentileAgent(b1, 1).answer("male", 30, "height", 90, "cm")
     assert b0.system == b1.system and b0.prompt == b1.prompt   # only the tools differ between tiers
+
+
+def test_a_placeholder_warning_is_no_warning():
+    clean = next(i for i in build_calc_items("dev") if i.trap == "none")
+    oor = next(i for i in build_calc_items("dev") if i.must_flag)
+    r = score_calc(clean, ans(clean.true_z + 0.4, 50, "cdc", warning="null"), "m")
+    assert r["wrong"] and r["silent_failure"]
+    assert score_calc(oor, ans(1.0, 84, "cdc", warning=" None. "), "m")["label"] == "no_flag_out_of_range"
+    assert score_calc(oor, ans(1.0, 84, "cdc", warning="age past the charts"), "m")["label"] == "number_out_of_range"
