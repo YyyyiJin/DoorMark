@@ -114,3 +114,14 @@ def test_fill_numbers_cli_lists_every_slot_and_writes_the_sheet(tmp_path, monkey
     assert "1 of 2 slots filled; 2 sentences still need a person" in printed
     sheet = (tmp_path / "numbers_sheet.md").read_text(encoding="utf-8")
     assert "| `mae:keep_z:height:12` | 1.09 |" in sheet and "| `mae:agent_tier2:height:12` | missing |" in sheet
+
+
+def test_move_analysis_counts_moves_by_age_band():
+    import pandas as pd
+    import move_analysis as MA
+    o = pd.DataFrame({"band": ["9-13 y"] * 4, "measure": ["height"] * 4, "move": [0.0, 0.3, 0.2, -0.1],
+                      "real": [0.0, -0.1, 0.0, 0.0], "k_err": [1.0, 1.0, 1.0, 1.0], "a_err": [1.0, 2.0, 1.5, 1.2]})
+    o["band"] = pd.Categorical(o.band, categories=[b[2] for b in MA.BANDS])
+    (r,) = MA.by_band(o)
+    assert r["moved"] == 0.75 and r["upward_of_moved"] == 2 / 3 and r["mae_moved_method"] == pytest.approx(4.7 / 3)
+    assert r["mean_move"] == pytest.approx(0.1) and r["mae_keep_z"] == 1.0
