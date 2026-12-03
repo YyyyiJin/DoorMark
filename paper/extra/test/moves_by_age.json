@@ -1,5 +1,6 @@
 {
  "moved_threshold_z": 0.05,
+ "big_move_z": 0.6,
  "methods": {
   "agent_tier0": {
    "by_band": [
@@ -107,7 +108,14 @@
      "mae_moved_keep_z": 1.5121974480235307,
      "mae_moved_method": 1.9558450704225354
     }
-   ]
+   ],
+   "big_moves_height": {
+    "targets": 1283,
+    "big": 0.15666406858924395,
+    "share_of_extra_error": 0.6443929650070578,
+    "mae_big_keep_z": 1.5625982955113646,
+    "mae_big_method": 4.057213930348259
+   }
   },
   "agent_tier1": {
    "by_band": [
@@ -215,7 +223,14 @@
      "mae_moved_keep_z": 1.4571963015429612,
      "mae_moved_method": 3.828665384615385
     }
-   ]
+   ],
+   "big_moves_height": {
+    "targets": 1281,
+    "big": 0.17096018735362997,
+    "share_of_extra_error": 0.6932835517438457,
+    "mae_big_keep_z": 1.3369207404331385,
+    "mae_big_method": 5.2963515981735165
+   }
   },
   "agent_tier2": {
    "by_band": [
@@ -323,7 +338,14 @@
      "mae_moved_keep_z": 1.543324222493653,
      "mae_moved_method": 4.063353383458646
     }
-   ]
+   ],
+   "big_moves_height": {
+    "targets": 1283,
+    "big": 0.15744349181605613,
+    "share_of_extra_error": 0.6420316213301681,
+    "mae_big_keep_z": 1.309029461536242,
+    "mae_big_method": 4.764495049504951
+   }
   },
   "agent_tier3": {
    "by_band": [
@@ -431,7 +453,14 @@
      "mae_moved_keep_z": 1.4588891840577691,
      "mae_moved_method": 2.774247272727273
     }
-   ]
+   ],
+   "big_moves_height": {
+    "targets": 1283,
+    "big": 0.1636788776305534,
+    "share_of_extra_error": 0.6800688838143695,
+    "mae_big_keep_z": 1.4704977634780763,
+    "mae_big_method": 4.627523809523811
+   }
   },
   "strat_pct_retry": {
    "by_band": [
@@ -540,6 +569,13 @@
      "mae_moved_method": 2.452828325214701
     }
    ],
+   "big_moves_height": {
+    "targets": 1279,
+    "big": 0.0109460516028147,
+    "share_of_extra_error": 0.16427299180673505,
+    "mae_big_keep_z": 1.7340611024615538,
+    "mae_big_method": 4.630443210911857
+   },
    "shrink": {
     "by_factor": {
      "0.0": {

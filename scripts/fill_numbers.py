@@ -18,6 +18,7 @@ Slots (method = keep_z, agent_tier0, ...; measure = height | weight; h = 6 | 12)
     invalid:<method>                        % of forecasts that were invalid
     tools:<method>                          mean tool calls per forecast
     calc:<method>:<metric>                  Study B rate in % (silent_failure, silent_failure_trap, exact, ...)
+    calc:<method>:by_trap:<trap>            Study B silent-failure rate in % on one item type (imperial, boundary, ...)
     h3:<d|lo|hi>                            H3 difference in percentage points and its CI
 """
 from __future__ import annotations
@@ -30,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 P = ROOT / "paper"
-SLOT = re.compile(r"\{\{([a-z0-9_:|]+)\}\}")
+SLOT = re.compile(r"\{\{([A-Za-z0-9_:|]+)\}\}")
 MINUS = "−"
 
 
@@ -80,8 +81,10 @@ def resolve(slot: str, nums: dict, calc: dict) -> str | None:
             r = _row(nums.get("tool_usage"), method=a[0])
             return None if r is None else f"{r['mean_tool_calls']:.1f}"
         if kind == "calc":
-            m, metric = a
+            m, metric, *trap = a
             r = ((calc.get("methods") or {}).get(m) or {}).get(metric)
+            if trap:
+                r = (r or {}).get(*trap)
             return None if not r or r.get("rate") is None else f"{100 * r['rate']:.1f}"
         if kind == "h3":
             h3 = calc.get("h3")

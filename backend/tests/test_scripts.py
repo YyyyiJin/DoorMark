@@ -125,3 +125,12 @@ def test_move_analysis_counts_moves_by_age_band():
     (r,) = MA.by_band(o)
     assert r["moved"] == 0.75 and r["upward_of_moved"] == 2 / 3 and r["mae_moved_method"] == pytest.approx(4.7 / 3)
     assert r["mean_move"] == pytest.approx(0.1) and r["mae_keep_z"] == 1.0
+
+
+def test_move_analysis_big_moves_share_of_extra_error():
+    import pandas as pd
+    import move_analysis as MA
+    o = pd.DataFrame({"measure": ["height"] * 4 + ["weight"], "move": [0.0, 0.7, -0.9, 0.1, 2.0],
+                      "k_err": [1.0] * 5, "a_err": [1.0, 3.0, 2.0, 2.0, 9.0]})
+    b = MA.big_moves(o)   # extra error 0 + 2 + 1 + 1 = 4, of which the two big moves carry 3; weight is ignored
+    assert b["targets"] == 4 and b["big"] == 0.5 and b["share_of_extra_error"] == 0.75 and b["mae_big_method"] == 2.5
