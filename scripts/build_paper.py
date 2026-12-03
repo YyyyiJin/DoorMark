@@ -37,12 +37,12 @@ code { font-size: 9pt; }
 
 
 def main():
-    md = (P / "report.md").read_text()
+    md = (P / "report.md").read_text(encoding="utf-8")
     md = re.sub(r"<!--.*?-->", "", md, flags=re.S)
-    tables = (P / "tables.md").read_text() if (P / "tables.md").exists() else "(run scripts/paper_results.py)"
+    tables = (P / "tables.md").read_text(encoding="utf-8") if (P / "tables.md").exists() else "(run scripts/paper_results.py)"
     tables = re.sub(r"<!--.*?-->", "", tables, flags=re.S)
     if (P / "calc_tables.md").exists():   # Study B, from scripts/calc_report.py
-        tables += "\n\n" + (P / "calc_tables.md").read_text()
+        tables += "\n\n" + (P / "calc_tables.md").read_text(encoding="utf-8")
     md = md.replace("TABLES_PLACEHOLDER", tables)
     sys.path.insert(0, str(ROOT / "scripts"))
     from fill_numbers import fill, load   # {{slots}} -> numbers from the result files
@@ -51,20 +51,20 @@ def main():
         print(f"{len(missing)} number slots still missing (shown highlighted): {', '.join(missing[:6])}...")
     (P / "_work").mkdir(exist_ok=True)
     src = P / "_work" / "report_full.md"
-    src.write_text(md)
+    src.write_text(md, encoding="utf-8")
     css = P / "_work" / "paper.css"
-    css.write_text(CSS)
+    css.write_text(CSS, encoding="utf-8")
     html_path = P / "report.html"
     subprocess.run(["pandoc", str(src), "-s", "--from", "markdown", "--to", "html5", "--css", "_work/paper.css",
                     "--metadata", "lang=en", "-o", str(html_path)], check=True, cwd=P)
-    html = html_path.read_text()
+    html = html_path.read_text(encoding="utf-8")
     html = re.sub(r"\[\[(TBD[^\]]*|CHOOSE ONE:.*?)\]\]", r"<mark>[\1]</mark>", html, flags=re.S)
     html = html.replace('<link rel="stylesheet" href="_work/paper.css" />', f"<style>{CSS}</style>")
-    html_path.write_text(html)
+    html_path.write_text(html, encoding="utf-8")
 
     # main-text length: same HTML with everything from References on removed
     main_html = P / "_work" / "main_text.html"
-    main_html.write_text(re.sub(r'<h2 id="references".*?</body>', "</body>", html, flags=re.S))
+    main_html.write_text(re.sub(r'<h2 id="references".*?</body>', "</body>", html, flags=re.S), encoding="utf-8")
     chrome = os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chromium") \
         or shutil.which("chromium-browser") or "/opt/pw-browsers/chromium"
     for src_html, pdf in [(html_path, P / "report.pdf"), (main_html, P / "_work" / "main_text.pdf")]:

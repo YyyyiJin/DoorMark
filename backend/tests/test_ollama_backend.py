@@ -131,7 +131,7 @@ def test_host_gets_a_scheme_and_loses_a_trailing_slash(monkeypatch):
 
 def test_dotenv_reads_keys_but_the_shell_wins(tmp_path, monkeypatch):
     f = tmp_path / ".env"
-    f.write_text("# a comment\n\nexport TT_A=one\nTT_B = 'two'\nTT_C=\"three\"\nTT_EMPTY=\nnot a line\nTT_SHELL=file\n")
+    f.write_text("# a comment\n\nexport TT_A=one\nTT_B = 'two'\nTT_C=\"three\"\nTT_EMPTY=\nnot a line\nTT_SHELL=file\n", encoding="utf-8")
     for k in ("TT_A", "TT_B", "TT_C", "TT_EMPTY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("TT_SHELL", "shell")
@@ -142,3 +142,23 @@ def test_dotenv_reads_keys_but_the_shell_wins(tmp_path, monkeypatch):
     for k in ("TT_A", "TT_B", "TT_C"):
         monkeypatch.delenv(k)
     env.load_dotenv(tmp_path / "missing.env")   # no file: nothing happens
+
+
+def test_a_forced_answer_is_sent_as_format_without_tools():
+    from agents.providers.loop import ForcedAnswer
+    from agents.providers.ollama_backend import json_answer
+    schema = {"type": "object", "properties": {"z": {"type": "number"}}, "required": ["z"]}
+    http = _OneReply({"role": "assistant", "content": '<think>hmm {not this}</think>\n{"z": 0.5}'})
+    b = OllamaBackend(model="qwen3:8b", host="localhost:11434", http=http)
+    conv = b.start("system text", [{"name": "compute_zscore", "description": "d", "input_schema": {}}],
+                   [{"role": "user", "content": "hi"}])
+    conv.force = ForcedAnswer("submit_x", schema, "answer now")
+    turn = b.send(conv)
+    _, body = http.sent[0]
+    assert body["format"] == schema and "tools" not in body
+    assert conv.messages[-2] == {"role": "user", "content": "answer now"}   # the note, then the reply
+    assert [(c.name, c.args) for c in turn.calls] == [("submit_x", {"z": 0.5})]
+    conv.force = None
+    b.send(conv)
+    assert "tools" in http.sent[1][1] and "format" not in http.sent[1][1]   # only the next call is forced
+    assert json_answer("no json here") is None and json_answer("[1, 2]") is None and json_answer('{"a": 1') is None

@@ -57,7 +57,7 @@ def load(path: Path | None, split: str) -> pd.DataFrame:
         return base
     by_id = {i.item_id: i for i in items}
     rows = []
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         r = json.loads(line) if line.strip() else None
         if not r or r["method"] not in AGENTS or r.get("split") != split or r["item_id"] not in by_id:
             continue
@@ -189,8 +189,8 @@ def main(argv=None) -> int:
     h3 = paired_boot(df, "calc_tier1", "calc_tier0") if {"calc_tier0", "calc_tier1"} <= set(df["method"]) else None
     out.mkdir(parents=True, exist_ok=True)
     (out / "calc_numbers.json").write_text(json.dumps({"split": a.split, "source": path.name if path else None,
-                                                       "methods": s, "h3": h3}, indent=1) + "\n")
-    (out / "calc_tables.md").write_text(tables(s, h3, methods))
+                                                       "methods": s, "h3": h3}, indent=1) + "\n", encoding="utf-8")
+    (out / "calc_tables.md").write_text(tables(s, h3, methods), encoding="utf-8")
     figure(df, methods, out / "figures" / "fig5_calc.png")
     if a.audit:
         ag = df[df["method"].isin(AGENTS)]

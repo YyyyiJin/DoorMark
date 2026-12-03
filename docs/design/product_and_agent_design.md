@@ -87,6 +87,9 @@ The numbers and the per-band methods above are placeholders, not results; for De
 **Model and thinking.** The evaluated setup is qwen3:8b on Ollama with thinking on. The app's thinking switch (`TINYTREND_APP_THINKING`) only reaches Claude and Gemini: with Ollama it is ignored and qwen3 thinks by default, so the planned local setup already matches the evaluation. What is missing is proof: each app forecast should record the provider, model, model digest and thinking setting it actually used, and the card should attach a range only to the method that produced the forecast (never to a fallback). If the served model, digest or thinking setting differs from the config, the card shows the forecast without a range and the mismatch is logged. A switch to another model (Claude, Gemini, MiniMax) needs its own evaluation run before the app uses it.
 
 **Retry once on a malformed answer (strategies only).** In round 2, 4 of 24 `pct` answers left out one of two target ages. The agent will get the validation error back once and may resubmit. This changes the method, so it is screened again on dev as `pct` with retry; the frozen tiers do not get it.
+`pct_forced` goes one step further: instead of an invalid run (no submit, a malformed answer, the turn limit) it asks once
+more with the answer's JSON schema enforced by Ollama, every target age a required key. It also has to pass the dev
+screen before it is used.
 
 **Latency.** A local AI forecast takes 1.5-3 minutes. A non-AI recommendation (keep\_z, ridge\_z) shows instantly; AI methods in the research view keep today's "working..." progress line. If an AI method becomes the default, the card shows keep\_z first and swaps in the AI line when it arrives.
 

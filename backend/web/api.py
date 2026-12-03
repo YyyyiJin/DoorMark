@@ -10,15 +10,13 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
-from growth import growth_ref as gr
-from web.accounts import current_user
-from agents.agent import current_model, env_flag, has_credentials, make_agent, provider
-from agents.providers import ollama_digest
-from evaluation import stat_baseline as SB
-from growth.baselines import baseline_forecast
-from agents.error_codes import user_message
 from agents import output_checks as OC
+from agents.agent import current_model, env_flag, has_credentials, make_agent, provider
+from agents.error_codes import user_message
+from agents.providers import ollama_digest
+from growth import growth_ref as gr
 from web import recommendation as rec
+from web.accounts import current_user
 from web.storage import DAYS_PER_MONTH, age_months, child_records, db, owned_child, owned_record
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -161,8 +159,7 @@ def _pct_words(p: float) -> str:
         return "above the 99th percentile"
     if p < 0.5:
         return "below the 1st percentile"
-    n = round(p)
-    return f"at the {n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')} percentile"
+    return f"at the {rec.ordinal(round(p))} percentile"
 
 
 @router.post("/api/children/{cid}/records")
@@ -206,31 +203,40 @@ def no_model_message() -> str:
 FALLBACK_NOTICE = "Showing the keep-percentile baseline instead: {reason}."
 
 
-def _ridge(sex: str, history: list[dict], targets: list[float], cfg: dict | None) -> dict:
-    weights = rec.ridge_weights(cfg)
-    if weights is None:   # no config (or an old feature version): fit on the dev children, as the config would
-        from evaluation.task_sets import main_tasks
-        weights = _cache_ridge.setdefault("w", SB.fit_all(main_tasks("dev")))
-    return SB.predict(weights, sex, history, targets)
+OUT_OF_RANGE = "A measurement is outside the supported forecast range. Check the child's height and weight."
 
 
-_cache_ridge: dict = {}
-
-
-def _keep_percentile(sex: str, history: list[dict], targets: list[float]) -> dict:
+def _baseline(method: str, sex: str, history: list[dict], targets: list[float],
+              cfg: dict | None) -> tuple[str, list[dict], str | None]:
+    """(method used, predictions, notice) for keep_z / ridge_z (web/recommendation.py); 422 when a measurement is
+    outside the reference."""
     try:
-        return baseline_forecast("keep_z", sex, history, targets)
+        used, fc, notice = rec.non_ai_forecast(method, sex, history, targets, cfg)
     except gr.GrowthRefError as exc:
-        raise HTTPException(
-            422, "A measurement is outside the supported forecast range. Check the child's height and weight."
-        ) from exc
+        raise HTTPException(422, OUT_OF_RANGE) from exc
+    return used, fc["predictions"], notice
 
 
-NON_AI = {"keep_z": lambda sex, h, t, cfg: _keep_percentile(sex, h, t), "ridge_z": _ridge}
-
-
-def _agent_tier(method: str) -> int | None:
-    return int(method[-1]) if method.startswith("agent_tier") and method[-1].isdigit() else None
+def _agent(child, history: list[dict], targets: list[float], tier: int, research: bool) -> dict:
+    """The fields an AI forecast adds to the answer, or only a notice (and provenance) when there is none to show."""
+    if not has_credentials():
+        return {"notice": FALLBACK_NOTICE.format(reason=no_model_message())}
+    res = make_agent(tier=tier, use_fallbacks=True, thinking=APP_THINKING).forecast(child["sex"], history, targets, language="English")
+    out = {"provenance": {**provenance(), "served_model": res.served_model}}
+    if not res.valid:
+        out["notice"] = FALLBACK_NOTICE.format(reason=f"the agent did not return a valid forecast ({user_message(res.error)})")
+        return out
+    # code checks on the agent's answer (agents/output_checks.py): percentile claims in its explanation, and in the
+    # research view a cap on how far it moves the child off their line (the study's tiers stay uncapped, so the
+    # recommended forecast, if it is ever an agent, is served as it was measured)
+    preds, capped = res.predictions, None
+    if research:
+        preds, changes = OC.limit_moves(child["sex"], history, preds)
+        capped = {"limit_z": OC.MOVE_LIMIT_Z, "changes": changes}
+    out.update(method=f"agent_tier{tier}", predictions=preds, explanation=res.explanation, tool_calls=res.tool_calls,
+               served_model=res.served_model, move_limit=capped,
+               explanation_check=OC.explanation_report(res.explanation, child["sex"], history, res.predictions))
+    return out
 
 
 @router.post("/api/children/{cid}/forecast")
@@ -243,51 +249,26 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
     if not recs:
         raise HTTPException(422, "add at least one measurement first")
     last_age = recs[-1]["age_months"]
-    targets = [round(last_age + 6, 2), round(last_age + 12, 2)]
-    if targets[-1] > gr.MAX_AGE_M:
+    targets = rec.forecast_targets(last_age)
+    if targets is None:
         raise HTTPException(422, "forecast would go beyond 20 years")
     history = [{"age_months": r["age_months"], "height_cm": r["height_cm"], "weight_kg": r["weight_kg"]} for r in recs]
-    cfg = rec.load_config() if f.method == "recommended" else None
-    method, tier = f.method, f.tier
-    if f.method == "recommended":
-        method = rec.recommended_method(cfg)
-        tier = _agent_tier(method)
-        if method not in NON_AI and tier is None:   # a strategy chosen by the config: not served by the app yet
-            method = "keep_z"
-    elif f.method == "agent":
-        method = f"agent_tier{f.tier}"
+    recommended = f.method == "recommended"
+    cfg = rec.load_config() if recommended or f.method == "ridge_z" else None   # ridge_z: the saved, evaluated weights
+    method = rec.servable_method(cfg) if recommended else f"agent_tier{f.tier}" if f.method == "agent" else f.method
 
     out = {"method": "keep_z", "predictions": None, "explanation": None, "tool_calls": [], "served_model": None,
            "provenance": None, "notice": None}
-    if method in NON_AI:
-        out.update(method=method, predictions=NON_AI[method](child["sex"], history, targets, cfg)["predictions"])
-    elif not has_credentials():
-        out["notice"] = FALLBACK_NOTICE.format(reason=no_model_message())
+    tier = rec.agent_tier(method)
+    if tier is None:
+        out["method"], out["predictions"], out["notice"] = _baseline(method, child["sex"], history, targets, cfg)
     else:
-        res = make_agent(tier=tier, use_fallbacks=True, thinking=APP_THINKING).forecast(child["sex"], history, targets, language="English")
-        out["provenance"] = {**provenance(), "served_model": res.served_model}
-        if res.valid:
-            # code checks on the agent's answer (agents/output_checks.py): percentile claims in its explanation, and in
-            # the research view a cap on how far it moves the child off their line (the study's tiers stay uncapped,
-            # so the recommended forecast, if it is ever an agent, is served as it was measured)
-            preds, capped = res.predictions, None
-            if f.method == "agent":
-                preds, changes = OC.limit_moves(child["sex"], history, preds)
-                capped = {"limit_z": OC.MOVE_LIMIT_Z, "changes": changes}
-            out.update(method=method, predictions=preds, explanation=res.explanation,
-                       tool_calls=res.tool_calls, served_model=res.served_model, move_limit=capped,
-                       explanation_check=OC.explanation_report(res.explanation, child["sex"], history, res.predictions))
-        else:
-            out["notice"] = FALLBACK_NOTICE.format(reason=f"the agent did not return a valid forecast ({user_message(res.error)})")
-    if out["predictions"] is None:
-        out["predictions"] = _keep_percentile(child["sex"], history, targets)["predictions"]
-
-    if f.method == "recommended":
-        rng, note, evid = rec.ranges(cfg, out["method"], last_age, out["predictions"], out["provenance"],
-                                     extreme=rec.extreme_measures(child["sex"], history))
-        out.update(recommended=True, ranges=rng, range_note=note, range_evidence=evid,
-                   coverage=(cfg or {}).get("coverage"), test_children=(cfg or {}).get("test_children"),
-                   summary=rec.explain(child["name"], child["sex"], history, out["predictions"], out["method"]))
+        out.update(_agent(child, history, targets, tier, research=f.method == "agent"))
+    if out["predictions"] is None:   # the agent gave none: the keep-percentile baseline, with the notice saying why
+        out["predictions"] = _baseline("keep_z", child["sex"], history, targets, cfg)[1]
+    if recommended:
+        out.update(recommended=True, **rec.card(cfg, child["name"], child["sex"], history, out["method"], last_age,
+                                                out["predictions"], out["provenance"]))
     return out
 
 
@@ -314,7 +295,7 @@ def accuracy():
     p = ROOT / "results" / "latest_summary.json"
     if not p.exists():
         return {"available": False}
-    return {"available": True, **json.loads(p.read_text())}
+    return {"available": True, **json.loads(p.read_text(encoding="utf-8"))}
 
 
 @router.post("/api/demo")

@@ -34,11 +34,7 @@ def predict_baseline(method: str, sex: str, records: list[dict], measure: str, t
             z = max(-4.0, min(4.0, z))  # long horizons can extrapolate the trend off the chart
     else:
         raise ValueError(f"unknown baseline method {method!r}")
-    # With L < 0 the LMS curve has an upper limit on z (1 / (-L*S)); far extrapolations are capped just below it.
-    L, _, S, _ = gr.lms(sex, measure, target_age_months)
-    if L < 0:
-        z = min(z, 0.95 / (-L * S))
-    return gr.value_from_zscore(sex, target_age_months, measure, z)["value"]
+    return gr.forecast_value(sex, target_age_months, measure, z)
 
 
 def baseline_forecast(method: str, sex: str, records: list[dict], target_ages: list[float]) -> dict:

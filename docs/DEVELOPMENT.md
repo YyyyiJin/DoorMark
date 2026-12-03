@@ -156,6 +156,7 @@ backend/
   growth/             growth curves and baselines (no LLM)
     growth_ref.py     LMS z-scores, WHO/CDC switch, centile curves, height/BMI categories, growth flags (pure functions)
     baselines.py      keep_z / keep_z_mean3 / z_trend, the non-LLM baselines
+    ridge.py          ridge_z forecasts from saved weights (fitting is in evaluation/stat_baseline.py)
   agents/             the LLM agents
     agent.py          forecast agent (ForecastAgent + one thin class per provider), prompts, validation, provider selection
     chat.py           chat assistant: tool registry, system prompt, ChatAgent on the shared loop
@@ -168,6 +169,8 @@ backend/
     accounts.py       sign-up, log-in, sessions, account changes; current_user()
     api.py            children and measurement CRUD, forecasts, reference curves, accuracy, demo data
     chat_api.py       the chat assistant's tools (they call api.py's endpoint functions) and /api/chat
+    recommendation.py the recommended forecast (method, keep_z / ridge_z forecast, range, summary); api.py and
+                      mcp_server.py both build it from here
   data_prep.py        downloads Berkeley and builds the LMS tables; data/ is not committed, run it once after cloning
   data/
     berkeley.csv      Berkeley Growth Study (136 children, 0-21 y)
@@ -220,14 +223,17 @@ docs/                 design doc, this guide, screenshots
 - Every tier has `submit_forecast`, the agent's **only** output channel (`strict: true`).
 - No tool returns a forecast; the agent has to decide how the child will grow, which is exactly what is evaluated.
 - `run_tool(name, args, tier)` rejects tools outside the tier and returns `(json_text, is_error)`; exceptions become a
-  tool error (`{"error": ...}`, see section 5.8) for the model instead of crashing the loop.
+  tool error (`{"error": ...}`, see section 5.8) for the model instead of crashing the loop. `run_allowed(name, args,
+  allowed)` is the same with an explicit list: the agents pass the tools they offered, the MCP server its own list.
 - The app's front end offers agent tiers 0/1/2 (see `METHODS` in `frontend/app.js`); the API accepts 0-3.
 
 ### 5.3 agents/agent.py and agents/providers/: the agent loop
 
 The tool-use loop exists **once**, in `providers.run_tool_loop()` (`agents/providers/loop.py`). Both agents are written once on top of it:
 `agent.ForecastAgent` (the forecast) and `chat.ChatAgent` (the assistant). Each only says what to do with a model turn
-(run the tools, check `submit_forecast`, send a reminder, or stop). A provider is a `Backend` that only knows its API:
+(run the tools, check `submit_forecast`, send a reminder, or stop). `ForecastAgent`, the strategies and Study B's
+`PercentileAgent` share `agent.ToolAgent`, which runs the offered tools, sends the one reminder and records usage;
+each only adds how its submission is checked. A provider is a `Backend` that only knows its API:
 
 | `Backend` method | Does |
 |---|---|
@@ -237,6 +243,15 @@ The tool-use loop exists **once**, in `providers.run_tool_loop()` (`agents/provi
 | `errors` / `describe_error(e)` | API errors the loop catches, turned into a run error with an infrastructure code (section 5.8) |
 
 So "only the model changes between providers" holds by construction, not by keeping copies in sync.
+
+**Forced answer (strategies only).** A backend with `forced_answers = True` (today only Ollama) honours
+`Conversation.force`, a `ForcedAnswer(name, schema, note)`: the next `send()` adds the note as a user message, offers no
+tools and passes the schema as Ollama's `format`, so the reply is constrained to that JSON, which comes back as one call
+of `name`. `ToolAgent` uses it only when a subclass sets `forced_answer` (strategy `pct_forced`): once per run, in place
+of an invalid ending, when the model stops without submitting, when its submission fails the check, or for the last
+allowed turn. `ForecastAgent.answer_schema()` pins the target ages (`pinned_schema()`: `predictions` becomes an object
+with one required key per age, such as `"54_months"`), so a forced answer cannot leave one out; it is then checked like
+any submission. The reason is logged in `extra["forced_answer"]`. The tiers never force, so their runs are unchanged.
 The provider classes below only build a backend; they share one interface,
 `forecast(sex, records, target_ages, language) -> AgentResult`.
 
@@ -255,14 +270,14 @@ priority (`GeminiChat` builds its `GeminiBackend` with `priority=True`); the eva
 (`TINYTREND_APP_THINKING`, default off); the evaluation runner and notebook keep the default (on), so results stay
 comparable with earlier runs.
 
-Loop rules (in `ForecastAgent.forecast()` and `run_tool_loop()`, the same for every provider):
+Loop rules (in `ToolAgent._run()`, `ForecastAgent.forecast()` and `run_tool_loop()`, the same for every provider):
 
 1. Same `SYSTEM_PROMPT` and `format_user_prompt()`.
 2. At most `MAX_TURNS = 12` turns.
 3. Tool calls are executed and their results sent back; a `submit_forecast` call is checked by `_validate()` and ends the loop.
 4. If the model stops without calling any tool, one reminder ("Please call submit_forecast now") is added; a second
    stop is invalid (`no submit_forecast call`).
-5. `_validate()`: one entry per target age (±0.6 months), height 30-230 cm, weight 1-250 kg.
+5. `_validate()`: one entry per target age (±0.6 months, `match_target()`), height 30-230 cm, weight 1-250 kg.
 
 `AgentResult.error` is a run error (section 5.8): infrastructure errors are not scored and are retried, every other
 code is an invalid model output.
@@ -279,7 +294,11 @@ provider can be used (for Ollama it actually probes `/api/tags`).
 | `z_trend` | extrapolate the linear z trend of the last 3 measurements, slope halved, z clipped to ±4 |
 
 When L < 0 an LMS curve has an upper bound on z of `1/(-L·S)`; extrapolations are capped at 95 % of it so they never
-become infinite. The app uses `keep_z` when no model is available or the agent's answer is invalid.
+become infinite (`growth_ref.forecast_value()`, shared with `ridge_z` and the pct strategies). The app uses `keep_z` when no model is available or the agent's answer is invalid.
+
+`ridge_z` is split in two: `growth/ridge.py` predicts from weights, `evaluation/stat_baseline.py` fits them on the
+dev children. The app and the MCP server only predict, with the weights saved in `results/recommendation.json`
+(the evaluated ones); without them they answer `keep_z` and say why. They never fit a model while answering.
 
 ### 5.5 The app server and the database
 

@@ -109,7 +109,7 @@ def pooled_paired(df: pd.DataFrame, a: str, b: str, seed: int = SEED) -> dict:
             out[meas] = None
             continue
         d = (A.loc[k, "abs_err"] - B.loc[k, "abs_err"]).to_numpy()
-        lo, hi = M._boot_mean_ci(d, A.loc[k, "child_id"].to_numpy(), rng)
+        lo, hi = M.boot_mean_ci(d, A.loc[k, "child_id"].to_numpy(), rng)
         out[meas] = {"mean_diff": float(d.mean()), "CI_low": lo, "CI_high": hi, "n_targets": int(len(k)),
                      "n_children": int(A.loc[k, "child_id"].nunique())}
     return out
@@ -132,14 +132,14 @@ def write_app_summary(path: Path, args, run_dir: Path | None, tasks, summary, pa
     model = None
     cfg = run_dir / "run_config.json" if run_dir else None
     if cfg and cfg.exists():
-        c = json.loads(cfg.read_text())
+        c = json.loads(cfg.read_text(encoding="utf-8"))
         model = c.get("model") + (f" (ID {c['model_digest']})" if c.get("model_digest") else "") if c.get("model") else None
     clean = lambda t: t.replace({np.nan: None}).to_dict(orient="records")
     export = {"run": args.run or "baselines", "split": args.split, "n_children": len({t.child_id for t in tasks}),
               "n_tasks": len(tasks), "reps": 1, "model": model, "source": "scripts/paper_results.py",
               "summary": clean(summary), "paired": clean(paired), "classification": clean(cls)}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(export, indent=1, default=float) + "\n")
+    path.write_text(json.dumps(export, indent=1, default=float) + "\n", encoding="utf-8")
     print("wrote", path)
 
 
@@ -266,7 +266,7 @@ def main():
     if run_dir and (run_dir / "main_agent_log.jsonl").exists():
         numbers["tool_usage"] = M.tool_usage(run_dir / "main_agent_log.jsonl").to_dict("records")
         numbers["rep_spread"] = M.rep_spread(df[df.method.map(is_model_method)]).to_dict("records")
-    (out / "numbers.json").write_text(json.dumps(numbers, indent=1, default=float))
+    (out / "numbers.json").write_text(json.dumps(numbers, indent=1, default=float), encoding="utf-8")
 
     # ---------- tables.md ----------
     def prim(name):
@@ -330,7 +330,7 @@ def main():
         diff = "(baseline)" if m == "keep_z" else ("TBD" if q.empty else
                f"{q.iloc[0].mean_diff:+.2f} [{q.iloc[0].CI_low:+.2f}, {q.iloc[0].CI_high:+.2f}]")
         lines.append(f"| {lab(m)} | {mae} | {bias} | {diff} |")
-    (out / "tables.md").write_text("\n".join(lines) + "\n")
+    (out / "tables.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     # ---------- figures ----------
     plt.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.right": False})
@@ -422,7 +422,7 @@ def main():
     fig.savefig(fig_dir / "fig4_controls.png", dpi=200)
     plt.close(fig)
 
-    print((out / "tables.md").read_text())
+    print((out / "tables.md").read_text(encoding="utf-8"))
     print("positive control:", pos)
     print("adult MAE by cutoff:\n", adult_by_cut)
     print(f"{numbers['n_children']} children, {numbers['n_tasks_main']} main tasks, "

@@ -28,6 +28,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
+from evaluation import metrics as M  # noqa: E402
 from evaluation.runner import score_rows  # noqa: E402
 from evaluation.stat_baseline import METHOD as RIDGE, run_ridge  # noqa: E402
 from evaluation.task_sets import TASK_SETS, main_tasks, task_set  # noqa: E402
@@ -47,7 +48,7 @@ def load(runs: list[str], task_ids: set[str]) -> tuple[pd.DataFrame, pd.DataFram
     for r in runs:
         for f in sorted(run_dir(r).glob("*.jsonl")):
             target = logs if f.name.endswith("_agent_log.jsonl") else rows
-            with open(f) as fh:
+            with open(f, encoding="utf-8") as fh:
                 target += [json.loads(line) for line in fh if line.strip()]
     df = pd.DataFrame(rows)
     if len(df):
@@ -59,11 +60,9 @@ def load(runs: list[str], task_ids: set[str]) -> tuple[pd.DataFrame, pd.DataFram
     return df, lg
 
 
-def boot_ci(d: pd.Series, kids: pd.Series, n: int = 1000, seed: int = 0) -> tuple[float, float]:
-    groups = [g.values for _, g in d.groupby(kids.values)]
-    rng = np.random.default_rng(seed)
-    means = [np.concatenate([groups[j] for j in rng.integers(0, len(groups), len(groups))]).mean() for _ in range(n)]
-    return float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
+def boot_ci(d: pd.Series, kids: pd.Series, seed: int = 0) -> tuple[float, float]:
+    """95% CI of the mean of `d`, resampling children (the evaluation's bootstrap, metrics.boot_mean_ci)."""
+    return M.boot_mean_ci(d.to_numpy(), kids.to_numpy(), np.random.default_rng(seed))
 
 
 def report(runs: list[str], set_name: str) -> pd.DataFrame:
@@ -123,7 +122,7 @@ def main(argv=None):
     base = run_dir(a.runs[0])
     base.mkdir(parents=True, exist_ok=True)
     t.to_csv(base / f"report_{a.tasks}.csv", index=False)
-    (base / f"report_{a.tasks}.md").write_text(md + "\n")
+    (base / f"report_{a.tasks}.md").write_text(md + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

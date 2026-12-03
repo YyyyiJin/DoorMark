@@ -19,7 +19,7 @@ def _row(method, task, target=60.0, measure="height", pred=110.0, valid=True, re
 
 
 def _write(path: Path, rows):
-    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
 def test_control_tasks_are_fixed_and_shard_invariant():

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from agents.error_codes import OLLAMA_ERROR, run_error
 
@@ -75,8 +76,21 @@ def ollama_available(timeout: float = 1.5) -> bool:
         return False
 
 
+def json_answer(text: str) -> dict | None:
+    """The JSON object in a constrained reply; any <think> block before it is dropped. None if there is none."""
+    text = re.sub(r"(?s)<think>.*?</think>", "", text or "").strip()
+    i, j = text.find("{"), text.rfind("}")
+    try:
+        v = json.loads(text[i:j + 1]) if 0 <= i < j else None
+    except json.JSONDecodeError:
+        return None
+    return v if isinstance(v, dict) else None
+
+
 class OllamaBackend(Backend):
+    """Conversation.force is sent as Ollama's `format` (a JSON schema the reply is constrained to) with no tools."""
     errors = (OSError, json.JSONDecodeError)   # connection problems and HTTP errors (_Http raises OSError), bad JSON
+    forced_answers = True
 
     def __init__(self, model: str | None = None, host: str | None = None, http=None):
         self.model = model or os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)
@@ -89,15 +103,22 @@ class OllamaBackend(Backend):
         return Conversation(system, decls, [{"role": "system", "content": system}] + [dict(m) for m in history])
 
     def send(self, conv):
-        r = self.http.post(f"{self.host}/api/chat", json={
-            "model": self.model, "messages": conv.messages, "tools": conv.tools, "stream": False,
-            "options": {"num_ctx": 16384}})
+        body = {"model": self.model, "messages": conv.messages, "tools": conv.tools, "stream": False,
+                "options": {"num_ctx": 16384}}
+        force = conv.force
+        if force:
+            conv.messages.append({"role": "user", "content": force.note})
+            body = {**{k: v for k, v in body.items() if k != "tools"}, "format": force.schema}
+        r = self.http.post(f"{self.host}/api/chat", json=body)
         r.raise_for_status()
         data = r.json()
         msg = data.get("message") or {}
         conv.messages.append(msg)
         calls = []
-        for c in msg.get("tool_calls") or []:
+        if force:   # the answer is the reply's text; unreadable JSON gives a turn without calls
+            args = json_answer(msg.get("content") or "")
+            calls = [ToolCall(force.name, args)] if args is not None else []
+        for c in [] if force else msg.get("tool_calls") or []:
             fn = c.get("function") or {}
             args = fn.get("arguments") or {}
             if isinstance(args, str):

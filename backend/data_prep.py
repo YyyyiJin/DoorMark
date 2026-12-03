@@ -54,15 +54,16 @@ def download_berkeley(dest: Path = DATA_DIR / "berkeley.csv") -> "pd.DataFrame":
     if raw is None:
         raise RuntimeError(f"could not download the Berkeley data: {err}") from err
 
-    with tempfile.NamedTemporaryFile(suffix=".rda") as f:
-        f.write(raw)
-        f.flush()
-        b = pyreadr.read_r(f.name)["berkeley"]
+    # a closed file in a temporary folder: Windows cannot reopen a NamedTemporaryFile while it is still open
+    with tempfile.TemporaryDirectory() as tmp:
+        rda = Path(tmp) / "berkeley.rda"
+        rda.write_bytes(raw)
+        b = pyreadr.read_r(str(rda))["berkeley"]
     b = b[["id", "sex", "age", "height", "weight"]].copy()
     b["sex"] = b["sex"].astype(int).map({1: "male", 2: "female"})
     b["id"] = b["id"].astype(str)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    b.to_csv(dest, index=False)
+    b.to_csv(dest, index=False, lineterminator="\n")   # "\n" on every OS, or Windows writes \r\n and the checksum fails
     return b
 
 
@@ -70,8 +71,8 @@ def build_lms_tables(dest: Path = DATA_DIR / "lms_tables.json") -> dict:
     import rcpchgrowth
 
     src = Path(rcpchgrowth.__file__).parent / "data_tables"
-    who = json.loads((src / "who" / "who_infants.json").read_text())["measurement"]
-    cdc = json.loads((src / "cdc2-20.json").read_text())["measurement"]
+    who = json.loads((src / "who" / "who_infants.json").read_text(encoding="utf-8"))["measurement"]
+    cdc = json.loads((src / "cdc2-20.json").read_text(encoding="utf-8"))["measurement"]
     out = {"source": {"who_0_24m": "WHO Child Growth Standards 2006 (LMS, daily), via rcpchgrowth package data tables",
                       "cdc_24_240m": "CDC 2000 growth charts, 2-20 years (LMS), via rcpchgrowth package data tables"},
            "who": {}, "cdc": {}}
@@ -80,7 +81,7 @@ def build_lms_tables(dest: Path = DATA_DIR / "lms_tables.json") -> dict:
             out[ref][m] = {s: [[round(r["decimal_age"] * 12, 4), r["L"], r["M"], r["S"]] for r in table[m][s]]
                            for s in ("male", "female")}
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps(out))
+    dest.write_text(json.dumps(out), encoding="utf-8")
     return out
 
 

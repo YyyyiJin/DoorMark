@@ -50,7 +50,7 @@ def keep_rows(tasks) -> dict[tuple, dict]:
 
 def read(run_dir: Path, name: str) -> tuple[list[dict], list[dict]]:
     def lines(p: Path) -> list[dict]:
-        return [json.loads(x) for x in p.read_text().splitlines() if x.strip()] if p.exists() else []
+        return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
     rows = [r for f in sorted(run_dir.glob(f"{name}*.jsonl")) if not f.name.endswith("_agent_log.jsonl")
             for r in lines(f) if r["method"] == name]
     logs = [r for f in sorted(run_dir.glob(f"{name}*_agent_log.jsonl")) for r in lines(f)
@@ -139,10 +139,10 @@ def main(argv=None) -> int:
             raise SystemExit(f"{name} covers {new['tasks']} of {new['of']} screen tasks; finish the run first")
         p = Path(a.write_baseline)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"method": name, "tasks": TASKS, **new}, indent=1) + "\n")
+        p.write_text(json.dumps({"method": name, "tasks": TASKS, **new}, indent=1) + "\n", encoding="utf-8")
         print(f"wrote {p}: {json.dumps(new)}")
         return 0
-    rows = checks(new, json.loads(Path(a.baseline).read_text()))
+    rows = checks(new, json.loads(Path(a.baseline).read_text(encoding="utf-8")))
     print(table(rows, name))
     return 0 if all(r[3] for r in rows) else 1
 

@@ -119,7 +119,7 @@ def test_forecast_endpoint_recommended_and_research_methods():
             assert r["summary"].startswith("Emma is near the ")
             assert c.get("/api/recommendation").json() == {"available": False}
 
-            with open(cfg_path, "w") as f:
+            with open(cfg_path, "w", encoding="utf-8") as f:
                 json.dump(CFG, f)
             os.environ["TINYTREND_RECOMMENDATION"] = cfg_path
             r = c.post(url, json={"method": "recommended"}).json()
@@ -132,8 +132,19 @@ def test_forecast_endpoint_recommended_and_research_methods():
             info = c.get("/api/recommendation").json()   # the Accuracy page's "why this method" section
             assert info["available"] and info["method"] == "keep_z" and len(info["bands"]) == 4
 
-            ridge = c.post(url, json={"method": "ridge_z"}).json()
-            assert ridge["method"] == "ridge_z" and ridge["predictions"][0]["height_cm"] != keep["predictions"][0]["height_cm"]
+            ridge = c.post(url, json={"method": "ridge_z"}).json()   # CFG saves no weights: the app does not fit any
+            assert ridge["method"] == "keep_z" and "no ridge_z weights" in ridge["notice"]
+
+            weights = SB.fit_all(main_tasks("dev"))
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({**CFG, "ridge": {"feature_version": SB.FEATURE_VERSION, "weights": weights}}, f)
+            ridge = c.post(url, json={"method": "ridge_z"}).json()   # the saved weights, as evaluated
+            assert ridge["method"] == "ridge_z" and ridge["notice"] is None
+            hist = [{"age_months": rr["age_months"], "height_cm": rr["height_cm"], "weight_kg": rr["weight_kg"]}
+                    for rr in c.get(f"/api/children/{kid['id']}/records").json()]
+            assert ridge["predictions"] == SB.predict(weights, "female", hist, [p["target_age_months"] for p in
+                                                                                 ridge["predictions"]])["predictions"]
+            assert ridge["predictions"][0]["height_cm"] != keep["predictions"][0]["height_cm"]
         finally:
             os.environ.pop("TINYTREND_RECOMMENDATION", None)
 
@@ -142,7 +153,7 @@ def test_forecast_endpoint_recommended_and_research_methods():
 def test_recommended_agent_fallback_has_no_agent_error_range(tmp_path, monkeypatch, model_available):
     mod = _fresh_app(tmp_path)
     config = tmp_path / "recommendation.json"
-    config.write_text(json.dumps({**CFG, "method": "agent_tier2"}))
+    config.write_text(json.dumps({**CFG, "method": "agent_tier2"}), encoding="utf-8")
     monkeypatch.setenv("TINYTREND_RECOMMENDATION", str(config))
     monkeypatch.setattr(mod.api, "has_credentials", lambda: model_available)
 

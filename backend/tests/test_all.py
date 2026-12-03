@@ -133,7 +133,7 @@ def test_infra_errors_are_retried_not_scored():
             raise AssertionError("should stop after repeated connection errors")
         except RuntimeError as e:
             assert "in a row" in str(e)
-        assert not p.exists() or p.read_text() == ""
+        assert not p.exists() or p.read_text(encoding="utf-8") == ""
         st = run_agent(tasks, p, tier=1, workers=2, progress=False,
                        agent_factory=lambda t: GrowthAgent(tier=t, client=FakeClient()))
         assert st["calls"] == len(tasks)

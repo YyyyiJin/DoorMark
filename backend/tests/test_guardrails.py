@@ -63,7 +63,7 @@ def test_no_range_for_values_beyond_the_reference_and_chat_quotes_the_card():
     from test_recommendation import CFG
     with tempfile.TemporaryDirectory() as tmp:
         cfg_path = os.path.join(tmp, "rec.json")
-        with open(cfg_path, "w") as f:
+        with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump({**CFG, "bands": R.bands_config("keep_z", [])}, f)
         mod, c, ann = _app(tmp)
         from agents import chat

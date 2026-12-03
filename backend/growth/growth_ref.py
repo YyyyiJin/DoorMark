@@ -37,7 +37,7 @@ def _tables() -> dict:
     if not DATA.exists():
         raise RuntimeError(f"{DATA.name} not found: the data files are not in the repository; build them once with: "
                            "cd backend && ../.venv/bin/python data_prep.py")
-    return json.loads(DATA.read_text())
+    return json.loads(DATA.read_text(encoding="utf-8"))
 
 
 def choose_reference(age_months: float) -> str:
@@ -102,6 +102,15 @@ def value_from_zscore(sex: str, age_months: float, measure: str, z: float, refer
             raise GrowthRefError("z is outside the range the LMS curve can invert")
         v = M * base ** (1 / L)
     return {"value": v, "percentile": 100 * _ND.cdf(z), "reference": ref}
+
+
+def forecast_value(sex: str, age_months: float, measure: str, z: float) -> float:
+    """The value at a forecast z-score. With L < 0 the LMS curve has an upper limit on z (1 / (-L*S)); a forecast
+    beyond it is capped just below (95 % of it) so it stays finite. Used by every method that forecasts a z-score."""
+    L, _, S, _ = lms(sex, measure, age_months)
+    if L < 0:
+        z = min(z, 0.95 / (-L * S))
+    return value_from_zscore(sex, age_months, measure, z)["value"]
 
 
 def z_series(sex: str, records: list[dict], measure: str) -> list[tuple[float, float]]:

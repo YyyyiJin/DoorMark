@@ -307,8 +307,9 @@ async function runMethod(m) {
   let entry;
   try {
     const r = await api(`/api/children/${kidId}/forecast`, { method: "POST", body: JSON.stringify(m.body) });
-    // an agent that fails comes back as the baseline with a notice: show the reason, don't plot it twice
-    entry = m.agent && r.method === "keep_z" ? { status: "failed", error: r.notice } : { status: "ok", result: r };
+    // a research method that cannot run (an agent without a model, ridge_z without saved weights) comes back as the
+    // baseline with a notice: show the reason, don't plot the baseline under its name
+    entry = m.research && m.id !== "keep_z" && r.method === "keep_z" ? { status: "failed", error: r.notice } : { status: "ok", result: r };
   } catch (err) { entry = { status: "failed", error: err.message }; }
   if (state.forecasts[m.id]?.token !== token) return;   // unticked, child changed, or re-run since
   state.forecasts[m.id] = entry;

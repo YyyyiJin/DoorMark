@@ -47,7 +47,7 @@ def load_children(path: Path = DATA) -> dict[str, dict]:
         raise RuntimeError(f"{path.name} not found: the data files are not in the repository; build them once with: "
                            "cd backend && ../.venv/bin/python data_prep.py")
     kids: dict[str, dict] = {}
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for row in csv.DictReader(f):
             k = kids.setdefault(row["id"], {"id": row["id"], "sex": row["sex"], "records": []})
             h = float(row["height"]) if row["height"] not in ("", "NA") else None

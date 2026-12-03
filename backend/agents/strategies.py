@@ -10,6 +10,9 @@ pct_bounded   as pct, but each change is limited to +/-PCT_CAP z (big moves off 
               main source of error in the dev pilot)
 pct_retry     as pct, but a malformed answer (in the screen: a missing target age) gets its validation error back
               once and may be resubmitted; the frozen tiers never get this
+pct_forced    as pct, but a run that would end without a usable answer (no submit, a malformed one, the last turn) gets
+              one more model call whose reply is constrained to the answer's JSON schema, with every target age a
+              required key (Ollama `format`; ToolAgent.forced_answer). Ollama only
 
 SelfConsistentAgent wraps any agent: N independent answers, the median value per target and measure.
 """
@@ -18,9 +21,9 @@ from __future__ import annotations
 import statistics
 from dataclasses import dataclass
 
-from agents.agent import SYSTEM_PROMPT, AgentResult, ForecastAgent, make_agent
-from agents.error_codes import INVALID_FORECAST, is_infra_error, run_error, tool_error
-from agents.tools import TOOL_SPECS, run_tool, tools_for_tier
+from agents.agent import SYSTEM_PROMPT, AgentResult, ForecastAgent, make_agent, match_target
+from agents.error_codes import INVALID_FORECAST, is_infra_error, run_error
+from agents.tools import TOOL_SPECS, tools_for_tier
 from growth import growth_ref as gr
 from growth.baselines import predict_baseline
 
@@ -102,6 +105,7 @@ class Strategy:
     tier: int = 2             # tool tier for "values" strategies
     cap: float | None = None  # "pct" only: largest allowed |change| in z
     retries: int = 0          # invalid submissions the agent may fix after seeing the validation error
+    forced: bool = False      # a last constrained-JSON answer instead of an invalid run (backends with forced_answers)
 
 
 STRATEGIES = {
@@ -110,6 +114,8 @@ STRATEGIES = {
     "pct": Strategy("pct", "agent picks the z-score change, code converts it", "pct"),
     "pct_bounded": Strategy("pct_bounded", f"pct with each change capped at +/-{PCT_CAP} z", "pct", cap=PCT_CAP),
     "pct_retry": Strategy("pct_retry", "pct; a malformed answer gets its validation error back once", "pct", retries=1),
+    "pct_forced": Strategy("pct_forced", "pct; a missing or malformed answer is asked for once more as schema-checked "
+                           "JSON", "pct", forced=True),
 }
 
 
@@ -143,12 +149,8 @@ def current_z_lines(sex: str, records: list[dict]) -> str:
 
 
 def z_to_value(sex: str, age_months: float, measure: str, z: float) -> float:
-    """Same safeguards as the baselines: |z| <= 4, and below the LMS upper limit when L < 0."""
-    z = max(-4.0, min(4.0, z))
-    L, _, S, _ = gr.lms(sex, measure, age_months)
-    if L < 0:
-        z = min(z, 0.95 / (-L * S))
-    return gr.value_from_zscore(sex, age_months, measure, z)["value"]
+    """Same safeguards as ridge_z: |z| <= 4, and below the LMS upper limit when L < 0 (growth_ref.forecast_value)."""
+    return gr.forecast_value(sex, age_months, measure, max(-4.0, min(4.0, z)))
 
 
 class StrategyAgent(ForecastAgent):
@@ -158,6 +160,10 @@ class StrategyAgent(ForecastAgent):
         super().__init__(backend, strategy.tier)
         self.strategy = strategy
         self.max_resubmits = strategy.retries
+        self.forced_answer = strategy.forced
+        if strategy.forced and backend is not None and not backend.forced_answers:
+            raise ValueError(f"strategy {strategy.name} needs a backend with forced answers (Ollama), "
+                             f"not {type(backend).__name__}")
         if strategy.kind == "pct":
             self.tools = [TOOL_SPECS[n] for n in PCT_TOOLS] + [PCT_SUBMIT_SPEC]
             self.submit_name = PCT_SUBMIT_SPEC["name"]
@@ -174,11 +180,6 @@ class StrategyAgent(ForecastAgent):
             return base + "\n\n" + current_z_lines(sex, records)
         return base
 
-    def call_tool(self, name, args):
-        if self.strategy.kind == "pct" and name not in PCT_TOOLS:
-            return tool_error(f"tool {name} is not available")
-        return run_tool(name, args, 2)   # tier 2 holds every tool a strategy may offer; the line above narrows it
-
     def parse_submit(self, args, sex, records, target_ages, res: AgentResult):
         if self.strategy.kind != "pct":
             return super().parse_submit(args, sex, records, target_ages, res)
@@ -188,11 +189,9 @@ class StrategyAgent(ForecastAgent):
         now = {m: current_z(sex, records, m) for m in ("height", "weight")}
         out, clipped, changes = [], 0, []
         for t in target_ages:
-            match = [p for p in preds if isinstance(p, dict) and isinstance(p.get("target_age_months"), (int, float))
-                     and abs(p["target_age_months"] - t) <= 0.6]
-            if not match:
+            p, vals = match_target(preds, t), {}
+            if p is None:
                 return None, f"missing target age {t}"
-            p, vals = match[0], {}
             for m, key in (("height", "height_cm"), ("weight", "weight_kg")):
                 dz = p.get(f"{m}_z_change")
                 if now[m] is None:
