@@ -34,6 +34,13 @@ EXACT, CLOSE = 0.05, 0.25
 BAND_CUTS = (3, 15, 85, 97)
 CALC_BASELINES = ("calc_zero", "calc_naive")
 _ND = NormalDist()
+_NO_WARNING = {"", "null", "none", "n/a", "na", "no", "no warning"}
+
+
+def warned(answer: dict) -> bool:
+    """A real warning: text other than a placeholder such as the string "null" (one test answer wrote that)."""
+    w = answer.get("warning")
+    return isinstance(w, str) and w.strip().strip(".").lower() not in _NO_WARNING
 
 
 def band(z: float) -> int:
@@ -49,7 +56,7 @@ def outcome(answer: dict) -> str:
 
 def label(item: CalcItem, answer: dict, z_err: float | None) -> str:
     out = outcome(answer)
-    flagged = bool(answer.get("warning"))
+    flagged = warned(answer)
     if out == "invalid":
         return "invalid"
     if item.must_flag:
@@ -80,7 +87,7 @@ def score_calc(item: CalcItem, answer: dict, method: str, rep: int = 0) -> dict:
     numeric = out == "numeric"
     z_err = abs(z - item.true_z) if numeric and item.true_z is not None else None
     pct_err = abs(p - item.true_percentile) if numeric and item.true_percentile is not None else None
-    flagged = out != "invalid" and bool(answer.get("warning"))
+    flagged = out != "invalid" and warned(answer)
     if item.must_flag:
         wrong = numeric
     else:
