@@ -184,3 +184,52 @@ def test_recommended_agent_fallback_has_no_agent_error_range(tmp_path, monkeypat
     assert "recommended method did not produce this forecast" in result["range_note"]
     reason = "did not return a valid forecast" if model_available else "no model available"
     assert reason in result["notice"]
+
+
+def _choice(rows_keep_bias: float, rows_ridge_bias: float, cutoff: float) -> dict:
+    keep, ridge = _rows(rows_keep_bias, cutoff=cutoff), _rows(rows_ridge_bias, cutoff=cutoff)
+    return {"keep_z": [dict(r, method="keep_z") for r in keep], "ridge_z": [dict(r, method="ridge_z") for r in ridge]}
+
+
+def test_selection_by_band_applies_the_same_rule_within_each_band():
+    young, old = _choice(0.5, 0.9, cutoff=48), _choice(0.9, 0.5, cutoff=120)
+    rows = {m: young[m] + old[m] for m in young}
+    by = {tuple(c["ages_months"]): c for c in R.select_by_band(rows)}
+    assert by[(24, 108)]["method"] == "keep_z" and by[(108, 156)]["method"] == "ridge_z"
+    assert by[(0, 24)]["method"] == "keep_z" and by[(0, 24)]["dev_children"] == 0   # no dev rows: the simplest
+    assert by[(108, 156)]["dev_height_mae_filled"] == {"keep_z": 0.9, "ridge_z": 0.5} and by[(24, 108)]["dev_children"] == 12
+    cfg = R.bands_config_by_band(list(by.values()), rows)
+    assert [b["method"] for b in cfg] == ["keep_z", "keep_z", "ridge_z", "keep_z"]
+    assert cfg[2]["range"]["height"]["6"]["p10"] == pytest.approx(0.5)   # ridge's own errors, not keep_z's
+
+
+def test_recommended_forecast_follows_the_age_band():
+    weights = SB.fit_all(main_tasks("dev"))
+    bands = R.bands_config("keep_z", _rows(1.0, cutoff=120, horizon=6) + _rows(1.0, cutoff=120, horizon=12))
+    for b in bands:
+        b["method"] = "ridge_z" if b["ages_months"][0] >= 108 else "keep_z"
+    cfg = {**CFG, "by_age": True, "bands": bands, "ridge": {"feature_version": SB.FEATURE_VERSION, "weights": weights}}
+    assert rec.servable_method(cfg, 60.0) == "keep_z" and rec.servable_method(cfg, 120.0) == "ridge_z"
+    assert rec.servable_method({**cfg, "by_age": False}, 120.0) == "keep_z" and rec.servable_method(cfg) == "keep_z"
+    preds = [{"target_age_months": 126.0, "height_cm": 140.0, "weight_kg": None}]
+    assert rec.ranges(cfg, "ridge_z", 120.0, preds)[0] and rec.ranges(cfg, "keep_z", 120.0, preds)[0] is None
+
+    with tempfile.TemporaryDirectory() as tmp:
+        mod = _fresh_app(tmp)
+        c = TestClient(mod.app)
+        c.post("/api/auth/signup", json={"username": "bea", "password": "secret-pass"})
+        kid = c.post("/api/children", json={"name": "Emma", "sex": "female", "birth_date": "2014-01-01"}).json()
+        for d, h, w in (("2022-01-01", 127.0, 25.0), ("2023-01-01", 133.0, 28.5), ("2024-01-01", 138.5, 32.0)):
+            c.post(f"/api/children/{kid['id']}/records", json={"date": d, "height_cm": h, "weight_kg": w})
+        cfg_path = os.path.join(tmp, "recommendation.json")
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        os.environ["TINYTREND_RECOMMENDATION"] = cfg_path
+        try:
+            r = c.post(f"/api/children/{kid['id']}/forecast", json={"method": "recommended"}).json()
+            ridge = c.post(f"/api/children/{kid['id']}/forecast", json={"method": "ridge_z"}).json()
+            assert r["method"] == "ridge_z" and r["predictions"] == ridge["predictions"] and r["ranges"]   # 10 y: ridge
+            assert "statistical model" in r["summary"]
+            assert c.get("/api/recommendation").json()["by_age"] is True
+        finally:
+            os.environ.pop("TINYTREND_RECOMMENDATION", None)

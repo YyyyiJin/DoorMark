@@ -1,8 +1,9 @@
 {
  "version": 1,
- "created_utc": "2026-12-01T02:23:48+00:00",
- "commit": "5b5324a",
+ "created_utc": "2026-12-03T16:22:30+00:00",
+ "commit": "b7b6f35",
  "method": "keep_z",
+ "by_age": true,
  "selected_on": "dev",
  "ranges_from": "test",
  "selection": {
@@ -12,7 +13,57 @@
    "ridge_z": 1.0265
   },
   "tie_cm": 0.05,
-  "rule": "lowest dev height MAE (keep_z filled in for failed forecasts); differences under tie_cm are ties, won by the simpler method"
+  "rule": "lowest dev height MAE (keep_z filled in for failed forecasts); differences under tie_cm are ties, won by the simpler method",
+  "by_band": [
+   {
+    "ages_months": [
+     0,
+     24
+    ],
+    "method": "keep_z",
+    "dev_height_mae_filled": {
+     "keep_z": 2.1592,
+     "ridge_z": 2.147
+    },
+    "dev_children": 32
+   },
+   {
+    "ages_months": [
+     24,
+     108
+    ],
+    "method": "keep_z",
+    "dev_height_mae_filled": {
+     "keep_z": 0.7499,
+     "ridge_z": 0.8477
+    },
+    "dev_children": 34
+   },
+   {
+    "ages_months": [
+     108,
+     156
+    ],
+    "method": "ridge_z",
+    "dev_height_mae_filled": {
+     "keep_z": 0.8271,
+     "ridge_z": 0.7504
+    },
+    "dev_children": 34
+   },
+   {
+    "ages_months": [
+     156,
+     240
+    ],
+    "method": "ridge_z",
+    "dev_height_mae_filled": {
+     "keep_z": 0.7249,
+     "ridge_z": 0.6671
+    },
+    "dev_children": 34
+   }
+  ]
  },
  "source_run": null,
  "model": null,
@@ -116,32 +167,32 @@
     108,
     156
    ],
-   "method": "keep_z",
+   "method": "ridge_z",
    "range": {
     "height": {
      "6": {
-      "p10": -1.039,
-      "p90": 0.961,
+      "p10": -0.685,
+      "p90": 0.881,
       "n": 204,
       "children": 102
      },
      "12": {
-      "p10": -2.23,
-      "p90": 1.913,
+      "p10": -1.975,
+      "p90": 1.859,
       "n": 204,
       "children": 102
      }
     },
     "weight": {
      "6": {
-      "p10": -1.14,
-      "p90": 1.212,
+      "p10": -0.833,
+      "p90": 1.068,
       "n": 204,
       "children": 102
      },
      "12": {
-      "p10": -2.124,
-      "p90": 2.395,
+      "p10": -1.981,
+      "p90": 2.017,
       "n": 204,
       "children": 102
      }
@@ -153,32 +204,32 @@
     156,
     240
    ],
-   "method": "keep_z",
+   "method": "ridge_z",
    "range": {
     "height": {
      "6": {
-      "p10": -0.617,
-      "p90": 1.323,
+      "p10": -0.247,
+      "p90": 1.152,
       "n": 204,
       "children": 102
      },
      "12": {
-      "p10": -0.979,
-      "p90": 2.061,
+      "p10": -0.813,
+      "p90": 2.3,
       "n": 204,
       "children": 102
      }
     },
     "weight": {
      "6": {
-      "p10": -1.761,
-      "p90": 1.427,
+      "p10": -0.924,
+      "p90": 1.462,
       "n": 204,
       "children": 102
      },
      "12": {
-      "p10": -3.378,
-      "p90": 2.496,
+      "p10": -2.853,
+      "p90": 2.36,
       "n": 204,
       "children": 102
      }
