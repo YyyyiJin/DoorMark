@@ -3,8 +3,10 @@
 | Slot | Value |
 |---|---|
 | `mae:agent_tier2:height:12` | 2.10 |
-| `ctl:shuffled:agent_tier2:height:12` | missing |
+| `ctl:shuffled:agent_tier2:height:12` | 6.67 |
+| `ctl:shuffled:keep_z:height:12` | 6.59 |
 | `ctl:noise:agent_tier2:height:12` | 2.61 |
+| `ctl:noise:keep_z:height:12` | 1.45 |
 | `ctlbias:crossing:agent_tier0:height:6` | −0.55 |
 | `ctlbias:crossing:agent_tier2:height:6` | −0.62 |
 | `mae:agent_tier0:height:12` | 1.90 |

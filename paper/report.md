@@ -48,8 +48,8 @@ Pediatricians judge growth on WHO (0–2 y) and CDC (2–20 y) charts, and paren
 ## 3. Controls
 
 1. **Positive (tools are correct).** The WHO median length of a 12-month-old boy returns z = 0.000, the 97th centile 80.2 cm as published, and z → value → z round-trips within 10⁻¹³. **Passed.**
-2. **Negative (the evaluation can fail).** Each task gets another same-sex child's history at the same cutoff. Keep-percentile's 12-month height MAE rises from 1.09 to **6.79 cm** [6.27, 7.35] (Table 3, Figure 4). **Passed for the baselines.** Agent tier 2, on a fixed 30-child subset: {{ctl:shuffled:agent_tier2:height:12}} cm. An agent that does not degrade similarly is ignoring the history (population medians, or recall of the public data).
-3. **Robustness (noise).** Noise (SD 1 cm, 0.3 kg) on the visible history only: keep-percentile 1.09 → 1.41 cm, z-trend 1.20 → 1.84 cm, since a slope amplifies one bad visit. Agent tier 2: {{ctl:noise:agent_tier2:height:12}} cm.
+2. **Negative (the evaluation can fail).** Each task gets another same-sex child's history at the same cutoff. Keep-percentile's 12-month height MAE rises from 1.09 to **6.79 cm** [6.27, 7.35] (Table 3, Figure 4). **Passed for the baselines.** Agent tier 2, on a fixed 30-child subset: {{ctl:shuffled:agent_tier2:height:12}} cm, against keep-percentile's {{ctl:shuffled:keep_z:height:12}} cm on the same children. **Passed for the agent:** it degrades as much as the baselines, so it reads the child's history rather than recalling the public data or answering with population medians.
+3. **Robustness (noise).** Noise (SD 1 cm, 0.3 kg) on the visible history only: keep-percentile 1.09 → 1.41 cm, z-trend 1.20 → 1.84 cm, since a slope amplifies one bad visit. Agent tier 2 on the 30-child subset: {{ctl:noise:agent_tier2:height:12}} cm (keep-percentile there: {{ctl:noise:keep_z:height:12}} cm).
 4. **Known artifact (24-month switch).** Carrying a z-score across the WHO→CDC switch makes keep-percentile under-predict 6-month height by **−1.40 cm** (MAE 1.71 vs 0.80 cm). Agent tiers 0/2 bias: {{ctlbias:crossing:agent_tier0:height:6}} / {{ctlbias:crossing:agent_tier2:height:6}} cm.
 
 ## 4. Results
