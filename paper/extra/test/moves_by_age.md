@@ -15,6 +15,8 @@ A move is the method's forecast z minus keep-percentile's (|move| > 0.05 z count
 | 13 y and over | height | 74% | 84% | +0.16 | +0.03 | 0.76 → 1.22 | 0.88 → 1.50 |
 | 13 y and over | weight | 70% | 67% | +0.06 | -0.01 | 1.43 → 1.73 | 1.51 → 1.96 |
 
+Height moves bigger than 0.6 z: 16% of 1283 targets, carrying 64% of the method's extra error over keep-percentile.
+
 ## LLM + z tools
 
 | Age at cutoff | Measure | Moved | Of those, upward | Mean move (z) | Real mean move (z) | MAE keep-percentile → method | On moved targets |
@@ -27,6 +29,8 @@ A move is the method's forecast z minus keep-percentile's (|move| > 0.05 z count
 | 9-13 y | weight | 62% | 42% | +0.03 | -0.01 | 1.12 → 2.29 | 1.18 → 3.05 |
 | 13 y and over | height | 71% | 80% | +0.17 | +0.03 | 0.76 → 1.90 | 0.86 → 2.47 |
 | 13 y and over | weight | 64% | 67% | +0.08 | -0.01 | 1.43 → 2.95 | 1.46 → 3.83 |
+
+Height moves bigger than 0.6 z: 17% of 1281 targets, carrying 69% of the method's extra error over keep-percentile.
 
 ## LLM + z + curves
 
@@ -41,6 +45,8 @@ A move is the method's forecast z minus keep-percentile's (|move| > 0.05 z count
 | 13 y and over | height | 73% | 79% | +0.15 | +0.03 | 0.76 → 1.62 | 0.86 → 2.05 |
 | 13 y and over | weight | 65% | 64% | +0.04 | -0.01 | 1.43 → 3.06 | 1.54 → 4.06 |
 
+Height moves bigger than 0.6 z: 16% of 1283 targets, carrying 64% of the method's extra error over keep-percentile.
+
 ## LLM + z + curves + flags
 
 | Age at cutoff | Measure | Moved | Of those, upward | Mean move (z) | Real mean move (z) | MAE keep-percentile → method | On moved targets |
@@ -54,6 +60,8 @@ A move is the method's forecast z minus keep-percentile's (|move| > 0.05 z count
 | 13 y and over | height | 75% | 81% | +0.18 | +0.03 | 0.76 → 1.45 | 0.85 → 1.77 |
 | 13 y and over | weight | 67% | 72% | +0.10 | -0.01 | 1.43 → 2.32 | 1.46 → 2.77 |
 
+Height moves bigger than 0.6 z: 16% of 1283 targets, carrying 68% of the method's extra error over keep-percentile.
+
 ## strategy: pct_retry
 
 | Age at cutoff | Measure | Moved | Of those, upward | Mean move (z) | Real mean move (z) | MAE keep-percentile → method | On moved targets |
@@ -66,6 +74,8 @@ A move is the method's forecast z minus keep-percentile's (|move| > 0.05 z count
 | 9-13 y | weight | 41% | 99% | +0.10 | -0.01 | 1.12 → 1.52 | 1.19 → 2.14 |
 | 13 y and over | height | 27% | 96% | +0.06 | +0.03 | 0.77 → 0.99 | 0.98 → 1.81 |
 | 13 y and over | weight | 29% | 95% | +0.06 | -0.01 | 1.44 → 1.78 | 1.24 → 2.45 |
+
+Height moves bigger than 0.6 z: 1% of 1279 targets, carrying 16% of the method's extra error over keep-percentile.
 
 ## Shrinking strategy: pct_retry's moves (factor chosen on dev)
 

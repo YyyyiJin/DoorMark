@@ -31,8 +31,9 @@ def _fake_results():
             "validity": {m: {"valid_forecasts": 0.97} for m in AGENTS},
             "tool_usage": [{"method": m, "mean_tool_calls": 3.25} for m in AGENTS]}
     rate = lambda r: {"rate": r, "n": 1, "of": 10}
-    calc = {"split": "test", "methods": {"calc_tier0": {"silent_failure": rate(0.42)},
-                                         "calc_tier1": {"silent_failure": rate(0.08)}},
+    calc = {"split": "test", "methods": {"calc_tier0": {"silent_failure": rate(0.42), "exact": rate(0.06),
+                                                        "by_trap": {t: rate(0.5) for t in ("imperial", "boundary", "extreme")}},
+                                         "calc_tier1": {"silent_failure": rate(0.08), "by_trap": {"imperial": rate(0.08)}}},
             "h3": {"diff": -0.34, "ci": [-0.41, -0.27], "items": 301, "children": 90, "supported": True}}
     return nums, calc
 
@@ -42,7 +43,7 @@ def test_every_slot_in_the_report_resolves_when_the_results_are_in():
     slots = set(SLOT.findall(md))
     assert len(slots) >= 20
     out, missing = fill(md, *_fake_results())
-    assert missing == [] and not SLOT.search(out)
+    assert missing == [] and "{{" not in out   # a slot the pattern misses would stay raw in the PDF
 
 
 def test_values_are_formatted_as_the_report_writes_them():
@@ -51,6 +52,7 @@ def test_values_are_formatted_as_the_report_writes_them():
     assert resolve("pair:agent_tier1:agent_tier0:height:12:d", nums, calc) == "−0.12"   # typographic minus
     assert resolve("primary:H2:height:hi", nums, calc) == "+0.52"
     assert resolve("primary:H2:height:half", nums, calc) == "0.21"   # (0.52 - 0.11) / 2
+    assert resolve("calc:calc_tier0:by_trap:boundary", nums, calc) == "50.0"
     assert resolve("invalid:agent_tier0", nums, calc) == "3.0"
     assert resolve("calc:calc_tier0:silent_failure", nums, calc) == "42.0"
     assert resolve("h3:d", nums, calc) == "−34.0"
