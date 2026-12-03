@@ -1,0 +1,30 @@
+{
+ "method": "strat_pct_neutral",
+ "children": 24,
+ "tasks": 187,
+ "tasks_answered": 187,
+ "limit_cm": 0.1,
+ "height": {
+  "keep_z_mae": 0.988,
+  "mae_filled": 0.988,
+  "diff": -0.0,
+  "ci": [
+   -0.001,
+   0.0
+  ],
+  "missing": 0,
+  "targets": 303
+ },
+ "weight": {
+  "keep_z_mae": 1.105,
+  "mae_filled": 1.107,
+  "diff": 0.002,
+  "ci": [
+   0.0,
+   0.005
+  ],
+  "missing": 0,
+  "targets": 303
+ },
+ "passed": true
+}
