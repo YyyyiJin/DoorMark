@@ -1,0 +1,30 @@
+{
+ "method": "strat_pct_retry",
+ "children": 24,
+ "tasks": 187,
+ "tasks_answered": 187,
+ "limit_cm": 0.1,
+ "height": {
+  "keep_z_mae": 0.988,
+  "mae_filled": 1.159,
+  "diff": 0.171,
+  "ci": [
+   0.1,
+   0.244
+  ],
+  "missing": 0,
+  "targets": 303
+ },
+ "weight": {
+  "keep_z_mae": 1.105,
+  "mae_filled": 1.33,
+  "diff": 0.225,
+  "ci": [
+   0.115,
+   0.345
+  ],
+  "missing": 0,
+  "targets": 303
+ },
+ "passed": false
+}
