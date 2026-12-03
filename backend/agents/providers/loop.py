@@ -28,10 +28,20 @@ class Turn:
 
 
 @dataclass
+class ForcedAnswer:
+    """Asks the next model call for the final answer only: `note` is added as a user message, no tools are offered and
+    the reply must be JSON matching `schema`; the backend returns it as one call of tool `name`."""
+    name: str
+    schema: dict
+    note: str
+
+
+@dataclass
 class Conversation:
     system: str
     tools: list        # tool declarations in the provider's format
     messages: list     # messages in the provider's format
+    force: ForcedAnswer | None = None   # set by the agent for the next send() only (backends with forced_answers)
 
 
 @dataclass
@@ -60,6 +70,7 @@ class Backend:
     """A model provider. Subclasses implement the four conversation methods and list their API errors."""
     model: str
     errors: tuple = ()
+    forced_answers = False   # True: send() honours Conversation.force (constrained JSON output)
 
     def start(self, system: str, tools: list[dict], history: list[dict]) -> Conversation:
         """`tools` are the Anthropic-style specs from tools.py / chat.py; `history` is [{"role", "content": str}]."""
@@ -83,7 +94,8 @@ def run_tool_loop(backend: Backend, conv: Conversation, handle: Callable[[Turn],
     """The tool-use loop: call the model, let `handle` decide what to send back, repeat until it says done.
 
     `handle(turn)` returns None when done, a str to send as a user message (e.g. a reminder), or a list with one
-    (text, is_error) result per call in `turn.calls`, sent back as tool results. A turn the provider stopped
+    (text, is_error) result per call in `turn.calls`, sent back as tool results (an empty list for a turn without
+    calls: call the model again, e.g. after setting `conv.force`). A turn the provider stopped
     (refusal, max_tokens, no answer) ends the loop without calling `handle`.
 
     Only the model call is guarded: an API error there becomes an infrastructure error. An exception from `handle`

@@ -10,6 +10,9 @@ pct_bounded   as pct, but each change is limited to +/-PCT_CAP z (big moves off 
               main source of error in the dev pilot)
 pct_retry     as pct, but a malformed answer (in the screen: a missing target age) gets its validation error back
               once and may be resubmitted; the frozen tiers never get this
+pct_forced    as pct, but a run that would end without a usable answer (no submit, a malformed one, the last turn) gets
+              one more model call whose reply is constrained to the answer's JSON schema, with every target age a
+              required key (Ollama `format`; ToolAgent.forced_answer). Ollama only
 
 SelfConsistentAgent wraps any agent: N independent answers, the median value per target and measure.
 """
@@ -102,6 +105,7 @@ class Strategy:
     tier: int = 2             # tool tier for "values" strategies
     cap: float | None = None  # "pct" only: largest allowed |change| in z
     retries: int = 0          # invalid submissions the agent may fix after seeing the validation error
+    forced: bool = False      # a last constrained-JSON answer instead of an invalid run (backends with forced_answers)
 
 
 STRATEGIES = {
@@ -110,6 +114,8 @@ STRATEGIES = {
     "pct": Strategy("pct", "agent picks the z-score change, code converts it", "pct"),
     "pct_bounded": Strategy("pct_bounded", f"pct with each change capped at +/-{PCT_CAP} z", "pct", cap=PCT_CAP),
     "pct_retry": Strategy("pct_retry", "pct; a malformed answer gets its validation error back once", "pct", retries=1),
+    "pct_forced": Strategy("pct_forced", "pct; a missing or malformed answer is asked for once more as schema-checked "
+                           "JSON", "pct", forced=True),
 }
 
 
@@ -154,6 +160,10 @@ class StrategyAgent(ForecastAgent):
         super().__init__(backend, strategy.tier)
         self.strategy = strategy
         self.max_resubmits = strategy.retries
+        self.forced_answer = strategy.forced
+        if strategy.forced and backend is not None and not backend.forced_answers:
+            raise ValueError(f"strategy {strategy.name} needs a backend with forced answers (Ollama), "
+                             f"not {type(backend).__name__}")
         if strategy.kind == "pct":
             self.tools = [TOOL_SPECS[n] for n in PCT_TOOLS] + [PCT_SUBMIT_SPEC]
             self.submit_name = PCT_SUBMIT_SPEC["name"]

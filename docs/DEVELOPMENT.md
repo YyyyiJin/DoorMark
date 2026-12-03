@@ -243,6 +243,15 @@ each only adds how its submission is checked. A provider is a `Backend` that onl
 | `errors` / `describe_error(e)` | API errors the loop catches, turned into a run error with an infrastructure code (section 5.8) |
 
 So "only the model changes between providers" holds by construction, not by keeping copies in sync.
+
+**Forced answer (strategies only).** A backend with `forced_answers = True` (today only Ollama) honours
+`Conversation.force`, a `ForcedAnswer(name, schema, note)`: the next `send()` adds the note as a user message, offers no
+tools and passes the schema as Ollama's `format`, so the reply is constrained to that JSON, which comes back as one call
+of `name`. `ToolAgent` uses it only when a subclass sets `forced_answer` (strategy `pct_forced`): once per run, in place
+of an invalid ending, when the model stops without submitting, when its submission fails the check, or for the last
+allowed turn. `ForecastAgent.answer_schema()` pins the target ages (`pinned_schema()`: `predictions` becomes an object
+with one required key per age, such as `"54_months"`), so a forced answer cannot leave one out; it is then checked like
+any submission. The reason is logged in `extra["forced_answer"]`. The tiers never force, so their runs are unchanged.
 The provider classes below only build a backend; they share one interface,
 `forecast(sex, records, target_ages, language) -> AgentResult`.
 

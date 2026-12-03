@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 
 import anthropic
 
-from agents.providers import (GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_MODEL, AnthropicBackend, Backend, GeminiBackend,
-                       OllamaBackend, RateLimiter, Turn, gemini_client, list_gemini_models, ollama_available,
-                       pick_gemini_model, run_tool_loop, _resolved_gemini_model)
+from agents.providers import (GEMINI_MODEL, GEMINI_RETRIES, OLLAMA_MODEL, AnthropicBackend, Backend, ForcedAnswer,
+                       GeminiBackend, OllamaBackend, RateLimiter, Turn, gemini_client, list_gemini_models,
+                       ollama_available, pick_gemini_model, run_tool_loop, _resolved_gemini_model)
 from agents.providers import _GEMINI_LIMITER  # noqa: F401  (re-exported: app.py reserves chat slots through agent)
 from agents.error_codes import INVALID_FORECAST, NO_SUBMIT, run_error, tool_error, tool_error_message
 from agents.tools import check_tier, run_allowed, tools_for_tier
@@ -75,6 +75,29 @@ def match_target(preds: list, t: float) -> dict | None:
                  and abs(p["target_age_months"] - t) <= TARGET_TOLERANCE_M), None)
 
 
+def _age_key(t: float) -> str:
+    return f"{t:g}_months"
+
+
+def pinned_schema(schema: dict, target_ages: list[float]) -> dict:
+    """A submit schema whose `predictions` list becomes an object with one required key per target age ("54_months"),
+    so a constrained answer cannot leave a target out. from_pinned() turns it back into the list."""
+    item = schema["properties"]["predictions"]["items"]
+    one = {**item, "properties": {k: v for k, v in item["properties"].items() if k != "target_age_months"},
+           "required": [k for k in item["required"] if k != "target_age_months"]}
+    keys = [_age_key(t) for t in target_ages]
+    return {**schema, "properties": {**schema["properties"], "predictions": {
+        "type": "object", "properties": {k: one for k in keys}, "required": keys, "additionalProperties": False}}}
+
+
+def from_pinned(args: dict, target_ages: list[float]) -> dict:
+    preds = args.get("predictions")
+    if not isinstance(preds, dict):
+        return args
+    return {**args, "predictions": [{**preds[_age_key(t)], "target_age_months": t} for t in target_ages
+                                    if isinstance(preds.get(_age_key(t)), dict)]}
+
+
 def _validate(inp: dict, target_ages: list[float]) -> tuple[list[dict] | None, str | None]:
     preds = inp.get("predictions")
     if not isinstance(preds, list) or not preds:
@@ -117,17 +140,56 @@ class ToolAgent:
     def call_tool(self, name: str, args: dict) -> tuple[str, bool]:
         return run_allowed(name, args, [t["name"] for t in self.tools if t["name"] != self.submit_name])
 
+    # ---- forced answer (off unless a subclass sets forced_answer; needs a backend with forced_answers)
+    forced_answer = False
+
+    def answer_schema(self) -> dict:
+        """The JSON schema a forced answer must match: by default the submit tool's own input schema."""
+        return next(t for t in self.tools if t["name"] == self.submit_name)["input_schema"]
+
+    def from_answer(self, args: dict) -> dict:
+        """A forced answer turned into the submit tool's arguments (the inverse of a reshaped answer_schema())."""
+        return args
+
     def _run(self, prompt: str, res, on_submit):
         """Run the loop for one question. `on_submit(turn, submits)` gets the turn's calls of `submit_name`, records
-        the outcome on `res` and returns None (done) or the replies to send back. Returns `res`."""
+        the outcome on `res` and returns None (done) or the replies to send back. Returns `res`.
+
+        With `forced_answer` (and a backend that supports it), a run that would end without a usable submission gets
+        one last model call whose reply is constrained to answer_schema(): when the model stops without submitting,
+        when its submission fails the check (after any resubmits), and for the last allowed turn. The reason is kept
+        in res.extra["forced_answer"]; the forced answer is checked like any other submission."""
         t0 = time.time()
         conv = self.backend.start(self.system_prompt, self.tools, [{"role": "user", "content": prompt}])
+        can_force = self.forced_answer and self.backend.forced_answers
+        turns = 0
+
+        def force(reason: str, note: str) -> None:
+            res.extra["forced_answer"] = reason
+            conv.force = ForcedAnswer(self.submit_name, self.answer_schema(),
+                                      f"{note}Stop calling tools and give your final answer now: a JSON object with "
+                                      f"the fields of {self.submit_name}.")
 
         def handle(turn: Turn):
+            nonlocal turns
+            turns += 1
+            forced, conv.force = conv.force is not None, None
             submits = [c for c in turn.calls if c.name == self.submit_name]
             if submits:
-                return on_submit(turn, submits)
+                if forced:
+                    for c in submits:
+                        c.args = self.from_answer(c.args)
+                reply = on_submit(turn, submits)
+                if reply is None and res.error and can_force and "forced_answer" not in res.extra:
+                    err, res.error = res.error, None
+                    force(f"invalid: {err}", f"Your answer was not accepted ({err}). ")
+                    return [tool_error(f"not accepted: {err}") for _ in turn.calls]
+                return reply
             if not turn.calls:
+                if can_force and "forced_answer" not in res.extra:
+                    res.nudged = True
+                    force("no submit", "")
+                    return []
                 if res.nudged:
                     res.error = run_error(self.no_submit_code)
                     return None
@@ -139,6 +201,8 @@ class ToolAgent:
                 res.tool_calls.append({"name": c.name, "input": c.args,
                                        "error": tool_error_message(text) if is_err else None})
                 results.append((text, is_err))
+            if can_force and turns == self.max_turns - 1 and "forced_answer" not in res.extra:
+                force("turn limit", "")
             return results
 
         out = run_tool_loop(self.backend, conv, handle, self.max_turns)
@@ -158,7 +222,8 @@ class ForecastAgent(ToolAgent):
 
     Loop rules (ToolAgent): tool calls are executed (only the tier's tools) and their results sent back; a
     `submit_forecast` call is checked by `_validate()` and ends the loop; a turn with no tool call gets one reminder,
-    a second one is invalid; at most MAX_TURNS model calls.
+    a second one is invalid; at most MAX_TURNS model calls. The tiers never use a forced answer (`forced_answer`);
+    a strategy may, and its schema then has one required entry per target age (pinned_schema()).
 
     The hooks below (system_prompt, user_prompt, parse_submit, the tool list) are what strategies.py overrides; the
     tier agent uses them unchanged."""
@@ -179,8 +244,15 @@ class ForecastAgent(ToolAgent):
                      res: AgentResult) -> tuple[list[dict] | None, str | None]:
         return _validate(args, target_ages)
 
+    def answer_schema(self) -> dict:
+        return pinned_schema(super().answer_schema(), self._targets)
+
+    def from_answer(self, args: dict) -> dict:
+        return from_pinned(args, self._targets)
+
     def forecast(self, sex: str, records: list[dict], target_ages: list[float], language: str = "English") -> AgentResult:
         res = AgentResult(valid=False)
+        self._targets = list(target_ages)
 
         def on_submit(turn: Turn, submits):
             submit = submits[0]
