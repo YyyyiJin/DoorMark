@@ -24,7 +24,8 @@ def _fake_results():
                                                                                       "CI_low": -0.2, "CI_high": 0.1}}
     nums = {"summary": summary, "paired": [pair("agent_tier1", "agent_tier0"), pair("agent_tier2", "agent_tier1")],
             "crossing": [row(m, "height", 6, 1.7, -1.4) for m in ("keep_z",) + AGENTS],
-            "noise": [row("agent_tier2", "height", 12, 1.5)], "shuffled": [row("agent_tier2", "height", 12, 6.2)],
+            "noise": [row(m, "height", 12, 1.5) for m in ("keep_z", "agent_tier2")],
+            "shuffled": [row(m, "height", 12, 6.2) for m in ("keep_z", "agent_tier2")],
             "primary": {"H1 agent_tier2 - agent_tier0": endpoint, "H2 agent_tier2 - keep_z": endpoint, "note": "x"},
             "validity": {m: {"valid_forecasts": 0.97} for m in AGENTS},
             "tool_usage": [{"method": m, "mean_tool_calls": 3.25} for m in AGENTS]}

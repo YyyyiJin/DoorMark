@@ -308,7 +308,8 @@ def main():
             r = prow(a, b, meas, h)
             cells.append("TBD" if r is None else f"{r.mean_diff:+.2f} [{r.CI_low:+.2f}, {r.CI_high:+.2f}]")
         lines.append(f"| {lab(a)} vs {lab(b)} | " + " | ".join(cells) + " |")
-    lines += ["", "**Table 3.** Controls: 12-month MAE under each condition (height cm / weight kg).", "",
+    lines += ["", "**Table 3.** Controls: 12-month MAE under each condition (height cm / weight kg). Own history: all 102 test "
+              "children; noisy and other-child histories: the fixed 30-child control subset, all methods on the same children.", "",
               "| Method | Own history | Noisy history | Other child's history | Crossing 24 m: 6-month height bias |",
               "|---|---|---|---|---|"]
     for m in ["keep_z", "z_trend", RIDGE, H2_TIER]:
