@@ -221,7 +221,7 @@ From the commit history and the team plan; each member owns and presents their c
 
 | Member | Built | Owns in the final weeks |
 | --- | --- | --- |
-| Yi Jin | The first app (accounts, charts, forecast cards, chat assistant), the evaluation notebook, the baselines and controls, the report draft and its figure script (Nov 10-18) | Study A analysis, the final report and its figures |
+| Yi Jin | The first app (accounts, charts, forecast cards, chat assistant), the evaluation notebook, the baselines and controls, the report draft and its figure script (Nov 10-18); the subgroup analysis by age and percentile swing (H4, `analysis/subgroups/`, Dec) | Study A analysis, the final report and its figures |
 | Lujia Yang | The shared tool-use loop, the error conventions, the module structure (growth, agents, web), removing the retrieval experiment, reviews and merges (Nov 18-22) | Product and engineering reviews, reproducibility checks |
 | JJ (Jie Li) | Forecast strategies, the ridge_z baseline, task sets, sharding and the merge step; the design documents; all agent runs on two Macs (dev pilot, strategy screen, Study A test run); Study B; data retrieval; the recommended forecast and error range in the app (Nov 29-Dec) | What helped the agent, Study B |
 | All | | Slides, two rehearsals, reviewing each other's pull requests |
