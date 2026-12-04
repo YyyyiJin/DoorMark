@@ -1,0 +1,83 @@
+{
+ "sources": [
+  "results/qwen3-8b_final/parts/main"
+ ],
+ "into": "results/qwen3-8b_final/main.jsonl",
+ "tasks": "test",
+ "files": [
+  "agent_tier0__shard-1-of-5.jsonl",
+  "agent_tier0__shard-2-of-5.jsonl",
+  "agent_tier0__shard-3-of-5.jsonl",
+  "agent_tier0__shard-4-of-5.jsonl",
+  "agent_tier0__shard-5-of-5.jsonl",
+  "agent_tier1__shard-1-of-5.jsonl",
+  "agent_tier1__shard-2-of-5.jsonl",
+  "agent_tier1__shard-3-of-5.jsonl",
+  "agent_tier1__shard-4-of-5.jsonl",
+  "agent_tier1__shard-5-of-5.jsonl",
+  "agent_tier2__shard-1-of-5.jsonl",
+  "agent_tier2__shard-2-of-5.jsonl",
+  "agent_tier2__shard-3-of-5.jsonl",
+  "agent_tier2__shard-4-of-5.jsonl",
+  "agent_tier2__shard-5-of-5.jsonl",
+  "agent_tier3__shard-1-of-5.jsonl",
+  "agent_tier3__shard-2-of-5.jsonl",
+  "agent_tier3__shard-3-of-5.jsonl",
+  "agent_tier3__shard-4-of-5.jsonl",
+  "agent_tier3__shard-5-of-5.jsonl",
+  "strat_pct_retry.jsonl"
+ ],
+ "methods": [
+  "agent_tier0",
+  "agent_tier1",
+  "agent_tier2",
+  "agent_tier3",
+  "strat_pct_retry"
+ ],
+ "rows": 12830,
+ "forecasts": 3955,
+ "log_entries": 3955,
+ "dropped": {
+  "infra": 0,
+  "recomputed_baselines": 0,
+  "exact_duplicates": 0
+ },
+ "coverage": {
+  "agent_tier0": {
+   "tasks": 791,
+   "expected": 791,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  },
+  "agent_tier1": {
+   "tasks": 791,
+   "expected": 791,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  },
+  "agent_tier2": {
+   "tasks": 791,
+   "expected": 791,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  },
+  "agent_tier3": {
+   "tasks": 791,
+   "expected": 791,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  },
+  "strat_pct_retry": {
+   "tasks": 791,
+   "expected": 791,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  }
+ },
+ "problems": []
+}

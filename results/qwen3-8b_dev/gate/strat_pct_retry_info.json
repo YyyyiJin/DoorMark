@@ -1,0 +1,40 @@
+{
+  "method": "strat_pct_retry",
+  "study": "A",
+  "tasks": "screen",
+  "control": null,
+  "shard": "1/1",
+  "n_tasks": 24,
+  "provider": "ollama",
+  "model": "qwen3:8b",
+  "ollama_version": "0.40.19",
+  "model_digest": "500a1f067a9f",
+  "thinking": "model default",
+  "num_ctx": 16384,
+  "reps": 1,
+  "children": [
+    "204",
+    "207",
+    "212",
+    "218",
+    "222",
+    "229",
+    "264",
+    "276",
+    "323",
+    "358"
+  ],
+  "started_utc": "2026-12-01T07:33:05+00:00",
+  "sc": 1,
+  "workers": 1,
+  "commit": "9d645a8",
+  "finished_utc": "2026-12-01T07:33:05+00:00",
+  "hours": 0.0,
+  "stats": {
+    "calls": 0,
+    "invalid": 0,
+    "infra_errors": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+  }
+}

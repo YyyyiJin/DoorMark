@@ -1,0 +1,40 @@
+{
+ "sources": [
+  "results/qwen3-8b_final/parts/crossing"
+ ],
+ "into": "results/qwen3-8b_final/crossing.jsonl",
+ "tasks": "crossing",
+ "files": [
+  "agent_tier0.jsonl",
+  "agent_tier2.jsonl"
+ ],
+ "methods": [
+  "agent_tier0",
+  "agent_tier2"
+ ],
+ "rows": 400,
+ "forecasts": 200,
+ "log_entries": 200,
+ "dropped": {
+  "infra": 0,
+  "recomputed_baselines": 0,
+  "exact_duplicates": 0
+ },
+ "coverage": {
+  "agent_tier0": {
+   "tasks": 100,
+   "expected": 100,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  },
+  "agent_tier2": {
+   "tasks": 100,
+   "expected": 100,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  }
+ },
+ "problems": []
+}

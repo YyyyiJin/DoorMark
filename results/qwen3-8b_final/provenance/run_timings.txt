@@ -1,0 +1,40 @@
+Recorded runner timings. After a restart, an invocation may cover only the remaining forecasts.
+
+test.log
+Shard 1/5 · DONE agent_tier2: {"calls": 125, "invalid": 0, "infra_errors": 0, "input_tokens": 607255, "output_tokens": 442526} in 3.151 h
+Shard 2/5 · DONE agent_tier2: {"calls": 211, "invalid": 0, "infra_errors": 0, "input_tokens": 966561, "output_tokens": 714912} in 5.059 h
+Shard 3/5 · DONE agent_tier2: {"calls": 155, "invalid": 0, "infra_errors": 0, "input_tokens": 670741, "output_tokens": 525759} in 3.747 h
+Shard 1/5 · DONE agent_tier2: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 2/5 · DONE agent_tier2: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 3/5 · DONE agent_tier2: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 1/5 · DONE agent_tier0: {"calls": 112, "invalid": 0, "infra_errors": 0, "input_tokens": 97711, "output_tokens": 252807} in 1.594 h
+Shard 2/5 · DONE agent_tier0: {"calls": 211, "invalid": 0, "infra_errors": 0, "input_tokens": 184034, "output_tokens": 506171} in 3.2 h
+Shard 3/5 · DONE agent_tier0: {"calls": 155, "invalid": 0, "infra_errors": 0, "input_tokens": 135059, "output_tokens": 392087} in 2.499 h
+Shard 1/5 · DONE agent_tier1: {"calls": 125, "invalid": 0, "infra_errors": 0, "input_tokens": 591636, "output_tokens": 433926} in 3.02 h
+Shard 2/5 · DONE agent_tier1: {"calls": 210, "invalid": 0, "infra_errors": 1, "input_tokens": 982021, "output_tokens": 744254} in 5.289 h
+Shard 3/5 · DONE agent_tier1: {"calls": 155, "invalid": 0, "infra_errors": 0, "input_tokens": 696105, "output_tokens": 557535} in 3.889 h
+Shard 1/5 · DONE agent_tier3: {"calls": 125, "invalid": 0, "infra_errors": 0, "input_tokens": 493024, "output_tokens": 381936} in 2.671 h
+Shard 2/5 · DONE agent_tier3: {"calls": 211, "invalid": 0, "infra_errors": 0, "input_tokens": 818138, "output_tokens": 644500} in 4.485 h
+Shard 3/5 · DONE agent_tier3: {"calls": 155, "invalid": 0, "infra_errors": 0, "input_tokens": 573137, "output_tokens": 486573} in 3.38 h
+Shard 1/5 · DONE agent_tier2: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 2/5 · DONE agent_tier2: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 3/5 · DONE agent_tier2: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 1/5 · DONE agent_tier0: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 2/5 · DONE agent_tier0: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 3/5 · DONE agent_tier0: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 1/5 · DONE agent_tier1: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 2/5 · DONE agent_tier1: {"calls": 1, "invalid": 0, "infra_errors": 0, "input_tokens": 932, "output_tokens": 2718} in 0.02 h
+Shard 3/5 · DONE agent_tier1: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 1/5 · DONE agent_tier3: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 2/5 · DONE agent_tier3: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 3/5 · DONE agent_tier3: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+
+takeover.log
+Shard 4/5 · DONE agent_tier2: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 5/5 · DONE agent_tier2: {"calls": 0, "invalid": 0, "infra_errors": 0, "input_tokens": 0, "output_tokens": 0} in 0.0 h
+Shard 4/5 · DONE agent_tier0: {"calls": 20, "invalid": 0, "infra_errors": 0, "input_tokens": 17946, "output_tokens": 48533} in 0.311 h
+Shard 5/5 · DONE agent_tier0: {"calls": 131, "invalid": 0, "infra_errors": 0, "input_tokens": 114451, "output_tokens": 328586} in 2.097 h
+Shard 4/5 · DONE agent_tier1: {"calls": 169, "invalid": 1, "infra_errors": 0, "input_tokens": 794427, "output_tokens": 617942} in 4.317 h
+Shard 5/5 · DONE agent_tier1: {"calls": 131, "invalid": 0, "infra_errors": 0, "input_tokens": 535387, "output_tokens": 465946} in 3.21 h
+Shard 4/5 · DONE agent_tier3: {"calls": 169, "invalid": 0, "infra_errors": 0, "input_tokens": 692443, "output_tokens": 519096} in 3.638 h
+Shard 5/5 · DONE agent_tier3: {"calls": 131, "invalid": 0, "infra_errors": 0, "input_tokens": 515402, "output_tokens": 419231} in 2.918 h

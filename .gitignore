@@ -5,6 +5,10 @@ __pycache__/
 .ipynb_checkpoints/
 backend/data/app.db
 results/*/*.jsonl
+# raw rows of the runs behind the report are committed (results/README.md); per-shard parts stay local
+!results/qwen3-8b_final/*.jsonl
+!results/ollama_qwen3_pilot/*.jsonl
+results/*/parts/
 .env
 paper/_work/
 paper/report.html
