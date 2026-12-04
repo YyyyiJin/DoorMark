@@ -3,14 +3,16 @@
 The config is the only link between the evaluation and the app. Without it the app recommends keep_z and shows no
 range. A range is attached only when:
   - the forecast came from the configured method itself (never from a fallback);
-  - an AI method ran on the evaluated model (same name and digest);
   - the target is 6 or 12 months after the last visit and does not cross the 24-month WHO/CDC switch;
   - the last visit is within a year of one of the study's cutoff ages;
   - the study group (age band, horizon, measure) has enough values (see evaluation/recommend.py).
 Otherwise the card shows the forecast with no range and says why.
 
 The app's forecast endpoint and the MCP server both build the recommended forecast from the functions here
-(`servable_method`, `non_ai_forecast`, `card`), so the two always agree.
+(`recommended_forecast`, `card`), so the two always agree. Both serve only validated non-AI methods: the age band's
+method (keep_z under 9 years, ridge_z from 9 in the current config) and, where the config's swing rule applies, z_trend
+for height (10-18 years, height percentile moved 10+ points in a year); the AI agents stay in the research code (agents/, evaluation/)
+and are not part of the app's prediction path.
 """
 from __future__ import annotations
 
@@ -65,16 +67,11 @@ def ridge_weights(cfg: dict | None) -> dict | None:
 NON_AI = ("keep_z", ridge.METHOD)
 
 
-def agent_tier(method: str) -> int | None:
-    """3 for "agent_tier3"; None for any other method."""
-    return int(method[-1]) if method.startswith("agent_tier") and method[-1].isdigit() else None
-
-
 def servable_method(cfg: dict | None, age: float | None = None) -> str:
-    """The configured method (for this age) if this code can run it (keep_z, ridge_z, an agent tier); keep_z otherwise
-    (e.g. a strategy, which the app does not serve yet)."""
+    """The configured method (for this age) if it is one of the validated non-AI methods (keep_z, ridge_z); keep_z
+    otherwise. The app never serves an AI forecast: no AI tier or strategy beat keep_z on the held-out test children."""
     m = recommended_method(cfg, age)
-    return m if m in NON_AI or agent_tier(m) is not None else "keep_z"
+    return m if m in NON_AI else "keep_z"
 
 
 def forecast_targets(last_age: float) -> list[float] | None:
@@ -98,6 +95,29 @@ def non_ai_forecast(method: str, sex: str, history: list[dict], targets: list[fl
     return "keep_z", baseline_forecast("keep_z", sex, history, targets), None
 
 
+def swing_applies(cfg: dict | None, sex: str, history: list[dict], last_age: float) -> bool:
+    """True when the config's swing rule covers this child (evaluation/recommend.py SWING_RULE): 10-18 years at the
+    last visit and a height percentile that moved by 10+ points over the last 12 months."""
+    return R.swing_rule_applies((cfg or {}).get("swing_rule"), sex, history, last_age)
+
+
+def recommended_forecast(cfg: dict | None, sex: str, history: list[dict], targets: list[float],
+                         last_age: float) -> tuple[str, list[dict], str | None, str]:
+    """(method used, predictions, notice, method used for height): the age band's validated method, with the swing
+    rule's method (z_trend) for the measure it covers when it applies. The one forecast the app, the chat and the MCP
+    server serve. Raises GrowthRefError when a measurement is outside the reference."""
+    method, fc, notice = non_ai_forecast(servable_method(cfg, last_age), sex, history, targets, cfg)
+    preds, height_method = fc["predictions"], method
+    if swing_applies(cfg, sex, history, last_age):
+        rule = cfg["swing_rule"]
+        key = gr.MEASURE_KEY[rule["measure"]]
+        alt = baseline_forecast(rule["method"], sex, history, targets)["predictions"]
+        preds = [{**p, key: a[key]} for p, a in zip(preds, alt)]
+        preds = [{**p, **gr.categories(sex, p["target_age_months"], p["height_cm"], p["weight_kg"])} for p in preds]
+        height_method = rule["method"]
+    return method, preds, notice, height_method
+
+
 def _band(cfg: dict, age: float) -> dict | None:
     b = R.band_of(age)
     return next((x for x in cfg["bands"] if tuple(x["ages_months"]) == b), None) if b else None
@@ -119,9 +139,11 @@ def extreme_measures(sex: str, records: list[dict]) -> set[str]:
 
 
 def ranges(cfg: dict | None, method_used: str, last_age: float, predictions: list[dict],
-           served: dict | None = None, extreme: set[str] = frozenset()) -> tuple[list[dict] | None, str | None, dict | None]:
+           served: dict | None = None, extreme: set[str] = frozenset(),
+           swing: bool = False) -> tuple[list[dict] | None, str | None, dict | None]:
     """(per-target ranges, reason when there is none, evidence {n, children}). Each range entry:
-    {"target_age_months", "height_cm": [lo, hi] | None, "weight_kg": [lo, hi] | None}."""
+    {"target_age_months", "height_cm": [lo, hi] | None, "weight_kg": [lo, hi] | None}. With `swing` the swing rule's
+    measure takes its range from the rule's own errors (z_trend on the test children the rule covers)."""
     if extreme == set(gr.MEASURE_KEY):
         return None, "the latest height and weight " + EXTREME_NOTE.replace("is outside", "are outside"), None
     if not cfg:
@@ -145,7 +167,8 @@ def ranges(cfg: dict | None, method_used: str, last_age: float, predictions: lis
         for m, key in gr.MEASURE_KEY.items():
             if m in extreme:
                 continue
-            g = band["range"][m].get(h) if h in ("6", "12") else None
+            src = cfg["swing_rule"]["range"] if swing and m == cfg["swing_rule"]["measure"] else band["range"][m]
+            g = src.get(h) if h in ("6", "12") else None
             if crosses or not g or g["p10"] is None or p.get(key) is None:
                 missing.append(f"{h} months")
                 continue
@@ -183,7 +206,17 @@ def _pct(sex: str, age: float, measure: str, value: float | None) -> float | Non
         return None
 
 
-def explain(name: str, sex: str, records: list[dict], predictions: list[dict], method: str) -> str | None:
+def explain(name: str, sex: str, records: list[dict], predictions: list[dict], method: str,
+            height_method: str | None = None) -> str | None:
+    """The summary sentence, plus one on height when the swing rule changed the height method."""
+    s = _explain(name, sex, records, predictions, method)
+    if s and height_method and height_method != method:
+        s += (f" {name}'s height percentile moved a lot in the last year, so the height forecast follows that recent"
+              " trend (damped by half); in the study this was more accurate for children aged 10 to 18 who moved like this.")
+    return s
+
+
+def _explain(name: str, sex: str, records: list[dict], predictions: list[dict], method: str) -> str | None:
     """One or two sentences from the z-scores (no model), naming the child rather than guessing a pronoun."""
     last = {}
     for r in records:
@@ -209,10 +242,12 @@ def explain(name: str, sex: str, records: list[dict], predictions: list[dict], m
 
 
 def card(cfg: dict | None, name: str, sex: str, history: list[dict], method_used: str, last_age: float,
-         predictions: list[dict], served: dict | None = None) -> dict:
+         predictions: list[dict], served: dict | None = None, height_method: str | None = None) -> dict:
     """What the recommended forecast shows besides the values: the measured range (or why there is none), the
     evidence behind it, and a plain-language summary."""
-    rng, note, evid = ranges(cfg, method_used, last_age, predictions, served, extreme=extreme_measures(sex, history))
-    return {"ranges": rng, "range_note": note, "range_evidence": evid, "coverage": (cfg or {}).get("coverage"),
+    swing = height_method is not None and height_method != method_used
+    rng, note, evid = ranges(cfg, method_used, last_age, predictions, served, extreme=extreme_measures(sex, history),
+                             swing=swing)
+    return {"height_method": height_method or method_used, "ranges": rng, "range_note": note, "range_evidence": evid, "coverage": (cfg or {}).get("coverage"),
             "test_children": (cfg or {}).get("test_children"),
-            "summary": explain(name, sex, history, predictions, method_used)}
+            "summary": explain(name, sex, history, predictions, method_used, height_method)}

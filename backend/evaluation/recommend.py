@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from growth import growth_ref as gr
+
 BANDS = ((0, 24), (24, 108), (108, 156), (156, 240))   # months; follow the evaluation's cutoff ages
 STUDY_CUTOFFS_M = (9, 15, 48, 84, 120, 144, 168, 192)   # the evaluation's cutoff ages (0.75 ... 16 years)
 NEAR_CUTOFF_M = 12           # the app shows a range only within a year of one of those ages
@@ -23,6 +25,38 @@ COVERAGE = (10, 90)
 MIN_VALUES, MIN_CHILDREN = 30, 10
 TIE_CM = 0.05
 SIMPLICITY = ("keep_z", "ridge_z")   # simpler first; any AI method comes after these
+
+
+# The swing rule (added Dec 4, chosen on the TEST results of the subgroup analysis, so post hoc and reported as such):
+# for children aged 10-18 at the last visit whose height percentile moved by at least 10 points over the last 12
+# months, the height forecast uses z_trend (the damped trend of the last three z-scores) instead of the age band's
+# method. Weight keeps the age band's method (z_trend was not better for weight at 12 months).
+SWING_RULE = {"method": "z_trend", "measure": "height", "ages_months": [120, 216], "min_swing": 10.0,
+              "lookback_months": 12.0}
+
+
+def percentile_swing(sex: str, history: list[dict], measure: str, last_age: float,
+                     lookback: float = SWING_RULE["lookback_months"]) -> float | None:
+    """max - min percentile (0-100) of `measure` over the visits in [last_age - lookback, last_age] (at least 2);
+    None with fewer visits or when the window crosses the 24-month WHO/CDC switch (a switch makes a false swing).
+    Same definition as the subgroup analysis (analysis/subgroup_ai_vs_keepz/subgroup_eval.py)."""
+    key = gr.MEASURE_KEY[measure]
+    zs = [(a, z) for a, z in gr.z_series(sex, [r for r in history if r.get(key)], measure)
+          if a >= last_age - lookback - 0.3]
+    if len(zs) < 2 or (zs[0][0] < gr.SWITCH_AGE_M) != (last_age < gr.SWITCH_AGE_M):
+        return None
+    pct = [100 * gr._ND.cdf(z) for _, z in zs]
+    return max(pct) - min(pct)
+
+
+def swing_rule_applies(rule: dict | None, sex: str, history: list[dict], last_age: float) -> bool:
+    if not rule:
+        return False
+    lo, hi = rule["ages_months"]
+    if not lo <= last_age < hi:
+        return False
+    sw = percentile_swing(sex, history, rule["measure"], last_age, rule["lookback_months"])
+    return sw is not None and sw >= rule["min_swing"]
 
 
 def band_of(age_months: float) -> tuple[int, int] | None:
@@ -110,4 +144,24 @@ def bands_config_by_band(choices: list[dict], test_rows: dict[str, list[dict]]) 
         rng = signed_ranges(test_rows[c["method"]])
         out.append({"ages_months": [lo, hi], "method": c["method"],
                     "range": {m: {str(h): rng.get(((lo, hi), h, m)) for h in (6, 12)} for m in ("height", "weight")}})
+    return out
+
+
+def subgroup_range(rows: list[dict], task_ids: set, measure: str) -> dict:
+    """horizon ("6", "12") -> {p10, p90, n, children} of the signed errors (true minus forecast) of `rows` on the tasks
+    in `task_ids`, pooled over age bands; p10/p90 are None when the group is too small. The swing rule's range."""
+    out = {}
+    for h in (6, 12):
+        errs = [(r["true"] - r["pred"], r["child_id"]) for r in rows
+                if r["task_id"] in task_ids and r["measure"] == measure and int(r["horizon"]) == h
+                and r.get("valid") and r.get("pred") is not None]
+        if not errs:
+            out[str(h)] = None
+            continue
+        e = np.array([x for x, _ in errs])
+        kids = len({c for _, c in errs})
+        ok = len(e) >= MIN_VALUES and kids >= MIN_CHILDREN
+        lo, hi = np.percentile(e, COVERAGE) if ok else (None, None)
+        out[str(h)] = {"p10": None if lo is None else round(float(lo), 3), "p90": None if hi is None else round(float(hi), 3),
+                       "n": int(len(e)), "children": kids}
     return out

@@ -88,8 +88,8 @@ You can look up and change this account's data only through the tools. Rules:
 - You cannot delete children or measurements; tell the user to use the delete buttons in the app.
 - After a change, confirm in one short sentence what was saved. Percentiles come from the tools (WHO under 2 years,
   CDC from 2 years); do not compute them yourself.
-- get_forecast returns the app's recommended forecast with its likely range, the same as the forecast card; other
-  methods, including the AI versions, are in the app's Research view. Forecasts and percentiles are information, not a diagnosis: suggest a doctor for worries.
+- get_forecast returns the app's forecast (the validated method) with its likely range, the same as the forecast card.
+  It is the only forecast: never estimate, adjust or extrapolate future height or weight yourself. Forecasts and percentiles are information, not a diagnosis: suggest a doctor for worries.
 - Reply in the user's language, briefly, in plain text (no Markdown tables)."""
 
 

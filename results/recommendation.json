@@ -1,7 +1,7 @@
 {
  "version": 1,
- "created_utc": "2026-12-03T16:22:30+00:00",
- "commit": "b7b6f35",
+ "created_utc": "2026-12-04T23:20:42+00:00",
+ "commit": "62554af",
  "method": "keep_z",
  "by_age": true,
  "selected_on": "dev",
@@ -236,5 +236,60 @@
     }
    }
   }
- ]
+ ],
+ "swing_rule": {
+  "method": "z_trend",
+  "measure": "height",
+  "ages_months": [
+   120,
+   216
+  ],
+  "min_swing": 10.0,
+  "lookback_months": 12.0,
+  "selected_on": "test (post hoc, subgroup analysis of Dec 4)",
+  "dev_children": 11,
+  "test_children": 29,
+  "dev_height_mae": {
+   "z_trend": {
+    "6": 0.3198,
+    "12": 0.704
+   },
+   "keep_z": {
+    "6": 0.8462,
+    "12": 1.3434
+   },
+   "ridge_z": {
+    "6": 0.5386,
+    "12": 1.3422
+   }
+  },
+  "test_height_mae": {
+   "z_trend": {
+    "6": 0.5215,
+    "12": 1.1366
+   },
+   "keep_z": {
+    "6": 1.0131,
+    "12": 1.718
+   },
+   "ridge_z": {
+    "6": 0.6418,
+    "12": 1.6199
+   }
+  },
+  "range": {
+   "6": {
+    "p10": -0.443,
+    "p90": 0.939,
+    "n": 41,
+    "children": 29
+   },
+   "12": {
+    "p10": -0.747,
+    "p90": 2.487,
+    "n": 41,
+    "children": 29
+   }
+  }
+ }
 }

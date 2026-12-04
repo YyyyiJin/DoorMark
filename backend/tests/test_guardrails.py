@@ -92,8 +92,7 @@ def test_extreme_confirmed_measurement_returns_a_forecast_validation_error(tmp_p
         saved = client.post(f"{url}/records", json={"date": "2024-02-01", "height_cm": 45, "confirm": True})
         assert saved.status_code == 200
 
-        for method in ("recommended", "keep_z", "agent"):
-            response = client.post(f"{url}/forecast", json={"method": method})
-            assert response.status_code == 422
-            assert "outside the supported forecast range" in response.json()["detail"]
+        response = client.post(f"{url}/forecast", json={})
+        assert response.status_code == 422
+        assert "outside the supported forecast range" in response.json()["detail"]
         assert client.get(f"{url}/records").json()[-1]["height_cm"] == 45
