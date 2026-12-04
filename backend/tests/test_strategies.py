@@ -257,3 +257,61 @@ def test_pct_neutral_differs_from_pct_retry_only_in_the_puberty_text():
     assert agent.system_prompt == PCT_NEUTRAL_PROMPT and "pubertal spurt)" not in agent.system_prompt
     assert "expected timing of the pubertal spurt" in PCT_PROMPT and "not a reason to move up" in PCT_NEUTRAL_PROMPT
     assert StrategyAgent(None, r).system_prompt == PCT_PROMPT
+
+
+# ---------------------------------------------------------------- triage: judge the line first, then move only if off it
+HIST3 = [{"age_months": 24, "height_cm": 86.0, "weight_kg": 12.0}] + HIST
+
+
+def _triage_turn(height_follows, weight_follows, changes, targets=(54, 60)):
+    preds = [{"target_age_months": t, "height_z_change": changes[0], "weight_z_change": changes[1]} for t in targets]
+    return Turn(calls=[ToolCall("submit_triage_forecast", {
+        "height_follows_line": height_follows, "weight_follows_line": weight_follows, "evidence": "",
+        "predictions": preds, "explanation": "x"})])
+
+
+def test_triage_uses_keep_z_for_a_measure_on_its_line():
+    be = ForcingBackend([_triage_turn(True, True, (0.4, -0.3))])   # changes given anyway: ignored
+    agent = StrategyAgent(be, STRATEGIES["triage"])
+    r = agent.forecast("female", HIST3, [54, 60])
+    assert r.valid, r.error
+    keep = baseline_forecast("keep_z", "female", HIST3, [54, 60])["predictions"]
+    for p, q in zip(r.predictions, keep):
+        assert abs(p["height_cm"] - q["height_cm"]) < 1e-9 and abs(p["weight_kg"] - q["weight_kg"]) < 1e-9
+    assert r.extra["follows_line"] == {"height": True, "weight": True} and r.extra["z_changes"] == [0.0] * 4
+    assert set(r.extra["rule_follows_line"]) == {"height", "weight"}
+    assert "submit_triage_forecast" in be.tool_names and "value_from_zscore" not in be.tool_names
+    prompt = agent.user_prompt("female", HIST3, [54, 60], "English")
+    assert "Z-scores at each visit" in prompt and "z per year" in prompt
+
+
+def test_triage_moves_only_the_measure_off_its_line_and_caps_it():
+    from growth import growth_ref as gr
+    be = ForcingBackend([_triage_turn(False, True, (0.9, 0.4), targets=(60,))])
+    r = StrategyAgent(be, STRATEGIES["triage"]).forecast("female", HIST3, [60])
+    assert r.valid and r.extra["clipped"] == 1 and r.extra["z_changes"] == [PCT_CAP, 0.0]
+    z_now = current_z("female", HIST3, "height")[1]
+    assert abs(gr.compute_zscore("female", 60, "height", r.predictions[0]["height_cm"])["z"] - (z_now + PCT_CAP)) < 1e-3
+    keep = baseline_forecast("keep_z", "female", HIST3, [60])["predictions"][0]
+    assert abs(r.predictions[0]["weight_kg"] - keep["weight_kg"]) < 1e-9
+
+
+def test_triage_needs_a_judgement_for_each_measure_with_history():
+    bad = _triage_turn(None, True, (0.0, 0.0))
+    be = ForcingBackend([bad, _triage_turn(True, True, (0.0, 0.0))])
+    r = StrategyAgent(be, STRATEGIES["triage"]).forecast("female", HIST3, [54, 60])
+    assert r.valid and r.extra["resubmits"] == 1 and "no height_follows_line" in r.extra["resubmit_errors"][0]
+    weight_only = [{"age_months": 48, "height_cm": None, "weight_kg": 16.4}]   # no height: null is the right answer
+    r = StrategyAgent(ForcingBackend([_triage_turn(None, True, (0.0, 0.0))]), STRATEGIES["triage"]).forecast(
+        "female", weight_only, [54, 60])
+    assert r.valid and r.extra["follows_line"] == {"height": None, "weight": True}
+    assert r.predictions[0]["height_cm"] is None and r.extra["rule_follows_line"]["weight"] is None   # one visit
+
+
+def test_regularity_rule():
+    from agents.strategies import RULE_SLOPE, regularity, rule_follows_line
+    assert regularity("female", HIST, "height") is None and rule_follows_line("female", HIST, "height") is None
+    slope, jump = regularity("female", HIST3, "height")
+    assert 0 < slope <= RULE_SLOPE and jump < 0.3 and rule_follows_line("female", HIST3, "height") is True
+    drifting = HIST3 + [{"age_months": 60, "height_cm": 116.0, "weight_kg": 18.0}]   # well above her line
+    assert rule_follows_line("female", drifting, "height") is False

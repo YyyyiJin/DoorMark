@@ -15,7 +15,7 @@ The measurements (`true`, Study B's `value`) are from the Berkeley Growth Study,
 | `qwen3-8b_final/` | **The test run behind the report**: tiers 0-3 and `pct_retry` (Study A), the controls, Study B | test, 102 children | 13 MB |
 | `ollama_qwen3_pilot/` | Dev pilot: baselines and tiers 0-3; tier 2 was chosen here | dev, 10 children, 77 tasks | 1 MB |
 | `qwen3-8b_dev/screen/` | Strategy screen, round 1: `recipe`, `anchor`, `pct_bounded` (8 tasks), `pct` (24 tasks) | dev | small |
-| `qwen3-8b_dev/gate/` | `pct_retry` and `pct_neutral` on the 24-task screen (`scripts/gate.py`) | dev | small |
+| `qwen3-8b_dev/gate/` | `pct_retry`, `pct_neutral`, `pct_forced` and `triage` on the 24-task screen (`scripts/gate.py`) | dev | small |
 | `qwen3-8b_dev/stage2/` | Second dev check (`scripts/dev_check.py`): `pct_retry` on all 264 dev tasks, `pct_neutral` on the 187 tasks of the 24 non-pilot children | dev | 1 MB |
 | `qwen3-8b_dev/calc/` | Study B on 112 dev items, tiers 0-1 | dev | small |
 | `gate/`, `*.json` at this level | Summaries computed from the files above (gate baselines, dev checks, the app's method choice) | – | small |
@@ -144,5 +144,8 @@ reusing the score columns.
   as a check, fills failures with keep-percentile.
 * **`strat_pct_retry` is exploratory**: it failed the second dev check, which ran after its test run had started.
 * **Run records with 0 calls** in `run_config.json` are resumed invocations that found the work already done.
-* **Not included:** the strategy screen's round 2 on the M1 Max (`sc3`, `qwen3:32b`) and `pct_forced`, whose
-  raw rows were not copied back (`gate/pct_forced.json` keeps the summary), and partial shards replaced by full ones.
+* **`pct_forced` and `triage`** ran on a Windows laptop (RTX 4060; Ollama 0.40.19 and 0.40.21, same model ID). The
+  `commit` in their `_info.json` is the base commit: both ran from uncommitted changes, committed afterwards on
+  `feat/forced-answer` and `feat/triage-strategy`. `triage` was stopped after 14 tasks (low memory) and resumed.
+* **Not included:** the strategy screen's round 2 on the M1 Max (`sc3`, `qwen3:32b`), and partial shards replaced
+  by full ones.

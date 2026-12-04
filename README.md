@@ -39,7 +39,8 @@ backend/
                        `submit_forecast` tool)
     chat.py            chat assistant on the same loop; its tools call the app's own API (add / look up data)
     tools.py           tool schemas the agent can call, grouped into ablation tiers 0-3
-    strategies.py      forecast strategies (recipe, anchor, pct, pct_bounded, pct_retry, pct_neutral, pct_forced) and self-consistency
+    strategies.py      forecast strategies (recipe, anchor, pct, pct_bounded, pct_retry, pct_neutral, pct_forced, triage) and
+                       self-consistency
     percentile_agent.py  Study B agent: one measurement in, z-score and percentile out (tiers 0-1)
     error_codes.py     error conventions (infrastructure errors vs invalid outputs)
     providers/         the one tool-use loop both agents run on (loop.py) and the Claude / Gemini / Ollama

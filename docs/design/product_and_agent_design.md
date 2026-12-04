@@ -91,6 +91,17 @@ The numbers and the per-band methods above are placeholders, not results; for De
 more with the answer's JSON schema enforced by Ollama, every target age a required key. It also has to pass the dev
 screen before it is used.
 
+**Judge the line first (`triage`, Dec 3, after the test results; exploratory).** On test the agent moved 56-97% of
+targets off the child's percentile line, although about two thirds of the histories are regular (drift at most 0.3 z
+per year, no jump over 0.3 z), where keep_z is best (0.70 cm height MAE on test). `triage` therefore asks first, for
+height and weight separately, whether the child follows their own line; code shows the z-score at every visit, so the
+judgement never rests on the model's arithmetic. A measure on its line is forecast by keep_z, whatever change the
+model gives; only for a measure off its line does the model's change count, capped at ±0.5 z. The agent's judgement
+and the code rule's are both logged (`follows_line`, `rule_follows_line`), so it can be checked whether the model finds
+the irregular children. The upside is limited: on the irregular third, extrapolating the drift is worse than keep_z
+(1.84 vs 1.51 cm on test) and the best existing method, ridge_z, gains 0.08 cm; the expected benefit is avoiding the
+losses on regular children.
+
 **Latency.** A local AI forecast takes 1.5-3 minutes. A non-AI recommendation (keep\_z, ridge\_z) shows instantly; AI methods in the research view keep today's "working..." progress line. If an AI method becomes the default, the card shows keep\_z first and swaps in the AI line when it arrives.
 
 ## Guardrails from Study B

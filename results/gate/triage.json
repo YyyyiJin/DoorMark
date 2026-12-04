@@ -1,0 +1,14 @@
+{
+ "method": "strat_triage",
+ "tasks": 24,
+ "of": 24,
+ "invalid_forecasts": 0,
+ "values": 78,
+ "valid_values": 78,
+ "height_mae": 1.4859,
+ "height_mae_filled": 1.4859,
+ "weight_mae": 0.9841,
+ "weight_mae_filled": 0.9841,
+ "big_move_share": 0.0897,
+ "median_seconds": 102.5
+}
