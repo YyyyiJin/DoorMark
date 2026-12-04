@@ -1,0 +1,40 @@
+{
+ "sources": [
+  "results/qwen3-8b_final/parts/calc"
+ ],
+ "into": "results/qwen3-8b_final/calc.jsonl",
+ "tasks": "test",
+ "files": [
+  "calc_tier0.jsonl",
+  "calc_tier1.jsonl"
+ ],
+ "methods": [
+  "calc_tier0",
+  "calc_tier1"
+ ],
+ "rows": 602,
+ "forecasts": 602,
+ "log_entries": 602,
+ "dropped": {
+  "infra": 0,
+  "recomputed_baselines": 0,
+  "exact_duplicates": 0
+ },
+ "coverage": {
+  "calc_tier0": {
+   "tasks": 301,
+   "expected": 301,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  },
+  "calc_tier1": {
+   "tasks": 301,
+   "expected": 301,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  }
+ },
+ "problems": []
+}

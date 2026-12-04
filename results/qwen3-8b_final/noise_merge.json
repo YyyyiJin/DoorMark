@@ -1,0 +1,31 @@
+{
+ "sources": [
+  "results/qwen3-8b_final/parts/noise"
+ ],
+ "into": "results/qwen3-8b_final/noise.jsonl",
+ "tasks": "control",
+ "files": [
+  "agent_tier2.jsonl"
+ ],
+ "methods": [
+  "agent_tier2"
+ ],
+ "rows": 758,
+ "forecasts": 234,
+ "log_entries": 234,
+ "dropped": {
+  "infra": 0,
+  "recomputed_baselines": 0,
+  "exact_duplicates": 0
+ },
+ "coverage": {
+  "agent_tier2": {
+   "tasks": 234,
+   "expected": 234,
+   "missing": [],
+   "n_missing": 0,
+   "n_outside_set": 0
+  }
+ },
+ "problems": []
+}

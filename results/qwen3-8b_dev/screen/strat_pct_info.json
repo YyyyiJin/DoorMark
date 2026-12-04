@@ -1,0 +1,20 @@
+{
+  "method": "strat_pct",
+  "tasks": "screen",
+  "shard": "1/1",
+  "n_tasks": 24,
+  "provider": "ollama",
+  "model": "qwen3:8b",
+  "sc": 1,
+  "workers": 1,
+  "commit": "68c957d",
+  "finished_utc": "2026-11-30T03:10:21+00:00",
+  "hours": 0.493,
+  "stats": {
+    "calls": 16,
+    "invalid": 3,
+    "infra_errors": 0,
+    "input_tokens": 25855,
+    "output_tokens": 31222
+  }
+}

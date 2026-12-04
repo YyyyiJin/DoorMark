@@ -1,0 +1,5 @@
+ollama: ollama version is 0.40.19
+qwen3:8b     500a1f067a9f    5.2 GB    3 days ago    
+chip: Apple M1 Max
+parallel: 2
+ef28bd0 Merge pull request #39 from YyyyiJin/docs/after-test-results
