@@ -19,8 +19,20 @@ percentile exactly, and how often it is confidently wrong on inputs with a catch
 years (Study B, the calculator audit).
 
 **Model.** Every reported agent result uses `qwen3:8b` through Ollama (model ID `500a1f067a9f`), thinking on, one
-repetition per task; confidence intervals come from resampling children. The app's default forecast is the method
-the evaluation selects (`results/recommendation.json`), shown with its measured error range.
+repetition per task; confidence intervals come from resampling children. The app does **not** forecast with the AI
+agent: no AI tier or strategy beat the simple baselines on the held-out test children, so the app serves only the
+validated non-AI method (`results/recommendation.json`), shown with its measured error range.
+
+**The app's forecast method.** One forecast per child, no method menu:
+
+| Child at the last visit | Height | Weight | How it was chosen |
+|---|---|---|---|
+| under 9 years | `keep_z` (stay on the same percentile) | `keep_z` | dev rule fixed before the test run, applied per age band |
+| 9 years and over | `ridge_z` (ridge model on recent percentile changes) | `ridge_z` | same rule; using age bands at all was decided after seeing the test results |
+| 10-18 years **and** height percentile moved 10+ points in the last 12 months | `z_trend` (recent trend of the last 3 z-scores, damped by half) | `ridge_z` | post hoc, from the test subgroup analysis: test height MAE 0.52 / 1.14 cm at 6 / 12 months vs `keep_z` 1.01 / 1.72 and `ridge_z` 0.64 / 1.62 (29 children); the same direction on the 11 dev children it covers |
+
+The AI agents (tiers 0-3, strategies) remain in the research code and the Accuracy page, not in the app's forecast.
+The chat assistant uses a model only to talk; its `get_forecast` tool returns the same forecast as the card.
 
 ## Layout
 
@@ -46,14 +58,14 @@ backend/
                        backends (anthropic_backend.py, gemini_backend.py, ollama_backend.py)
   web/                 the app server's parts: storage.py (SQLite), accounts.py (log-in, sessions),
                        api.py (children, measurements, forecasts), chat_api.py (chat tools),
-                       recommendation.py (the recommended forecast, shared with the MCP server)
+                       recommendation.py (the app's one forecast, shared with the chat and MCP server)
   evaluation/
     tasks.py           builds hidden-future forecasting tasks from Berkeley data, dev/test split, noise and
                        shuffled-history controls
     task_sets.py       named task sets (quick, screen, pilot, dev, test, crossing, control) and sharding by child
     stat_baseline.py   ridge_z: fits the ridge regression on dev children and scores it
     calc_items.py, calc_scoring.py   Study B items with an exact answer key, and their scoring
-    recommend.py       the app's method selection rule (dev only) and measured error ranges (test)
+    recommend.py       the app's method selection rule (dev only), the swing rule (post hoc) and measured error ranges (test)
     runner.py          runs baselines / agent tiers, appends rows to JSONL (resumable)
     metrics.py         MAE, z-score MAE, bias, hit rates, invalid rate, paired child-bootstrap CIs,
                        classification accuracy, tool-usage stats
@@ -116,7 +128,7 @@ hashes in `backend/data/app.db`, which is gitignored). Each account sees only it
 they stay saved across log-outs and restarts. Children entered before accounts existed go to the first account created.
 Click "load demo data" to load two children from the Berkeley data, or add your own.
 Open **✦ Assistant** in the top bar to add data or ask questions by chat ("Leo was 102 cm and 16.5 kg today"); it needs
-a model (API key or Ollama). Without an API key the app falls back to the keep-percentile baseline and says so. On a phone on the same network,
+a model (API key or Ollama). Forecasts need no model or API key. On a phone on the same network,
 start with `--host 0.0.0.0` and open the computer's IP address; "Add to Home Screen" installs it like an app.
 
 ### Run the evaluation
@@ -160,7 +172,7 @@ python scripts/calc_report.py --run qwen3-8b_final                    # Study B 
 python scripts/fill_numbers.py --sheet                                 # every report number slot with its value
 python scripts/build_paper.py                                          # paper/report.pdf, slots filled by code
 
-python scripts/make_recommendation.py                                 # the app's method and error ranges
+python scripts/make_recommendation.py                                 # the app's method, swing rule and error ranges
 ```
 
 The crossing subset, the controls and the strategy run use the same two scripts with `--tasks crossing`,

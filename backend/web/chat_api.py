@@ -153,10 +153,8 @@ def _t_update_measurement(user, args):
             "input_schema": {"type": "object", "properties": {"child_id": _CID}, "required": ["child_id"],
                              "additionalProperties": False}})
 def _t_get_forecast(user, args):
-    r = _call(forecast, int(args["child_id"]), ForecastIn(method="recommended"), user=user)
-    if r["method"] not in ("keep_z", "ridge_z"):   # never wait minutes for an AI forecast inside a chat reply
-        r = _call(forecast, int(args["child_id"]), ForecastIn(method="keep_z"), user=user)
-    return {k: r.get(k) for k in ("method", "predictions", "ranges", "range_note", "summary")}
+    r = _call(forecast, int(args["child_id"]), ForecastIn(), user=user)
+    return {k: r.get(k) for k in ("method", "height_method", "predictions", "ranges", "range_note", "summary")}
 
 
 @chat_tool({"name": "compute_percentile", "description": "Percentile and z-score of a height or weight at an age "

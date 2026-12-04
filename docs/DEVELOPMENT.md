@@ -53,7 +53,6 @@ cp .env.example .env                                    # then put your API key 
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
 | `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
 | `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
-| `TINYTREND_APP_THINKING` | `off` | Extended thinking for the app's AI forecasts. Off is much faster. The evaluation is not affected (it keeps the agents' default, thinking on) | `api.py` |
 | `TINYTREND_CHAT_THINKING` | `off` | Extended thinking for the chat assistant | `chat.py` |
 | `TINYTREND_CHAT_EFFORT` | `low` | Claude effort for the chat assistant (lower = faster replies) | `chat.AnthropicChat` |
 | `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model; must support tool calling | `OllamaBackend` |
@@ -111,7 +110,7 @@ curl -s -c /tmp/c -H 'Content-Type: application/json' \
      -d '{"username":"devtest","password":"12345678"}' localhost:8000/api/auth/signup
 curl -s -b /tmp/c -X POST localhost:8000/api/demo
 curl -s -b /tmp/c -H 'Content-Type: application/json' \
-     -d '{"method":"keep_z"}' localhost:8000/api/children/1/forecast
+     -d '{}' localhost:8000/api/children/1/forecast   # the app's one forecast (the validated method)
 ```
 
 ### 3.2 API
@@ -169,8 +168,8 @@ backend/
     accounts.py       sign-up, log-in, sessions, account changes; current_user()
     api.py            children and measurement CRUD, forecasts, reference curves, accuracy, demo data
     chat_api.py       the chat assistant's tools (they call api.py's endpoint functions) and /api/chat
-    recommendation.py the recommended forecast (method, keep_z / ridge_z forecast, range, summary); api.py and
-                      mcp_server.py both build it from here
+    recommendation.py the app's one forecast (age band's method keep_z / ridge_z, the swing rule's z_trend for
+                      height, range, summary); api.py, chat_api.py and mcp_server.py all build it from here
   data_prep.py        downloads Berkeley and builds the LMS tables; data/ is not committed, run it once after cloning
   data/
     berkeley.csv      Berkeley Growth Study (136 children, 0-21 y)
@@ -226,7 +225,7 @@ docs/                 design doc, this guide, screenshots
 - `run_tool(name, args, tier)` rejects tools outside the tier and returns `(json_text, is_error)`; exceptions become a
   tool error (`{"error": ...}`, see section 5.8) for the model instead of crashing the loop. `run_allowed(name, args,
   allowed)` is the same with an explicit list: the agents pass the tools they offered, the MCP server its own list.
-- The app's front end offers agent tiers 0/1/2 (see `METHODS` in `frontend/app.js`); the API accepts 0-3.
+- The tiers are research only: the app serves no AI forecast (see 5.6).
 
 ### 5.3 agents/agent.py and agents/providers/: the agent loop
 
@@ -267,9 +266,8 @@ The provider classes below only build a backend; they share one interface,
 `reserve` extra slots that normal calls leave free. The app sets `reserve=2` at start-up and the chat calls with
 priority (`GeminiChat` builds its `GeminiBackend` with `priority=True`); the evaluation keeps `reserve=0`, so it gets the full rate.
 
-**Thinking.** `make_agent(..., thinking=False)` turns extended thinking off. The app does this for its forecasts
-(`TINYTREND_APP_THINKING`, default off); the evaluation runner and notebook keep the default (on), so results stay
-comparable with earlier runs.
+**Thinking.** `make_agent(..., thinking=False)` turns extended thinking off. The evaluation runner and notebook keep
+the default (on), so results stay comparable with earlier runs. (The app no longer runs forecast agents.)
 
 Loop rules (in `ToolAgent._run()`, `ForecastAgent.forecast()` and `run_tool_loop()`, the same for every provider):
 
@@ -295,7 +293,7 @@ provider can be used (for Ollama it actually probes `/api/tags`).
 | `z_trend` | extrapolate the linear z trend of the last 3 measurements, slope halved, z clipped to ±4 |
 
 When L < 0 an LMS curve has an upper bound on z of `1/(-L·S)`; extrapolations are capped at 95 % of it so they never
-become infinite (`growth_ref.forecast_value()`, shared with `ridge_z` and the pct strategies). The app uses `keep_z` when no model is available or the agent's answer is invalid.
+become infinite (`growth_ref.forecast_value()`, shared with `ridge_z` and the pct strategies). The app serves `keep_z` whenever the config is missing or names a method it cannot serve.
 
 `ridge_z` is split in two: `growth/ridge.py` predicts from weights, `evaluation/stat_baseline.py` fits them on the
 dev children. The app and the MCP server only predict, with the weights saved in `results/recommendation.json`
@@ -323,17 +321,17 @@ The schema is in [system_design.md](system_design.md#accounts-and-data-storage).
 
 - Plain HTML/CSS/JS with no bundler: edit and reload. Chart.js 4.4.1 is in `frontend/vendor/`.
 - All requests go through the `api()` helper at the top of `app.js`.
-- Opening a child first requests the `keep_z` baseline (no model needed, returns at once). AI versions are ticked in a
-  dropdown; each one sends its own request and adds a coloured dashed line.
-- Layout of the child view: header, then the chart panel with the controls (Height/Weight, "More forecasts"), a
-  status line, the **forecast cards**, and the chart below them; the measurement table comes last.
-- Progress: `state.forecasts[id].status` is `working` / `ok` / `failed`. `syncStatus()` shows it in each dropdown
-  row, on the menu button ("· working…") and in the status line (`#fc-status`); `tickElapsed()` updates the seconds.
-  Call `renderForecast()` after changing `state.forecasts`; it also refreshes these.
+- Opening a child requests the app's one forecast (`{"method": "recommended"}`, no model needed, returns at once):
+  the validated method from `results/recommendation.json` (the response's `method` is the age band's method and
+  `height_method` is `z_trend` when the swing rule applied). There is no method menu and no Research view: the AI tiers
+  and the other study methods are not offered as forecasts; their accuracy is on the Accuracy page.
+- Layout of the child view: header, then the chart panel (Height/Weight), the **forecast cards**, and the chart below
+  them; the measurement table comes last.
+- `state.forecasts.rec.status` is `working` / `ok` / `failed`; call `renderForecast()` after changing it.
 - Chat panel: `#chat` in `index.html`, code in the "chat assistant" section of `app.js` (see 5.7). After a reply
   that changed data, `afterChat()` reloads the child list and, if the open child changed, its records and chart.
-- To offer another method, add `{id, label, body: {method, tier}, color, agent}` to the `METHODS` array (`agent: true` for AI
-  versions; `menu: true` puts a non-AI method in the dropdown too).
+- To change which method the app serves, re-run `scripts/make_recommendation.py` (never edit app code); a new method
+  has to be added to `recommendation.NON_AI` and validated in the evaluation first.
 
 ### 5.7 agents/chat.py: the chat assistant
 
@@ -352,12 +350,12 @@ add children and measurements and ask questions in plain language, e.g. "Leo was
   functions directly (`create_child`, `add_record`, `update_record`, `forecast`, ...), so they get the same validation
   and per-account checks as the forms. `HTTPException` / validation errors are turned into an error result for the
   model, which can then ask the user. Tools: `list_children`, `get_measurements`, `add_child`, `update_child`,
-  `add_measurement`, `update_measurement`, `get_forecast` (keep-percentile baseline only, so it is instant),
+  `add_measurement`, `update_measurement`, `get_forecast` (the app's one forecast, the same as the card; instant),
   `compute_percentile`. There are deliberately **no delete tools**: deleting stays a button with a confirmation.
 - **Speed.** A simple request takes 2 model calls: the account's children (ids, birth dates, latest measurement)
   are put in the system prompt, so the model can save a measurement without looking them up first. Thinking is off
   by default (`TINYTREND_CHAT_THINKING`). With Gemini, chat calls have priority in the shared rate limiter, so a reply
-  does not wait behind AI forecasts that are running.
+  does not wait behind other model calls.
 - **Loop.** At most `chat.MAX_TURNS = 8` model calls per message, on the same `run_tool_loop()` and backends as the
   forecast agent (`ChatAgent`; `AnthropicChat` / `GeminiChat` / `OllamaChat` only build the backend), so the chat
   shares Gemini's rate limiter, retries and model switching. The system prompt gives today's date (for "today",

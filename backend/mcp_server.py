@@ -85,18 +85,16 @@ def _forecast(args: dict) -> dict:
     targets = rec.forecast_targets(last)
     if targets is None:
         raise ToolFailure("the forecast would go past 20 years, where the growth charts end")
-    # the app's recommended forecast (web/recommendation.py), except that the server runs no model: an AI method
-    # chosen by the config is answered with keep_z, which then carries no range, as on the card
+    # the app's recommended forecast (web/recommendation.py): the same validated method for this age, same range
     cfg = rec.load_config()
-    method = rec.servable_method(cfg)
     try:
-        method, fc, _ = rec.non_ai_forecast(method if method in rec.NON_AI else "keep_z", sex, recs, targets, cfg)
+        method, preds, _, height_method = rec.recommended_forecast(cfg, sex, recs, targets, last)
     except gr.GrowthRefError as e:
         raise ToolFailure(str(e))
-    card = rec.card(cfg, args.get("name") or "The child", sex, recs, method, last, fc["predictions"])
+    card = rec.card(cfg, args.get("name") or "The child", sex, recs, method, last, preds, height_method=height_method)
     shown = [{**p, **{k: round(p[k], nd) for k, nd in (("height_cm", 1), ("weight_kg", 2)) if p.get(k) is not None}}
-             for p in fc["predictions"]]   # a client shows these as they are: no 13-digit centimetres
-    return {"method": method, "predictions": shown,
+             for p in preds]   # a client shows these as they are: no 13-digit centimetres
+    return {"method": method, "height_method": height_method, "predictions": shown,
             **{k: card[k] for k in ("ranges", "range_note", "range_evidence", "summary")},
             "note": "Information, not a diagnosis; ranges describe past errors in the Berkeley Growth Study."}
 
