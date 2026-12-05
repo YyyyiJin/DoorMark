@@ -23,3 +23,5 @@ python scripts/build_paper.py                   # report.pdf (needs pandoc and C
 | Figure 2 `fig2_paired_vs_keepz.png` | `scripts/paper_results.py` |
 | Figure 3 `fig3_mae_by_age.png` | `scripts/paper_results.py` |
 | Figure 4 `fig4_controls.png` | `scripts/paper_results.py` |
+| Figure 5 `fig5_calc.png` | `scripts/calc_report.py` |
+| Figure 6 `fig6_subgroups_10-18y.png`, Table 6 `subgroup_tables.md` | `analysis/subgroups/` (exploratory, see its README) |

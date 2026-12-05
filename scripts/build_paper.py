@@ -43,6 +43,8 @@ def main():
     tables = re.sub(r"<!--.*?-->", "", tables, flags=re.S)
     if (P / "calc_tables.md").exists():   # Study B, from scripts/calc_report.py
         tables += "\n\n" + (P / "calc_tables.md").read_text(encoding="utf-8")
+    if (P / "subgroup_tables.md").exists():   # exploratory subgroups, from analysis/subgroups/report_tables.py
+        tables += "\n\n" + (P / "subgroup_tables.md").read_text(encoding="utf-8")
     md = md.replace("TABLES_PLACEHOLDER", tables)
     sys.path.insert(0, str(ROOT / "scripts"))
     from fill_numbers import fill, load   # {{slots}} -> numbers from the result files
