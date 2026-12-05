@@ -172,8 +172,9 @@ python scripts/calc_report.py --run qwen3-8b_final
 python scripts/fill_numbers.py --sheet
 ```
 
-To build the full research PDF, install Pandoc and Chrome or Chromium, then run
-`python scripts/build_paper.py`. Set `CHROME` to the executable path if the script cannot find it. See
+To build the PDFs, install Pandoc and Chrome or Chromium, then run `python scripts/build_project_report.py`
+(the two-page project report we submit, `paper/project_report.pdf`) and `python scripts/build_paper.py` (the full
+technical report). Set `CHROME` to the executable path if the script cannot find it. See
 [paper/README.md](paper/README.md) for the figure sources and subgroup analysis.
 
 To rerun model inference, start Ollama, run `ollama pull qwen3:8b`, and verify that `ollama list` shows model ID
@@ -260,14 +261,16 @@ whole notebook with it.
 
 ## Division of work
 
-From the commit history and the team plan; each member owns and presents their component.
+From the commit history and the merged pull requests; each member owns and presents their component.
 
-| Member | Built | Owns in the final weeks |
-| --- | --- | --- |
-| Yi Jin | The first app (accounts, charts, forecast cards, chat assistant), the evaluation notebook, the baselines and controls, the report draft and its figure script (Nov 10-18); the subgroup analysis by age and percentile swing (H4, `analysis/subgroups/`, Dec) | Study A analysis, the final report and its figures |
-| Lujia Yang | The shared tool-use loop, the error conventions, the module structure (growth, agents, web), removing the retrieval experiment, reviews and merges (Nov 18-22) | Product and engineering reviews, reproducibility checks |
-| JJ (Jie Li) | Forecast strategies, the ridge_z baseline, task sets, sharding and the merge step; the design documents; all agent runs on two Macs (dev pilot, strategy screen, Study A test run); Study B; data retrieval; the recommended forecast and error range in the app (Nov 29-Dec) | What helped the agent, Study B |
-| All | | Slides, two rehearsals, reviewing each other's pull requests |
+| Member | Contributions |
+| --- | --- |
+| Yi Jin | The first version of the app (accounts, WHO/CDC charts, forecast cards, chat assistant), the evaluation notebook, the baselines and controls, the first report draft and its figure script (Nov 10-18). In December: the subgroup analysis by age and percentile swing (H4, `analysis/subgroups/`), the app rule that serves only validated forecast methods (with z_trend for volatile teenagers), the Accuracy page's error state, the final slide deck |
+| Lujia Yang | The shared tool-use loop that every provider and both studies run on, the error conventions, the module structure (growth, agents, web), removing the retrieval experiment, Windows support (Nov 18-Dec 2). In December: the `pct_forced` strategy and its dev check, the single place that builds the app's recommended forecast, and the chat assistant's forecast explanations, reassurance, intent routing and server-side memory. Reviews and merges |
+| Jie Li (JJ) | The design documents that fixed the hypotheses before the test run; task sets, sharding and the merge step; all agent runs on two Macs (dev pilot, strategy screen, Study A test run); Study B and its app guardrails; the ridge_z baseline and the prompting strategies; the MCP server; data retrieval with checksums; the recommended forecast and error range in the app; offline tests; the raw-results release and the generated report numbers (Nov 29-Dec) |
+| All | Slides, rehearsals, reviewing each other's pull requests |
+
+The same statement is in the two-page project report (`paper/project_report.pdf`).
 
 ## Use of AI tools
 

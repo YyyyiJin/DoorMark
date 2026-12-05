@@ -1,5 +1,10 @@
 # Final report
 
+* `project_report.md` / `project_report.pdf` – **the report we submit**: the two pages the course rubric asks for
+  (Title, Team members, Contributions, Problem, Accomplishments, Significance, Next steps). Built by
+  `python scripts/build_project_report.py`, which fills the same number slots and fails past two pages.
+* The technical report below has the full method, controls, tables and figures; the project report points to it.
+
 * `report.md` – the report source (Question, Method, Controls, Results, Discussion; max 3 pages of text).
   Numbers are written as slots (`{{mae:agent_tier2:height:12}}`) that `scripts/build_paper.py` fills from
   `numbers.json` and `calc_numbers.json` (see `scripts/fill_numbers.py`); a slot with no number yet, and a sentence
@@ -15,6 +20,7 @@ python scripts/paper_results.py                 # baselines + controls on the te
 # after running notebooks/evaluation.ipynb with SPLIT="test", MAX_CHILDREN=None, REPS=3, RUN_NAME="<run>":
 python scripts/paper_results.py --run <run>     # adds the agent tiers to every table and figure
 python scripts/build_paper.py                   # report.pdf (needs pandoc and Chrome/Chromium), checks the page limit
+python scripts/build_project_report.py          # project_report.pdf, the two-page report; fails past two pages
 ```
 
 | Figure | Produced by |

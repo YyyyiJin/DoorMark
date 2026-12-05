@@ -199,6 +199,7 @@ scripts/
   make_notebook.py    generates notebooks/evaluation.ipynb
   paper_results.py    generates the report's tables, numbers and figures
   build_paper.py      report.md -> report.pdf
+  build_project_report.py  project_report.md -> project_report.pdf (the two-page report we submit)
 paper/                report sources and generated files (see paper/README.md)
 docs/                 design doc, this guide, screenshots
 ```
@@ -502,6 +503,7 @@ See [paper/README.md](../paper/README.md):
 python scripts/paper_results.py                 # baselines only (no key needed)
 python scripts/paper_results.py --run <run>     # adds the agent rows from results/<run>/
 python scripts/build_paper.py                   # needs pandoc and Chromium
+python scripts/build_project_report.py          # the two-page project report
 ```
 
 `paper/tables.md`, `paper/numbers.json` and `paper/figures/` are generated; do not edit them by hand.
