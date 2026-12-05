@@ -36,6 +36,13 @@ function fmtAge(m) {
   const t = Math.round(m), y = Math.floor(t / 12), mm = t - y * 12;
   return mm ? `${y} y ${mm} mo` : `${y} y`;
 }
+function fmtAgeTick(months) {
+  const age = Math.round(months);
+  const years = Math.floor(age / 12), rest = age % 12;
+  if (!years) return `${rest}m`;
+  return rest ? `${years}y${rest}m` : `${years}y`;
+}
+
 const DAYS_PER_MONTH = 30.4375;
 function ageToDate(months) {   // birth date + age, as a calendar date (UTC to avoid time-zone shifts)
   const d = new Date(`${state.kid.birth_date}T00:00:00Z`);
@@ -256,13 +263,13 @@ async function renderChart() {
   const draw = {};
   state.chartDraw = draw;
   const m = state.measure, key = KEY[m];
-  const pts = state.records.filter((r) => r[key] != null).map((r) => ({ x: r.age_months / 12, y: r[key] }));
+  const pts = state.records.filter((r) => r[key] != null).map((r) => ({ x: r.age_months, y: r[key] }));
   const lastAge = state.records.length ? state.records[state.records.length - 1].age_months : 24;
   const firstAge = state.records.length ? state.records[0].age_months : 0;
   const start = Math.max(0, firstAge - 3), end = Math.min(240, lastAge + 15);
   const ref = await api(`/api/reference?sex=${state.kid.sex}&measure=${m}&start=${start}&end=${end}`);
   if (state.childView !== view || state.chartDraw !== draw) return;
-  const line = (c) => ref.points.map((p) => ({ x: p.age_months / 12, y: p[c] }));
+  const line = (c) => ref.points.map((p) => ({ x: p.age_months, y: p[c] }));
 
   const ds = [
     { label: "P97", data: line("p97"), borderWidth: 0, pointRadius: 0, fill: "+1", backgroundColor: css("--band") },
@@ -275,10 +282,10 @@ async function renderChart() {
     for (const meth of METHODS) {
       const f = state.forecasts[meth.id];
       if (f?.status !== "ok") continue;
-      const fp = f.result.predictions.map((p) => ({ x: p.target_age_months / 12, y: p[key] })).filter((p) => p.y != null);
+      const fp = f.result.predictions.map((p) => ({ x: p.target_age_months, y: p[key] })).filter((p) => p.y != null);
       const rg = meth.rec ? (f.result.ranges || []).filter((r) => r[key]) : [];
       if (rg.length) {   // shaded "likely" band: upper edge filled down to the lower edge (the next dataset)
-        const edge = (j) => [pts[pts.length - 1], ...rg.map((r) => ({ x: r.target_age_months / 12, y: r[key][j] }))];
+        const edge = (j) => [pts[pts.length - 1], ...rg.map((r) => ({ x: r.target_age_months, y: r[key][j] }))];
         ds.push({ label: RANGE, data: edge(1), borderWidth: 0, pointRadius: 0, fill: "+1", backgroundColor: RANGE_FILL });
         ds.push({ label: RANGE_LOW, data: edge(0), borderWidth: 0, pointRadius: 0, fill: false });
         forecastLabels.push(RANGE);
@@ -295,8 +302,8 @@ async function renderChart() {
     responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
     interaction: { mode: "nearest", intersect: false },
     scales: {
-      x: { type: "linear", title: { display: true, text: "Age (years)", color: css("--muted") },
-           ticks: { color: css("--muted") }, grid: { color: css("--line") } },
+      x: { type: "linear", title: { display: true, text: "Age", color: css("--muted") },
+           ticks: { color: css("--muted"), precision: 0, callback: fmtAgeTick }, grid: { color: css("--line") } },
       y: { title: { display: true, text: `${m === "height" ? "Height" : "Weight"} (${UNIT[m]})`, color: css("--muted") },
            ticks: { color: css("--muted") }, grid: { color: css("--line") } },
     },
@@ -318,7 +325,7 @@ async function renderChart() {
           legend.chart.update();
         } },
       tooltip: { filter: (i) => !["P97", "P3", "P50", RANGE, RANGE_LOW].includes(i.dataset.label),
-        callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y.toFixed(1)} ${UNIT[m]} (${fmtAge(c.parsed.x * 12)})` } },
+        callbacks: { title: ([c]) => fmtAgeTick(c.parsed.x), label: (c) => `${c.dataset.label}: ${c.parsed.y.toFixed(1)} ${UNIT[m]} (${fmtAge(c.parsed.x)})` } },
     },
   };
   clearChart();
