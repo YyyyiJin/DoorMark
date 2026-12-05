@@ -14,7 +14,7 @@ from test_accounts import query_one
 def _fresh_app(tmp):
     os.environ["TINYTREND_DB"] = os.path.join(tmp, "app.db")
     try:
-        for m in ("app", "web", "web.storage", "web.accounts", "web.api", "web.chat_api"):   # storage reads TINYTREND_DB at import; drop the "web" package too, or "from web import storage" returns the old module
+        for m in ("app", "web", "web.storage", "web.accounts", "web.api", "web.chat_store", "web.chat_api"):   # storage reads TINYTREND_DB at import; drop the "web" package too, or "from web import storage" returns the old module
             sys.modules.pop(m, None)
         return importlib.import_module("app")
     finally:
@@ -31,6 +31,13 @@ def _next_step(n_done, last_result):
     return "Saved: 98.5 cm and 15.2 kg on 2023-06-01."
 
 
+INTENT = {"intents": ["record_data"]}   # what the fakes answer to the intent classifier
+
+
+def _is_classifier(names):
+    return "classify_intent" in names
+
+
 class FakeAnthropic:
     def __init__(self):
         self.calls = []
@@ -38,6 +45,9 @@ class FakeAnthropic:
 
     def create(self, **kw):
         self.calls.append(kw)
+        if _is_classifier({t["name"] for t in kw.get("tools", [])}):
+            return NS(content=[NS(type="tool_use", name="classify_intent", input=INTENT, id="c0")],
+                      stop_reason="tool_use", model=kw["model"])
         msgs = kw["messages"]
         n = sum(1 for m in msgs if m["role"] == "assistant" and isinstance(m["content"], list))
         last = json.loads(msgs[-1]["content"][0]["content"]) if n else None
@@ -51,6 +61,9 @@ class FakeAnthropic:
 class FakeOllamaHttp:
     def post(self, url, json=None):
         import json as js
+        if "format" in json:   # the intent classifier asks for constrained JSON
+            return NS(raise_for_status=lambda: None, json=lambda: {"message": {"role": "assistant",
+                                                                               "content": js.dumps(INTENT)}})
         msgs = json["messages"]
         tool_msgs = [m for m in msgs if m["role"] == "tool"]
         step = _next_step(len(tool_msgs), js.loads(tool_msgs[-1]["content"]) if tool_msgs else None)
@@ -63,7 +76,12 @@ class FakeOllamaHttp:
 class FakeGeminiModels:
     def generate_content(self, model, contents, config):
         from google.genai import types as T
-        assert "list_children" in {d.name for t in config.tools for d in t.function_declarations}
+        names = {d.name for t in config.tools or [] for d in t.function_declarations}
+        if _is_classifier(names):
+            fc = T.FunctionCall(name="classify_intent", args=INTENT)
+            content = T.Content(role="model", parts=[T.Part(function_call=fc)])
+            return NS(candidates=[NS(content=content)], function_calls=[fc], model_version=model)
+        assert "list_children" in names
         n = sum(1 for c in contents if c.role == "model" and any(p.function_call for p in c.parts))
         last = contents[-1].parts[0].function_response.response if n else None
         step = _next_step(n, last)
@@ -101,6 +119,7 @@ def test_chat_adds_measurement_on_every_provider():
             assert r.status_code == 200, (name, r.text)
             body = r.json()
             assert body["error"] is None, name
+            assert body["intents"] == ["record_data"], name
             assert body["reply"].startswith("Saved"), name
             assert body["changed_children"] == [kid["id"]]
             assert body["actions"][0]["title"] == "Measurement added"
@@ -162,7 +181,8 @@ def test_chat_prompt_lists_children_and_thinking_is_off():
         fake = FakeAnthropic()
         mod.chatmod.make_chat = lambda: chat.AnthropicChat(client=fake, thinking=False)
         c.post("/api/chat", json={"messages": [{"role": "user", "content": "add 98.5 cm"}]})
-        first = fake.calls[0]
+        first = fake.calls[1]   # calls[0] is the intent classifier
+        assert fake.calls[0]["tools"][0]["name"] == "classify_intent"
         assert f"id {kid['id']}: Emma, female, born 2020-01-01" in first["system"]
         assert "thinking" not in first
 

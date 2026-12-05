@@ -2,13 +2,17 @@
 
 The tools call the data API's endpoint functions (api.py), so a chat action goes through exactly the same validation
 and per-account checks as the web forms. They register themselves in chat.TOOLS when this module is imported.
+
+Memory (chat_store.py, agents/chat_memory.py): the server keeps the conversation. Each reply gets the summary of older
+messages, the recent ones word for word and the children's saved facts; after the reply, once 20 rounds are waiting,
+the older ones are folded into the summary in the background.
 """
 from __future__ import annotations
 
 from contextlib import closing
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from agents import chat as chatmod
@@ -17,8 +21,12 @@ from web.accounts import current_user
 from agents.agent import has_credentials
 from web.api import (ChildIn, ForecastIn, RecordIn, add_record, create_child, forecast, get_records, list_children,
                  no_model_message, update_child, update_record)
+from agents import chat_memory
 from agents.chat import ToolError, chat_tool
 from agents.error_codes import user_message
+from web import chat_store
+from web import growth_facts as facts
+from web import recommendation as rec
 from web import units
 from web.storage import child_records, db, owned_child, owned_record
 
@@ -83,7 +91,8 @@ def _t_list_children(user, args):
         for k in list_children(user=user):
             recs = child_records(con, k)
             out.append({**{x: k[x] for x in ("id", "name", "sex", "birth_date")}, "n_measurements": len(recs),
-                        "latest": recs[-1] if recs else None})
+                        "latest": recs[-1] if recs else None,
+                        "facts": [{x: f[x] for x in ("id", "kind", "text")} for f in chat_store.facts(con, k["id"])]})
     return {"children": out}
 
 
@@ -149,12 +158,69 @@ def _t_update_measurement(user, args):
 
 
 @chat_tool({"name": "get_forecast", "description": "The app's recommended forecast of height and weight 6 and 12 "
-            "months after the child's last measurement: the same numbers and likely ranges the forecast card shows.",
+            "months after the child's last measurement: the same numbers and likely ranges the forecast card shows, "
+            "and `why`: the reason for the method and the study evidence, the child's recent percentiles and what "
+            "the likely range means. Explain a forecast only from these facts.",
             "input_schema": {"type": "object", "properties": {"child_id": _CID}, "required": ["child_id"],
                              "additionalProperties": False}})
 def _t_get_forecast(user, args):
-    r = _call(forecast, int(args["child_id"]), ForecastIn(), user=user)
-    return {k: r.get(k) for k in ("method", "height_method", "predictions", "ranges", "range_note", "summary")}
+    cid = int(args["child_id"])
+    r = _call(forecast, cid, ForecastIn(), user=user)
+    out = {k: r.get(k) for k in ("method", "height_method", "predictions", "ranges", "range_note", "summary")}
+    with closing(db()) as con:
+        child = _call(owned_child, con, cid, user)
+        recs = child_records(con, child)
+    out["why"] = facts.forecast_why(rec.load_config(), child["name"], child["sex"], recs, r.get("method"),
+                                    r.get("height_method"))
+    return out
+
+
+@chat_tool({"name": "check_growth", "description": "Check a child's saved measurements for anything worth a "
+            "doctor's look, computed by the app: percentiles outside the 3rd-97th, a fall across two major "
+            "percentile lines within a year, the BMI category, and jumps that look like a measuring mistake. "
+            "level is routine, mention_at_checkup or see_doctor, with plain reasons. Call it before you reassure a "
+            "worried parent or say that growth looks fine.",
+            "input_schema": {"type": "object", "properties": {"child_id": _CID}, "required": ["child_id"],
+                             "additionalProperties": False}})
+def _t_check_growth(user, args):
+    with closing(db()) as con:
+        child = _call(owned_child, con, int(args["child_id"]), user)
+        recs = child_records(con, child)
+    return {"child": child["name"], **facts.growth_check(child["sex"], recs)}
+
+
+@chat_tool({"name": "save_child_fact", "description": "Remember a lasting fact about a child that matters for "
+            "growth, which the parent shared: parents' heights, premature birth or birth weight, a diagnosed "
+            "condition, a long-term medicine, what a doctor said, an ongoing worry. Saved facts are shown in full in "
+            "every later conversation. Not for measurements (use add_measurement).",
+            "input_schema": {"type": "object", "properties": {
+                "child_id": _CID, "kind": {"type": "string", "enum": list(chat_store.FACT_KINDS)},
+                "text": {"type": "string", "description": "Short, values as the parent gave them, "
+                         "e.g. 'mother 158 cm, father 172 cm'"}},
+                "required": ["child_id", "kind", "text"], "additionalProperties": False}})
+def _t_save_child_fact(user, args):
+    text = " ".join(str(args["text"]).split())[:300]
+    if not text or args["kind"] not in chat_store.FACT_KINDS:
+        raise ToolError("give a kind from the list and a non-empty text")
+    with closing(db()) as con, con:
+        child = _call(owned_child, con, int(args["child_id"]), user)
+        try:
+            f = chat_store.add_fact(con, child["id"], args["kind"], text)
+        except ValueError as e:
+            raise ToolError(str(e))
+    return {"saved": f, "_action": {"title": "Remembered", "detail": f"{child['name']} · {text}"}}
+
+
+@chat_tool({"name": "forget_child_fact", "description": "Delete a saved child fact (fact id from the children list) "
+            "that is wrong or that the parent asks you to forget.",
+            "input_schema": {"type": "object", "properties": {"fact_id": {"type": "integer"}},
+                             "required": ["fact_id"], "additionalProperties": False}})
+def _t_forget_child_fact(user, args):
+    with closing(db()) as con, con:
+        f = chat_store.delete_fact(con, int(args["fact_id"]), user["id"])
+    if not f:
+        raise ToolError("fact not found")
+    return {"forgotten": f["text"], "_action": {"title": "Forgotten", "detail": f["text"]}}
 
 
 @chat_tool({"name": "compute_percentile", "description": "Percentile and z-score of a height or weight at an age "
@@ -182,8 +248,30 @@ class ChatIn(BaseModel):
     child_id: int | None = None   # the child open in the UI, as context
 
 
+HISTORY_CAP = 2 * chat_memory.COMPRESS_AT_ROUNDS + 2   # if summaries keep failing, still send a bounded history
+
+
+def compress(uid: int, everything: bool = False) -> None:
+    """Fold the older messages into the summary (all of them with `everything`). Runs after the reply; a failed
+    summary leaves the messages as they are, to be tried again after the next reply."""
+    lock = chat_store.user_lock(uid)
+    if not lock.acquire(blocking=False):   # already compressing
+        return
+    try:
+        summary, msgs = chat_store.load(uid)
+        old = msgs if everything else chat_memory.split_for_compression(msgs)[0]
+        if not old or not has_credentials():
+            return
+        new = chatmod.make_chat().summarise(summary, [{"role": m["role"], "content": m["content"]} for m in old])
+        if new:
+            chat_store.save_summary(uid, new, old[-1]["id"])
+    finally:
+        lock.release()
+
+
 @router.post("/api/chat")
-def chat_endpoint(c: ChatIn, user=Depends(current_user)):
+def chat_endpoint(c: ChatIn, background: BackgroundTasks, user=Depends(current_user)):
+    """The server keeps the conversation: only the last message (the parent's new one) of `messages` is used."""
     if c.messages[-1].role != "user":
         raise HTTPException(422, "the last message must be from the user")
     if not has_credentials():
@@ -194,8 +282,29 @@ def chat_endpoint(c: ChatIn, user=Depends(current_user)):
             row = con.execute("SELECT id, name FROM children WHERE id = ? AND user_id = ?",
                               (c.child_id, user["id"])).fetchone()
             open_child = dict(row) if row else None
-    kids = _t_list_children(user, {})["children"]   # in the prompt, so the model rarely needs to look them up
-    res = chatmod.chat([m.model_dump() for m in c.messages[-20:]], user, open_child, children=kids)
+    kids = _t_list_children(user, {})["children"]   # in the prompt, with their facts, so the model rarely looks them up
+    text = c.messages[-1].content
+    summary, past = chat_store.load(user["id"])
+    history = [{"role": m["role"], "content": m["content"]} for m in past][-HISTORY_CAP:] + \
+        [{"role": "user", "content": text}]
+    res = chatmod.chat(history, user, open_child, children=kids, memory=summary)
+    if res.reply or res.actions:   # a failed reply is not remembered: the parent can simply send it again
+        chat_store.add_turn(user["id"], text, res.memo(), res.reply, res.actions)
+        background.add_task(compress, user["id"])
     return {"reply": res.reply, "memo": res.memo(), "actions": res.actions, "error": user_message(res.error),
             "changed_children": sorted({a["child_id"] for a in res.actions if a.get("child_id")}),
-            "served_model": res.served_model}
+            "served_model": res.served_model, "intents": res.intents}
+
+
+@router.get("/api/chat/history")
+def chat_history(user=Depends(current_user)):
+    """The messages the chat panel shows after a reload (since the last New conversation)."""
+    return {"messages": chat_store.shown(user["id"])}
+
+
+@router.post("/api/chat/new")
+def chat_new(background: BackgroundTasks, user=Depends(current_user)):
+    """New conversation: the panel starts empty and the model remembers the old one only through the summary."""
+    chat_store.new_conversation(user["id"])
+    background.add_task(compress, user["id"], True)
+    return {"ok": True}

@@ -103,8 +103,9 @@ class OllamaBackend(Backend):
         return Conversation(system, decls, [{"role": "system", "content": system}] + [dict(m) for m in history])
 
     def send(self, conv):
-        body = {"model": self.model, "messages": conv.messages, "tools": conv.tools, "stream": False,
-                "options": {"num_ctx": 16384}}
+        body = {"model": self.model, "messages": conv.messages, "stream": False, "options": {"num_ctx": 16384}}
+        if conv.tools:
+            body["tools"] = conv.tools
         force = conv.force
         if force:
             conv.messages.append({"role": "user", "content": force.note})

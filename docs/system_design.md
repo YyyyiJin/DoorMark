@@ -12,9 +12,9 @@ flowchart LR
   subgraph Server["backend/app.py (FastAPI)"]
     AUTH[accounts.py<br/>sign-up, log-in, sessions]
     API[api.py<br/>children / measurements / forecast /<br/>reference / accuracy / demo]
-    CHATAPI[chat_api.py<br/>/api/chat + chat tools]
+    CHATAPI[chat_api.py<br/>/api/chat + chat tools<br/>chat_store.py: memory]
   end
-  CHAT[chat.py<br/>chat assistant]
+  CHAT[chat.py<br/>chat assistant<br/>intents, prompts, memory]
   DB[(storage.py: SQLite<br/>backend/data/app.db)]
   AGENT[agent.py<br/>forecast agent]
   PROV[providers/<br/>run_tool_loop + backends]
@@ -55,9 +55,9 @@ flowchart LR
 | Component | File(s) | Role |
 |---|---|---|
 | Web UI | `frontend/index.html`, `app.js`, `style.css` | Login screen, child list, measurement table, forecast cards above the growth chart, accuracy page, chat assistant panel. No build step; installable as a PWA. |
-| App server | `backend/app.py` + `backend/web/` (`storage.py`, `accounts.py`, `api.py`, `chat_api.py`) | FastAPI. Serves the UI and a JSON API (one router per module). Stores accounts, children and measurements in SQLite (`storage.py`). |
+| App server | `backend/app.py` + `backend/web/` (`storage.py`, `accounts.py`, `api.py`, `chat_api.py`) | FastAPI. Serves the UI and a JSON API (one router per module). Stores accounts, children, measurements and the chat memory in SQLite (`storage.py`). |
 | Agent | `backend/agents/agent.py` | One forecast agent (`ForecastAgent`) that runs on any provider backend (Claude, Gemini, Ollama) from `backend/agents/providers/` through the shared `run_tool_loop()`, so prompts, tools, tiers, loop rules and output validation are the same by construction. The answer must come through the strict `submit_forecast` tool; anything else is an invalid output. |
-| Chat assistant | `backend/agents/chat.py` (+ chat tools in `chat_api.py`) | One chat agent (`ChatAgent`) on the same loop and backends that lets a parent add and look up data in plain language. Its tools call the app's own endpoint functions. See "Chat assistant" below. |
+| Chat assistant | `backend/agents/chat.py`, `chat_intents.py`, `chat_prompts.py`, `chat_memory.py` (+ chat tools in `chat_api.py`, memory tables in `web/chat_store.py`) | One chat agent (`ChatAgent`) on the same loop and backends that lets a parent add and look up data, ask why the forecast is what it is and talk about worries in plain language. Each message is first classified into intents that choose the prompt sections and tools; the server remembers the conversation (summary every 20 rounds, children's facts kept in full). Its tools call the app's own endpoint functions. See "Chat assistant" below. |
 | Growth tools | `backend/agents/tools.py` | Tool schemas for the agent, grouped into tiers 0-3 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
 | Growth maths | `backend/growth/growth_ref.py` | The only z-score implementation: LMS maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables from `backend/data/lms_tables.json`. Both the tools and the baselines call it. |
 | Baselines | `backend/growth/baselines.py` | `keep_z` (stay on the same percentile) and two variants. The app falls back to `keep_z` when no model is available or the agent's answer is invalid, and says so. |
@@ -134,17 +134,28 @@ their results are shown only on the Accuracy page.
 
 ## Chat assistant
 
-A side panel lets a parent add data and ask questions in plain language. It uses the same provider and keys as the
-forecast agent and adds no storage: the browser keeps the conversation and sends it with each message.
+A side panel (open by default on a wide screen) lets a parent add data, ask why the forecast is what it is, and
+talk about worries in plain language. It uses the same provider and keys as the forecast agent.
 
-1. The browser posts the conversation (last 20 messages are used) and the open child's id to `POST /api/chat`.
-2. `backend/agents/chat.py` runs the shared tool-use loop from `backend/agents/providers/` (at most 8 model calls). Its tools are registered in `chat_api.py` and call the
+1. The browser posts the parent's new message and the open child's id to `POST /api/chat`. The server keeps the
+   conversation per account: recent messages word for word, older ones as a summary (compressed every 20 rounds, in
+   the background), and the children's key facts (measurements and the facts the parent shared, such as parents'
+   heights or a diagnosis) in full in every prompt; facts are never compressed.
+2. Intent recognition (`chat_intents.py`): one short model call classifies the message (small talk, off-topic, app
+   help, recording data, growth status, a forecast question, a worried parent, health symptoms). The reply gets the
+   base prompt plus only those intents' instructions (`chat_prompts.py`); small talk, off-topic and app questions get
+   no tools. If the classification fails, the reply gets every instruction and tool.
+3. `backend/agents/chat.py` runs the shared tool-use loop from `backend/agents/providers/` (at most 8 model calls). Its tools are registered in `chat_api.py` and call the
    same endpoint functions as the web forms, so every chat action is validated and limited to the logged-in account
    exactly like the forms. There are no delete tools.
-3. The response holds the reply text and one action card per change (e.g. "Measurement added"); the browser shows the
+4. The response holds the reply text and one action card per change (e.g. "Measurement added"); the browser shows the
    cards and reloads the changed children, so the chart and table update at once.
-4. Speed: the account's children are in the system prompt, so saving a measurement takes 2 model calls; thinking is
+5. Explaining and reassuring: the numbers and judgements come from code (`web/growth_facts.py`: why the forecast
+   follows its method, and whether anything is worth a doctor's look); the model only puts them into words, starts a
+   worried parent's answer with their feeling, and never diagnoses.
+6. Speed: the account's children are in the system prompt, so saving a measurement takes 3 model calls (intent,
+   tool, reply); thinking is
    off (`TINYTREND_CHAT_THINKING`); with Gemini, chat calls may use the 2 per-minute slots the app keeps free in the
    shared rate limiter, so a reply does not wait behind running forecasts.
-5. New tools (for example retrieval over growth guidelines) are added with the `@chat_tool` decorator; see
+7. New tools (for example retrieval over growth guidelines) are added with the `@chat_tool` decorator; see
    `docs/DEVELOPMENT.md` section 5.7.

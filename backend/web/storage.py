@@ -38,6 +38,17 @@ def init_db() -> None:
         CREATE TABLE IF NOT EXISTS records (
             id INTEGER PRIMARY KEY, child_id INTEGER NOT NULL REFERENCES children(id) ON DELETE CASCADE,
             date TEXT NOT NULL, height_cm REAL, weight_kg REAL);
+        -- chat memory (web/chat_store.py): the messages, the summary of compressed ones, and the children's facts
+        CREATE TABLE IF NOT EXISTS chat_messages (
+            id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK (role IN ('user','assistant')), content TEXT NOT NULL, shown TEXT,
+            summarized INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT (datetime('now')));
+        CREATE TABLE IF NOT EXISTS chat_memory (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, summary TEXT NOT NULL DEFAULT '',
+            shown_from INTEGER NOT NULL DEFAULT 0, updated TEXT NOT NULL DEFAULT (datetime('now')));
+        CREATE TABLE IF NOT EXISTS child_facts (
+            id INTEGER PRIMARY KEY, child_id INTEGER NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL, text TEXT NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')));
         """)
         cols = {r["name"] for r in con.execute("PRAGMA table_info(children)")}
         if "user_id" not in cols:  # databases from before accounts existed

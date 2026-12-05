@@ -135,7 +135,9 @@ revealed).
 | GET | `/api/reference` | Percentile curves `?sex=&measure=height\|weight&start=&end=` (months) |
 | GET | `/api/accuracy` | Contents of `results/latest_summary.json`, for the app's Accuracy page |
 | POST | `/api/demo` | Add the two demo children |
-| POST | `/api/chat` | Chat assistant `{messages: [{role: user\|assistant, content}], child_id?}`; returns `{reply, memo, actions, changed_children, error, served_model}`; `error` is null or text for the user (`user_message()`, section 5.8). 503 if no model is available |
+| POST | `/api/chat` | Chat assistant `{messages: [{role: user, content}], child_id?}` (only the last message is used: the server keeps the conversation); returns `{reply, memo, actions, changed_children, error, served_model, intents}`; `error` is null or text for the user (`user_message()`, section 5.8). 503 if no model is available |
+| GET | `/api/chat/history` | The conversation the chat panel shows (since the last New conversation) |
+| POST | `/api/chat/new` | New conversation: the panel starts empty, the old conversation is kept as a summary |
 
 The forecast response has a `notice` field: when no model is available or the agent's answer is invalid, the server
 returns the `keep_z` baseline and explains why in `notice` ("Showing the keep-percentile baseline instead: ...", with
@@ -158,7 +160,10 @@ backend/
     ridge.py          ridge_z forecasts from saved weights (fitting is in evaluation/stat_baseline.py)
   agents/             the LLM agents
     agent.py          forecast agent (ForecastAgent + one thin class per provider), prompts, validation, provider selection
-    chat.py           chat assistant: tool registry, system prompt, ChatAgent on the shared loop
+    chat.py           chat assistant: tool registry, ChatAgent on the shared loop, chat() (one reply)
+    chat_intents.py   intent recognition: classifies the parent's message, decides whether the reply gets tools
+    chat_prompts.py   the system prompt: base + tool rules + one section per intent, the children's facts, the summary
+    chat_memory.py    memory, model side: when to compress, and the summary call
     tools.py          tool schemas for the agent, TIERS, the run_tool() executor, the submit_forecast output schema
     error_codes.py    error conventions: run error codes (infrastructure vs invalid output), tool error format
     providers/        loop.py: the one tool-use loop (run_tool_loop), Turn, Backend; anthropic_backend.py,
@@ -167,7 +172,9 @@ backend/
     storage.py        SQLite connection and schema; owned_child() / owned_record() / child_records()
     accounts.py       sign-up, log-in, sessions, account changes; current_user()
     api.py            children and measurement CRUD, forecasts, reference curves, accuracy, demo data
-    chat_api.py       the chat assistant's tools (they call api.py's endpoint functions) and /api/chat
+    chat_api.py       the chat assistant's tools (they call api.py's endpoint functions) and /api/chat*
+    chat_store.py     memory, storage side: chat messages, the summary, the children's facts
+    growth_facts.py   facts the chat explains and reassures with: forecast_why(), growth_check()
     recommendation.py the app's one forecast (age band's method keep_z / ridge_z, the swing rule's z_trend for
                       height, range, summary); api.py, chat_api.py and mcp_server.py all build it from here
   data_prep.py        downloads Berkeley and builds the LMS tables; data/ is not committed, run it once after cloning
@@ -339,20 +346,41 @@ A panel on the right of the app (the **✦ Assistant** button in the top bar; fu
 add children and measurements and ask questions in plain language, e.g. "Leo was 102 cm and 16.5 kg today" or
 "what are Mia's latest percentiles?".
 
-- **Request flow.** The browser keeps the conversation and sends it with each message to `POST /api/chat`, together
-  with the id of the child that is open. The server trims it to the last 20 messages, runs the tool-use loop on the
-  current provider (`chat.make_chat()`, same choice and keys as the forecast agent) and returns the reply text plus
-  `actions`: one card per change ("Measurement added", "Child updated", ...). The browser shows the cards above the
+- **Request flow.** The browser sends the parent's new message to `POST /api/chat`, together with the id of the
+  child that is open. The server adds the remembered conversation (see Memory), runs `chat.chat()` on the current
+  provider (`chat.make_chat()`, same choice and keys as the forecast agent) and returns the reply text plus
+  `actions`: one card per change ("Measurement added", "Remembered", ...). The browser shows the cards above the
   reply and reloads the children and measurements in `changed_children`, so the chart and table update at once.
-  The returned `memo` (reply + a `[Done: ...]` line) is what the browser sends back as the assistant turn later, so the
-  model remembers what it changed without the server storing conversations.
+  The assistant turn is stored as its `memo` (reply + a `[Done: ...]` line), so the model remembers what it changed.
+- **Intents** (`chat_intents.py`, `chat_prompts.py`). Before the reply, one short model call classifies the parent's
+  last message (with the 3 messages before it, so "yes" is read as the answer to the assistant's question) into at
+  most two intents: `small_talk`, `off_topic`, `app_help`, `record_data`, `growth_status`, `forecast_question`,
+  `worried`, `health_symptoms`. The answer is a `classify_intent` tool call (on Ollama: JSON constrained to the
+  schema). The reply's system prompt is the base (identity, children, summary, style, safety floor)
+  plus only those intents' sections, e.g. the reassurance playbook for `worried` or "never diagnose, see a doctor,
+  urgent signs: get care now" for `health_symptoms`. `small_talk`, `off_topic` and `app_help` get **no tools**, so
+  the model cannot wander into the child's data. If the classification fails, the reply gets every tool section and
+  every tool, as before intents existed. The intents are returned in the response (`intents`, null on failure).
+- **Memory** (`chat_memory.py`, `chat_store.py`). The server keeps the conversation per account in three parts:
+  1. recent messages (`chat_messages`, not yet summarized), sent to the model word for word;
+  2. a summary of older ones (`chat_memory.summary`): after a reply, once `COMPRESS_AT_ROUNDS = 20` rounds are
+     waiting, all but the last `KEEP_ROUNDS = 2` are folded into the summary by one model call, in the background
+     (after the response is sent). A failed summary leaves the messages, to be tried after the next reply;
+  3. the children's key facts, **never compressed**: measurements (their table) and the facts the parent shared
+     (`child_facts`: parents' heights, premature birth, a diagnosis, a long-term medicine, a doctor's advice, an
+     ongoing worry), saved with the `save_child_fact` tool and put into every prompt in full, so a summary can
+     neither lose nor distort them.
+  The New conversation button (`POST /api/chat/new`) empties the panel and folds everything into the summary; after
+  a reload the panel shows the conversation since then (`GET /api/chat/history`).
 - **Tools call the API.** The tools are registered in `chat_api.py` and call the endpoint
   functions directly (`create_child`, `add_record`, `update_record`, `forecast`, ...), so they get the same validation
   and per-account checks as the forms. `HTTPException` / validation errors are turned into an error result for the
   model, which can then ask the user. Tools: `list_children`, `get_measurements`, `add_child`, `update_child`,
-  `add_measurement`, `update_measurement`, `get_forecast` (the app's one forecast, the same as the card; instant),
-  `compute_percentile`. There are deliberately **no delete tools**: deleting stays a button with a confirmation.
-- **Speed.** A simple request takes 2 model calls: the account's children (ids, birth dates, latest measurement)
+  `add_measurement`, `update_measurement`, `get_forecast` (the app's one forecast, the same as the card, with `why`
+  facts that explain it), `check_growth` (whether anything is worth a doctor's look: `growth_facts.growth_check()`),
+  `save_child_fact` / `forget_child_fact`, `compute_percentile`. Numbers and judgements come from code
+  (`growth_facts.py`); the model only puts them into words. There are deliberately **no delete tools**: deleting stays a button with a confirmation.
+- **Speed.** A simple request takes 3 model calls (the intent, then the tool call and the reply): the account's children (ids, birth dates, latest measurement)
   are put in the system prompt, so the model can save a measurement without looking them up first. Thinking is off
   by default (`TINYTREND_CHAT_THINKING`). With Gemini, chat calls have priority in the shared rate limiter, so a reply
   does not wait behind other model calls.
@@ -497,7 +525,12 @@ cd backend && python -m pytest -q tests
   children and records (with `TINYTREND_DB` pointing at a temporary database).
 - `test_chat.py`: the chat loop on all three providers with scripted fakes (adds a measurement through the real
   API), account isolation and validation of the chat tools, log-in / no-model / bad-request answers of `/api/chat`,
-  and that the children are in the prompt with thinking off.
+  and that the children are in the prompt with thinking off. The fakes also answer the intent classifier.
+- `test_chat_memory.py`: intent parsing and fallback, the prompt and tools per intent (no tools for small talk),
+  the server-side memory (per account), compression after `COMPRESS_AT_ROUNDS` rounds with the facts kept in full,
+  a failed summary, New conversation, and the child-fact tools' account checks.
+- `test_growth_facts.py`: `forecast_why()` and `growth_check()` (routine / check-up / doctor, measuring mistakes, the
+  WHO/CDC switch) and the chat tools that return them.
 - `test_notebook.py`: executes the whole notebook with the fake client, then deletes its temporary results and restores
   `latest_summary.json`. It needs a Jupyter kernel named `python3` (`ipykernel` is in the requirements).
 

@@ -137,7 +137,8 @@ class GeminiBackend(Backend):
 
     def config_for(self, system: str, decls: list):
         T = self.types
-        config = T.GenerateContentConfig(system_instruction=system, tools=[T.Tool(function_declarations=decls)],
+        config = T.GenerateContentConfig(system_instruction=system,
+                                         tools=[T.Tool(function_declarations=decls)] if decls else None,   # none: text only
                                          automatic_function_calling=T.AutomaticFunctionCallingConfig(disable=True))
         if self._think:
             config = config.model_copy(update={"thinking_config": self._think[0]})   # None: the model's default

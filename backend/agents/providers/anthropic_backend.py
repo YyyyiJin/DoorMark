@@ -20,8 +20,10 @@ class AnthropicBackend(Backend):
         return Conversation(system, list(tools), [{"role": m["role"], "content": m["content"]} for m in history])
 
     def send(self, conv):
-        kwargs = dict(model=self.model, max_tokens=self.max_tokens, system=conv.system, tools=conv.tools,
+        kwargs = dict(model=self.model, max_tokens=self.max_tokens, system=conv.system,
                       messages=conv.messages, output_config={"effort": self.effort})
+        if conv.tools:   # a call without tools (chat small talk, summaries) sends none
+            kwargs["tools"] = conv.tools
         if self.thinking:
             kwargs["thinking"] = {"type": "adaptive"}
         if self.fallbacks:
