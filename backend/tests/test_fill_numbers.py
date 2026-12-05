@@ -96,3 +96,10 @@ def test_dev_check_rule(monkeypatch, tmp_path):
         monkeypatch.setattr(dev_check.P.M, "per_target", lambda df, e=err: rows(e))
         res = dev_check.check(tmp_path / "x.jsonl", "strat_x")
         assert res["passed"] is passed and abs(res["height"]["diff"] - (err - 1.0)) < 1e-6
+
+
+def test_every_slot_in_the_project_report_resolves_from_the_real_results():
+    md = (ROOT / "paper" / "project_report.md").read_text(encoding="utf-8")
+    assert len(SLOT.findall(md)) >= 15
+    out, missing = fill(md, *load())
+    assert missing == [] and "{{" not in out
