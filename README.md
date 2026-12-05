@@ -125,20 +125,20 @@ The agent can use three providers (`TINYTREND_PROVIDER`), with the same prompts,
 |---|---|---|---|
 | `gemini` | `GEMINI_API_KEY` from https://aistudio.google.com/apikey | `gemini-flash-latest` (`TINYTREND_GEMINI_MODEL`) | free tier works; at most `TINYTREND_GEMINI_RPM` requests per minute (default 8) and HTTP 429 is retried |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` (`TINYTREND_MODEL`, `TINYTREND_EFFORT`) | adaptive thinking, effort `medium` |
-| `ollama` | none | `qwen2.5:7b` (`TINYTREND_OLLAMA_MODEL`) | free, local, see below |
+| `ollama` | none | `qwen3:8b` (`TINYTREND_OLLAMA_MODEL`) | free, local, see below |
 
 If `TINYTREND_PROVIDER` is empty, the first provider with a key is used (Anthropic, then Gemini), otherwise Ollama.
 
 ### Free alternative: a local model through Ollama
 
 ```bash
-ollama pull qwen2.5:7b                 # ~5 GB; any Ollama model with tool calling works
+ollama pull qwen3:8b                   # ~5 GB, the model behind the report; any Ollama model with tool calling works
 export TINYTREND_PROVIDER=ollama       # app; in the notebook set PROVIDER = "ollama" in section 0
-export TINYTREND_OLLAMA_MODEL=qwen2.5:7b
+export TINYTREND_OLLAMA_MODEL=qwen3:8b
 ```
 
 Same prompts, tools, tiers and output validation as the Claude agent; only the model changes. Keep the Ollama app
-running (it listens on localhost:11434; override with `OLLAMA_HOST`). Local 7B models are slower and less reliable at
+running (it listens on localhost:11434; override with `OLLAMA_HOST`). Local 8B models are slower and less reliable at
 tool calling, so report the invalid output rate next to MAE, and name the model in any result.
 
 ### Run the evaluation
@@ -241,8 +241,8 @@ whole notebook with it.
   to the cutoff and forecasts the real follow-up visits about 6 and 12 months later (within ±1.2 months). Berkeley
   visits are quarterly to 2 y, yearly from 2 to 8 y, and half-yearly after, so ages 2-8 only have the 12-month horizon.
 * **References.** WHO under 24 months, CDC from 24 months. Tasks whose targets cross 24 months are a separate hard
-  subset: carrying a z-score across the switch alone gives about -1.3 cm bias in height.
-* **Methods.** Baselines `keep_z` (main), `keep_z_mean3`, `z_trend`; agent tiers 0 (no tools), 1 (`compute_zscore`,
+  subset: carrying a z-score across the switch alone gives about -1.4 cm bias in 6-month height.
+* **Methods.** Baselines `keep_z` (main), `keep_z_mean3`, `z_trend`, and the statistical baseline `ridge_z`; agent tiers 0 (no tools), 1 (`compute_zscore`,
   `value_from_zscore`), 2 (+ `get_reference_curve`), 3 (+ `check_growth_flags`). No tool returns a forecast, so the
   agent's own judgment is what is being measured. All four tiers are included in the final forecast MAE comparison.
 * **Metrics.** MAE (cm/kg), z-score MAE, bias, hit rates (≤1/2 cm, ≤0.5/1 kg, |Δz| ≤ 0.25), invalid output rate.

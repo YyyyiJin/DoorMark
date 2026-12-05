@@ -55,8 +55,8 @@ md("""
 https://aistudio.google.com/apikey). A free-tier key works but allows only a few requests per minute and a daily cap:
 the agent spaces its requests (`GEMINI_RPM`) and waits and retries on HTTP 429. If the daily quota runs out, the run
 stops with finished work saved; re-run the same cell the next day and it continues where it stopped.
-`PROVIDER = "ollama"` uses a free local model through Ollama (default `qwen2.5:7b`; install Ollama, run
-`ollama pull qwen2.5:7b`, keep the Ollama app running). Local models are slower and weaker at tool calling, so expect
+`PROVIDER = "ollama"` uses a free local model through Ollama (default `qwen3:8b`; install Ollama, run
+`ollama pull qwen3:8b`, keep the Ollama app running). Local models are slower and weaker at tool calling, so expect
 a higher invalid output rate. Use a different `RUN_NAME` per model so results do not mix.
 """)
 code("""
@@ -66,7 +66,7 @@ from pathlib import Path
 PROVIDER     = "gemini"            # "anthropic" (Claude), "gemini" (Google) or "ollama" (free, local)
 GEMINI_MODEL = "gemini-flash-latest"   # e.g. "gemini-2.5-flash", "gemini-2.5-pro"
 GEMINI_RPM   = 8                   # requests per minute; free tier: keep below your key's limit. Paid key: e.g. 60
-OLLAMA_MODEL = "qwen2.5:7b"        # any Ollama model that supports tool calling, e.g. "llama3.1:8b", "qwen2.5:14b"
+OLLAMA_MODEL = "qwen3:8b"        # any Ollama model that supports tool calling, e.g. "qwen2.5:7b", "llama3.1:8b"
 os.environ["TINYTREND_PROVIDER"] = PROVIDER
 os.environ["TINYTREND_OLLAMA_MODEL"] = OLLAMA_MODEL
 os.environ["TINYTREND_GEMINI_MODEL"] = GEMINI_MODEL
