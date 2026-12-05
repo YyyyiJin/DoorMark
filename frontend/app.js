@@ -413,7 +413,8 @@ const METHOD_NAME = { keep_z: "Keep percentile (baseline)", keep_z_mean3: "Mean 
 const BAND_NAME = (b) => b[0] === 0 ? "under 2 years" : b[1] >= 240 ? `${b[0] / 12} years and over` : `${b[0] / 12}–${b[1] / 12} years`;
 async function renderRecommendation() {
   const el = $("#acc-rec");
-  const r = await api("/api/recommendation").catch(() => ({ available: false }));
+  let r;
+  try { r = await api("/api/recommendation"); } catch (err) { el.innerHTML = loadError("the forecast method", err); return; }
   if (!r.available) { el.innerHTML = ""; return; }
   const maeText = (o) => Object.entries(o || {}).map(([m, v]) => `${METHOD_NAME[m] ?? m} ${v.toFixed(2)} cm`).join(", ");
   const mae = maeText(r.selection?.dev_height_mae_filled);
@@ -458,10 +459,20 @@ async function renderRecommendation() {
   el.innerHTML = html + `<h2 style="margin-top:20px">Every method compared</h2>`;
 }
 
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+// Say what failed instead of leaving the page blank (server stopped, or an error in the server's log).
+const loadError = (what, err) => `<p class="notice">Could not load ${what}: ${esc(err.message || String(err))}. Check that the
+  server is running (the terminal with uvicorn shows the error), then reload the page.</p>`;
+
 async function renderAccuracy() {
   const el = $("#acc-content");
-  renderRecommendation();
-  const d = await api("/api/accuracy");
+  renderRecommendation().catch((err) => { $("#acc-rec").innerHTML = loadError("the forecast method", err); });
+  let d;
+  try { d = await api("/api/accuracy"); } catch (err) { el.innerHTML = loadError("the accuracy results", err); return; }
+  try { renderAccuracyTables(el, d); } catch (err) { el.innerHTML = loadError("the accuracy results", err); console.error(err); }
+}
+
+function renderAccuracyTables(el, d) {
   if (!d.available) { el.innerHTML = `<p class="muted">No results yet. Run scripts/paper_results.py --app-summary results/latest_summary.json.</p>`; return; }
   const rows = d.summary;
   // colour by the paired comparison against keep_z (child-bootstrap CI of the error difference)
