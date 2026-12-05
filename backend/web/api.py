@@ -11,20 +11,13 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
-from agents import output_checks as OC
-from agents.agent import current_model, env_flag, has_credentials, make_agent, provider
-from agents.error_codes import user_message
-from agents.providers import ollama_digest
+from agents.agent import current_model, has_credentials, provider
 from growth import growth_ref as gr
 from web import recommendation as rec
 from web.accounts import current_user
 from web.storage import DAYS_PER_MONTH, age_months, child_records, db, owned_child, owned_record
 
 ROOT = Path(__file__).resolve().parents[2]
-# App forecasts run as they were evaluated: thinking on (Claude, Gemini; Ollama models use their own default, and
-# qwen3 thinks by default). TINYTREND_APP_THINKING=off makes them faster but unevaluated. Chat has its own setting.
-APP_THINKING = env_flag("TINYTREND_APP_THINKING", True)
-
 router = APIRouter()
 
 
@@ -47,15 +40,8 @@ def _require_value(r: RecordIn) -> None:
 
 
 class ForecastIn(BaseModel):
-    method: Literal["recommended", "agent", "keep_z", "ridge_z"] = "recommended"
-    tier: int = Field(default=2, ge=0, le=3)
-
-
-def provenance() -> dict:
-    """What actually produced an AI forecast: provider, model, model ID (digest) and thinking setting."""
-    p, model = provider(), current_model()
-    return {"provider": p, "model": model, "digest": ollama_digest(model) if p == "ollama" else None,
-            "thinking": "model default" if p == "ollama" else ("on" if APP_THINKING else "off")}
+    # the app serves one forecast, the validated recommended method; any other value is refused (422)
+    method: Literal["recommended"] = "recommended"
 
 
 @router.get("/api/status")
@@ -201,49 +187,14 @@ def no_model_message() -> str:
     return f"no model available for provider '{provider()}' (set an API key in .env, or start Ollama)"
 
 
-FALLBACK_NOTICE = "Showing the keep-percentile baseline instead: {reason}."
-
-
 OUT_OF_RANGE = "A measurement is outside the supported forecast range. Check the child's height and weight."
-
-
-def _baseline(method: str, sex: str, history: list[dict], targets: list[float],
-              cfg: dict | None) -> tuple[str, list[dict], str | None]:
-    """(method used, predictions, notice) for keep_z / ridge_z (web/recommendation.py); 422 when a measurement is
-    outside the reference."""
-    try:
-        used, fc, notice = rec.non_ai_forecast(method, sex, history, targets, cfg)
-    except gr.GrowthRefError as exc:
-        raise HTTPException(422, OUT_OF_RANGE) from exc
-    return used, fc["predictions"], notice
-
-
-def _agent(child, history: list[dict], targets: list[float], tier: int, research: bool) -> dict:
-    """The fields an AI forecast adds to the answer, or only a notice (and provenance) when there is none to show."""
-    if not has_credentials():
-        return {"notice": FALLBACK_NOTICE.format(reason=no_model_message())}
-    res = make_agent(tier=tier, use_fallbacks=True, thinking=APP_THINKING).forecast(child["sex"], history, targets, language="English")
-    out = {"provenance": {**provenance(), "served_model": res.served_model}}
-    if not res.valid:
-        out["notice"] = FALLBACK_NOTICE.format(reason=f"the agent did not return a valid forecast ({user_message(res.error)})")
-        return out
-    # code checks on the agent's answer (agents/output_checks.py): percentile claims in its explanation, and in the
-    # research view a cap on how far it moves the child off their line (the study's tiers stay uncapped, so the
-    # recommended forecast, if it is ever an agent, is served as it was measured)
-    preds, capped = res.predictions, None
-    if research:
-        preds, changes = OC.limit_moves(child["sex"], history, preds)
-        capped = {"limit_z": OC.MOVE_LIMIT_Z, "changes": changes}
-    out.update(method=f"agent_tier{tier}", predictions=preds, explanation=res.explanation, tool_calls=res.tool_calls,
-               served_model=res.served_model, move_limit=capped,
-               explanation_check=OC.explanation_report(res.explanation, child["sex"], history, res.predictions))
-    return out
 
 
 @router.post("/api/children/{cid}/forecast")
 def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
-    """One forecast at +6 and +12 months. method="recommended" runs the configured method and adds its measured
-    error range, a template explanation and the evidence; the other methods are the research view."""
+    """One forecast at +6 and +12 months with the recommended method (results/recommendation.json: the age band's
+    method, plus the swing rule for height; keep_z without the file), its measured error range, a template explanation and the evidence. This is the app's only forecast: the AI
+    tiers and the other study methods are not served (see web/recommendation.py)."""
     with closing(db()) as con:
         child = owned_child(con, cid, user)
         recs = child_records(con, child)
@@ -254,23 +205,14 @@ def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
     if targets is None:
         raise HTTPException(422, "forecast would go beyond 20 years")
     history = [{"age_months": r["age_months"], "height_cm": r["height_cm"], "weight_kg": r["weight_kg"]} for r in recs]
-    recommended = f.method == "recommended"
-    cfg = rec.load_config() if recommended or f.method == "ridge_z" else None   # ridge_z: the saved, evaluated weights
-    method = rec.servable_method(cfg, last_age) if recommended else f"agent_tier{f.tier}" if f.method == "agent" else f.method
-
-    out = {"method": "keep_z", "predictions": None, "explanation": None, "tool_calls": [], "served_model": None,
-           "provenance": None, "notice": None}
-    tier = rec.agent_tier(method)
-    if tier is None:
-        out["method"], out["predictions"], out["notice"] = _baseline(method, child["sex"], history, targets, cfg)
-    else:
-        out.update(_agent(child, history, targets, tier, research=f.method == "agent"))
-    if out["predictions"] is None:   # the agent gave none: the keep-percentile baseline, with the notice saying why
-        out["predictions"] = _baseline("keep_z", child["sex"], history, targets, cfg)[1]
-    if recommended:
-        out.update(recommended=True, **rec.card(cfg, child["name"], child["sex"], history, out["method"], last_age,
-                                                out["predictions"], out["provenance"]))
-    return out
+    cfg = rec.load_config()
+    try:
+        method, predictions, notice, height_method = rec.recommended_forecast(cfg, child["sex"], history, targets, last_age)
+    except gr.GrowthRefError as exc:
+        raise HTTPException(422, OUT_OF_RANGE) from exc
+    return {"method": method, "predictions": predictions, "notice": notice, "recommended": True,
+            **rec.card(cfg, child["name"], child["sex"], history, method, last_age, predictions,
+                       height_method=height_method)}
 
 
 @router.get("/api/reference")
@@ -291,7 +233,7 @@ def recommendation():
     if not cfg:
         return {"available": False}
     keys = ("method", "by_age", "selected_on", "ranges_from", "selection", "coverage", "min_values", "min_children",
-            "test_children", "bands", "model")
+            "test_children", "bands", "model", "swing_rule")
     return {"available": True, **{k: cfg.get(k) for k in keys}}
 
 

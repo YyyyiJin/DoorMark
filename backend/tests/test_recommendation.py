@@ -6,8 +6,7 @@ import tempfile
 import pytest
 from starlette.testclient import TestClient
 
-from agents.agent import AgentResult
-from agents.error_codes import NO_SUBMIT, run_error
+from growth.baselines import baseline_forecast
 from evaluation import recommend as R
 from evaluation import stat_baseline as SB
 from evaluation.task_sets import main_tasks
@@ -101,7 +100,7 @@ def test_template_explanation_names_the_child():
     assert "statistical model" in rec.explain("Ana", "female", recs, preds, "ridge_z")
 
 
-def test_forecast_endpoint_recommended_and_research_methods():
+def test_forecast_endpoint_serves_the_recommended_method():
     with tempfile.TemporaryDirectory() as tmp:
         cfg_path = os.path.join(tmp, "recommendation.json")
         mod = _fresh_app(tmp)
@@ -111,6 +110,9 @@ def test_forecast_endpoint_recommended_and_research_methods():
         for d, h, w in (("2022-01-01", 127.0, 25.0), ("2023-01-01", 133.0, 28.5), ("2024-01-01", 138.5, 32.0)):
             c.post(f"/api/children/{kid['id']}/records", json={"date": d, "height_cm": h, "weight_kg": w})
         url = f"/api/children/{kid['id']}/forecast"
+        hist = [{"age_months": rr["age_months"], "height_cm": rr["height_cm"], "weight_kg": rr["weight_kg"]}
+                for rr in c.get(f"/api/children/{kid['id']}/records").json()]
+        keep = baseline_forecast("keep_z", "female", hist, rec.forecast_targets(hist[-1]["age_months"]))["predictions"]
 
         os.environ["TINYTREND_RECOMMENDATION"] = os.path.join(tmp, "missing.json")
         try:
@@ -123,67 +125,50 @@ def test_forecast_endpoint_recommended_and_research_methods():
                 json.dump(CFG, f)
             os.environ["TINYTREND_RECOMMENDATION"] = cfg_path
             r = c.post(url, json={"method": "recommended"}).json()
-            keep = c.post(url, json={"method": "keep_z"}).json()
-            assert r["method"] == "keep_z" and r["predictions"] == keep["predictions"]
+            assert r["method"] == "keep_z" and r["predictions"] == keep
             h6 = r["ranges"][0]["height_cm"]
             assert h6 == [round(r["predictions"][0]["height_cm"] + 1.0, 2)] * 2
-            assert "ranges" not in keep   # research methods carry no range
 
             info = c.get("/api/recommendation").json()   # the Accuracy page's "why this method" section
             assert info["available"] and info["method"] == "keep_z" and len(info["bands"]) == 4
 
-            ridge = c.post(url, json={"method": "ridge_z"}).json()   # CFG saves no weights: the app does not fit any
-            assert ridge["method"] == "keep_z" and "no ridge_z weights" in ridge["notice"]
+            # a config naming ridge_z without saved weights: the app fits nothing, serves keep_z and says why
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({**CFG, "method": "ridge_z"}, f)
+            ridge = c.post(url, json={}).json()
+            assert ridge["method"] == "keep_z" and "no ridge_z weights" in ridge["notice"] and ridge["ranges"] is None
 
             weights = SB.fit_all(main_tasks("dev"))
             with open(cfg_path, "w", encoding="utf-8") as f:
-                json.dump({**CFG, "ridge": {"feature_version": SB.FEATURE_VERSION, "weights": weights}}, f)
-            ridge = c.post(url, json={"method": "ridge_z"}).json()   # the saved weights, as evaluated
+                json.dump({**CFG, "method": "ridge_z", "ridge": {"feature_version": SB.FEATURE_VERSION, "weights": weights}}, f)
+            ridge = c.post(url, json={}).json()   # the saved weights, as evaluated
             assert ridge["method"] == "ridge_z" and ridge["notice"] is None
-            hist = [{"age_months": rr["age_months"], "height_cm": rr["height_cm"], "weight_kg": rr["weight_kg"]}
-                    for rr in c.get(f"/api/children/{kid['id']}/records").json()]
             assert ridge["predictions"] == SB.predict(weights, "female", hist, [p["target_age_months"] for p in
                                                                                  ridge["predictions"]])["predictions"]
-            assert ridge["predictions"][0]["height_cm"] != keep["predictions"][0]["height_cm"]
+            assert ridge["predictions"][0]["height_cm"] != keep[0]["height_cm"]
         finally:
             os.environ.pop("TINYTREND_RECOMMENDATION", None)
 
 
-@pytest.mark.parametrize("model_available", [False, True])
-def test_recommended_agent_fallback_has_no_agent_error_range(tmp_path, monkeypatch, model_available):
+@pytest.mark.parametrize("method", ["agent_tier2", "strat_pct_retry"])
+def test_a_config_naming_an_ai_method_is_served_as_keep_z_without_a_model(tmp_path, monkeypatch, method):
+    """The app serves only validated non-AI methods: even a config that names an AI method never runs the agent."""
     mod = _fresh_app(tmp_path)
     config = tmp_path / "recommendation.json"
-    config.write_text(json.dumps({**CFG, "method": "agent_tier2"}), encoding="utf-8")
+    config.write_text(json.dumps({**CFG, "method": method, "model": {"name": "qwen3:8b", "digest": "500a1f067a9f"}}),
+                      encoding="utf-8")
     monkeypatch.setenv("TINYTREND_RECOMMENDATION", str(config))
-    monkeypatch.setattr(mod.api, "has_credentials", lambda: model_available)
-
-    class InvalidAgent:
-        def forecast(self, *args, **kwargs):
-            return AgentResult(valid=False, error=run_error(NO_SUBMIT), served_model="fake")
-
-    def make_agent(**kwargs):
-        assert model_available, "An unavailable model should not be called"
-        return InvalidAgent()
-
-    monkeypatch.setattr(mod.api, "make_agent", make_agent)
-    monkeypatch.setattr(mod.api, "provenance", lambda: {"model": "fake"})
+    import agents.agent as agent_mod
+    monkeypatch.setattr(agent_mod, "make_agent", lambda **k: pytest.fail("the app must not run an AI forecast"))
+    assert rec.servable_method(json.loads(config.read_text())) == "keep_z"
     with TestClient(mod.app) as client:
         assert client.post("/api/auth/signup", json={"username": "ann", "password": "secret-pass"}).status_code == 200
-        created = client.post("/api/children", json={"name": "Emma", "sex": "female", "birth_date": "2014-01-01"})
-        assert created.status_code == 200
-        child = f"/api/children/{created.json()['id']}"
+        child = f"/api/children/{client.post('/api/children', json={'name': 'Emma', 'sex': 'female', 'birth_date': '2014-01-01'}).json()['id']}"
         assert client.post(f"{child}/records", json={"date": "2024-01-01", "height_cm": 138.5,
                                                     "weight_kg": 32.0}).status_code == 200
-        fallback = client.post(f"{child}/forecast", json={})
-        keep = client.post(f"{child}/forecast", json={"method": "keep_z"})
-
-    assert fallback.status_code == keep.status_code == 200
-    result = fallback.json()
-    assert result["method"] == "keep_z" and result["predictions"] == keep.json()["predictions"]
-    assert result["ranges"] is None
+        result = client.post(f"{child}/forecast", json={}).json()
+    assert result["method"] == "keep_z" and result["ranges"] is None
     assert "recommended method did not produce this forecast" in result["range_note"]
-    reason = "did not return a valid forecast" if model_available else "no model available"
-    assert reason in result["notice"]
 
 
 def _choice(rows_keep_bias: float, rows_ridge_bias: float, cutoff: float) -> dict:
@@ -227,9 +212,76 @@ def test_recommended_forecast_follows_the_age_band():
         os.environ["TINYTREND_RECOMMENDATION"] = cfg_path
         try:
             r = c.post(f"/api/children/{kid['id']}/forecast", json={"method": "recommended"}).json()
-            ridge = c.post(f"/api/children/{kid['id']}/forecast", json={"method": "ridge_z"}).json()
+            hist = [{"age_months": x["age_months"], "height_cm": x["height_cm"], "weight_kg": x["weight_kg"]}
+                    for x in c.get(f"/api/children/{kid['id']}/records").json()]
+            ridge = SB.predict(weights, "female", hist, [p["target_age_months"] for p in r["predictions"]])
             assert r["method"] == "ridge_z" and r["predictions"] == ridge["predictions"] and r["ranges"]   # 10 y: ridge
             assert "statistical model" in r["summary"]
             assert c.get("/api/recommendation").json()["by_age"] is True
         finally:
             os.environ.pop("TINYTREND_RECOMMENDATION", None)
+
+
+def _hist(sex, ages_z, weight_z=0.0):
+    """Records at the given (age in months, height z); weight stays on one percentile."""
+    from growth import growth_ref as gr
+    return [{"age_months": a, "height_cm": round(gr.value_from_zscore(sex, a, "height", z)["value"], 2),
+             "weight_kg": round(gr.value_from_zscore(sex, a, "weight", weight_z)["value"], 2)} for a, z in ages_z]
+
+
+def test_percentile_swing_and_where_the_swing_rule_applies():
+    rule = R.SWING_RULE
+    moving = _hist("female", [(132.0, -0.5), (138.0, 0.0), (144.0, 0.5)])   # 31st -> 69th percentile in a year
+    steady = _hist("female", [(132.0, 0.0), (138.0, 0.02), (144.0, 0.05)])
+    assert R.percentile_swing("female", moving, "height", 144.0) == pytest.approx(38.3, abs=0.2)
+    assert R.percentile_swing("female", steady, "height", 144.0) < 10
+    assert R.percentile_swing("female", moving[-1:], "height", 144.0) is None          # one visit: no swing
+    assert R.percentile_swing("female", _hist("female", [(20.0, -1), (26.0, 1)]), "height", 26.0) is None   # WHO->CDC
+    assert R.swing_rule_applies(rule, "female", moving, 144.0)
+    assert not R.swing_rule_applies(rule, "female", steady, 144.0)
+    young = _hist("female", [(96.0, -0.5), (102.0, 0.0), (108.0, 0.5)])                # 9 y: outside 10-18
+    assert not R.swing_rule_applies(rule, "female", young, 108.0) and not R.swing_rule_applies(None, "female", moving, 144.0)
+    assert R.subgroup_range(_rows(1.0), {f"{c}@{k}" for c in range(12) for k in range(3)}, "height")["6"]["p10"] == \
+        pytest.approx(1.0)
+
+
+def test_the_swing_rule_changes_only_the_height_forecast_and_its_range(tmp_path, monkeypatch):
+    weights = SB.fit_all(main_tasks("dev"))
+    bands = R.bands_config("keep_z", _rows(1.0, cutoff=144, horizon=6) + _rows(1.0, cutoff=144, horizon=12))
+    for b in bands:
+        b["method"] = "ridge_z" if b["ages_months"][0] >= 108 else "keep_z"
+    srange = {"6": {"p10": -0.5, "p90": 0.9, "n": 41, "children": 29}, "12": {"p10": -0.7, "p90": 2.5, "n": 41, "children": 29}}
+    cfg = {**CFG, "by_age": True, "bands": bands, "ridge": {"feature_version": SB.FEATURE_VERSION, "weights": weights},
+           "swing_rule": {**R.SWING_RULE, "range": srange}}
+    moving = _hist("female", [(132.0, -0.5), (138.0, 0.0), (144.0, 0.5)])
+    targets = rec.forecast_targets(144.0)
+    method, preds, notice, hm = rec.recommended_forecast(cfg, "female", moving, targets, 144.0)
+    ridge = SB.predict(weights, "female", moving, targets)["predictions"]
+    trend = baseline_forecast("z_trend", "female", moving, targets)["predictions"]
+    assert (method, hm, notice) == ("ridge_z", "z_trend", None)
+    assert [p["height_cm"] for p in preds] == [p["height_cm"] for p in trend]
+    assert [p["weight_kg"] for p in preds] == [p["weight_kg"] for p in ridge]
+    c = rec.card(cfg, "Ana", "female", moving, method, 144.0, preds, height_method=hm)
+    assert c["height_method"] == "z_trend" and "recent trend" in c["summary"]
+    assert c["ranges"][0]["height_cm"] == [round(preds[0]["height_cm"] - 0.5, 2), round(preds[0]["height_cm"] + 0.9, 2)]
+    # without the rule in the config, or for a steady child, the age band's method alone
+    assert rec.recommended_forecast({**cfg, "swing_rule": None}, "female", moving, targets, 144.0)[3] == "ridge_z"
+    steady = _hist("female", [(132.0, 0.0), (138.0, 0.02), (144.0, 0.05)])
+    m2, p2, _, hm2 = rec.recommended_forecast(cfg, "female", steady, targets, 144.0)
+    assert hm2 == m2 == "ridge_z" and p2 == SB.predict(weights, "female", steady, targets)["predictions"]
+
+    # the endpoint serves the same forecast
+    config = tmp_path / "recommendation.json"
+    config.write_text(json.dumps(cfg), encoding="utf-8")
+    monkeypatch.setenv("TINYTREND_RECOMMENDATION", str(config))
+    mod = _fresh_app(tmp_path)
+    with TestClient(mod.app) as client:
+        client.post("/api/auth/signup", json={"username": "ann", "password": "secret-pass"})
+        kid = client.post("/api/children", json={"name": "Ana", "sex": "female", "birth_date": "2012-01-01"}).json()
+        from datetime import date, timedelta
+        for r in moving:
+            d = date(2012, 1, 1) + timedelta(days=round(r["age_months"] * 30.4375))
+            assert client.post(f"/api/children/{kid['id']}/records", json={"date": d.isoformat(), "height_cm": r["height_cm"],
+                                                                            "weight_kg": r["weight_kg"], "confirm": True}).status_code == 200
+        out = client.post(f"/api/children/{kid['id']}/forecast", json={}).json()
+    assert out["method"] == "ridge_z" and out["height_method"] == "z_trend" and out["ranges"]

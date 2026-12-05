@@ -108,25 +108,29 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
 - `TINYTREND_PROVIDER` picks `gemini`, `anthropic` or `ollama`. If it is empty, Anthropic is used when it has a key,
   then Gemini when it has a key, otherwise Ollama (which counts as available only if its server answers).
 - At most `TINYTREND_GEMINI_RPM` Gemini requests go out in any minute (in the app, 2 of them kept for chat replies), and
-  requests are retried on HTTP 429/5xx with the server's suggested delay. The app runs its AI forecasts and the chat
-  without extended thinking for speed (`TINYTREND_APP_THINKING`, `TINYTREND_CHAT_THINKING`); the evaluation keeps
-  thinking on. In the evaluation, failures caused by the API or server are not scored; they are retried on the next
+  requests are retried on HTTP 429/5xx with the server's suggested delay. The app's only model use is the chat
+  assistant, run without extended thinking for speed (`TINYTREND_CHAT_THINKING`); the evaluation keeps thinking on. In the evaluation, failures caused by the API or server are not scored; they are retried on the next
   run, and a run stops after 5 in a row, keeping finished work.
 
 ## Forecast request flow
 
-1. When a child is opened, the browser requests the keep-percentile baseline forecast
-   (`POST /api/children/{id}/forecast`), which needs no model and returns at once. AI versions (agent at tool tiers
-   0, 1 and 2) are added from a dropdown: ticking one sends its own request and adds its coloured dashed line; earlier
-   lines stay. A line disappears only when it is unticked or hidden by clicking its legend item. While a method is
-   running, its dropdown row, the menu button and a status line under the chart controls show "working…" with the
-   elapsed seconds, then ✓ or "failed". The forecast cards (6 and 12 months, one row per method) sit above the chart.
+The app serves **one forecast: the validated method** named in `results/recommendation.json` (written by
+`scripts/make_recommendation.py` from the study's results). No AI tier or strategy beat keep-percentile on the
+held-out test children, so the app never runs the AI agent for a forecast; the agents stay in the research code and
+their results are shown only on the Accuracy page.
+
+1. When a child is opened, the browser requests the forecast (`POST /api/children/{id}/forecast`, body `{}`), which
+   needs no model and returns at once. The forecast cards (6 and 12 months, with the "likely" range) sit above the
+   chart, and the chart shows the forecast as a dashed line with its range shaded. Any other `method` is refused (422).
 2. The server checks the session and that the child belongs to the account, loads its measurements, and sets the
    targets at last age + 6 and + 12 months. A target beyond 240 months returns 422.
-3. The agent (in the app: without extended thinking, `TINYTREND_APP_THINKING`) receives sex and history, may call the growth tools of its tier, and must answer through
-   `submit_forecast`. The answer is validated: one entry per target age, height 30-230 cm, weight 1-250 kg.
-4. If no model is available or the answer is invalid, the server answers with the keep-percentile baseline and a
-   notice saying so; the UI then shows that agent as failed, with the reason, instead of drawing a duplicate line.
+3. `web/recommendation.py` (`recommended_forecast`) picks the configured method for the child's age
+   (`servable_method`; only `keep_z` or `ridge_z` can be served, anything else becomes `keep_z`: keep_z under 9 years,
+   ridge_z from 9 in the current config). If the config's swing rule applies (10-18 years and a height percentile that
+   moved 10+ points over the last 12 months), the height values come from `z_trend` instead and the height range from
+   z_trend's own test errors on those children; this rule was chosen post hoc on test. It then computes the forecast and adds the measured error range, the
+   evidence behind it and a template explanation. Without the config file the app uses `keep_z` with no range and
+   says why. The MCP server's `forecast_growth` and the chat assistant's `get_forecast` return the same forecast.
 
 ## Chat assistant
 

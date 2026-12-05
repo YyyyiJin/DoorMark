@@ -89,19 +89,10 @@
               <button data-m="height" class="on">Height</button>
               <button data-m="weight">Weight</button>
             </div>
-            <div class="forecast-ctl">
-              <label class="research-toggle" title="Compare the recommendation with the other methods from the study">
-                <input type="checkbox" id="research-toggle"> Research view</label>
-              <details id="model-pick" class="model-pick hidden">
-                <summary>Compare methods</summary>
-                <div id="model-menu" class="model-menu"></div>
-              </details>
-            </div>
           </div>
-          <p id="fc-status" class="fc-status hidden"></p>
           <div id="forecast-box" class="forecast hidden"></div>
           <div class="chart-wrap"><canvas id="chart"></canvas></div>
-          <p class="legend muted">Solid line: measurements. Dashed line: the recommended 6 and 12 month forecast, with its likely range shaded; turn on Research view to compare other methods, including the AI versions. Click a legend item to hide or show its line. Shaded band: 3rd–97th percentile, WHO (0–2 years) / CDC (2 years and over).</p>
+          <p class="legend muted">Solid line: measurements. Dashed line: the 6 and 12 month forecast (the method the study validated as most accurate), with its likely range shaded. Click a legend item to hide or show its line. Shaded band: 3rd–97th percentile, WHO (0–2 years) / CDC (2 years and over).</p>
         </div>
 
         <div class="panel">

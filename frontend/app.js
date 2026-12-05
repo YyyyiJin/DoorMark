@@ -72,7 +72,7 @@ function showKid(on) {
   if (!on) {
     state.childView = null;
     resetRecordForm();
-    clearForecasts(true);
+    clearForecasts();
     clearChart();
   }
   $("#kid-detail").classList.toggle("hidden", !on);
@@ -85,7 +85,7 @@ async function selectKid(id) {
   state.childView = view;
   state.kid = state.kids.find((k) => k.id === id);
   state.records = [];
-  clearForecasts(true);
+  clearForecasts();
   clearChart();
   closeEditKid();
   document.querySelectorAll("#kid-list li").forEach((li) => li.classList.toggle("active", +li.dataset.id === id));
@@ -326,234 +326,82 @@ async function renderChart() {
 }
 
 // ------------------------------------------------------------ forecast
-// "rec" is the default: the method results/recommendation.json names, with its measured error range. The research
-// view adds the other methods (baselines and the AI tiers evaluated in the study) as extra lines.
+// The app shows one forecast: the method results/recommendation.json names for the child's age (keep percentile
+// under 9 y, ridge from 9 y; z_trend for height at 10-18 y when the height percentile moved 10+ points in a year;
+// keep percentile without the file), with its measured error range. The AI agents and the other study methods are
+// research results only (Accuracy page); the app never serves them as a forecast.
 const METHODS = [
-  { id: "rec", label: "Recommended forecast", body: { method: "recommended" }, color: "#d9822b", rec: true },
-  { id: "keep_z", label: "Keep percentile", body: { method: "keep_z", tier: 0 }, color: "#8c8c8c", research: true },
-  { id: "ridge_z", label: "Ridge on percentile trend", body: { method: "ridge_z", tier: 0 }, color: "#2e8b57", research: true },
-  { id: "agent0", label: "AI agent: no tools", body: { method: "agent", tier: 0 }, color: "#3b82c4", agent: true, research: true },
-  { id: "agent1", label: "AI agent: tier 1 tools", body: { method: "agent", tier: 1 }, color: "#8b5cc7", agent: true, research: true },
-  { id: "agent2", label: "AI agent: tier 2 tools", body: { method: "agent", tier: 2 }, color: "#b5651d", agent: true, research: true },
-  { id: "agent3", label: "AI agent: tier 3 tools", body: { method: "agent", tier: 3 }, color: "#c2417a", agent: true, research: true },
+  { id: "rec", label: "Forecast", body: { method: "recommended" }, color: "#d9822b", rec: true },
 ];
 const RANGE = "Likely range", RANGE_LOW = "Likely range (low)", RANGE_FILL = "rgba(217, 130, 43, 0.35)";
-const SHORT_NAME = { keep_z: "keep percentile", ridge_z: "percentile trend model", agent_tier0: "AI, no tools",
-  agent_tier1: "AI, tier 1", agent_tier2: "AI, tier 2", agent_tier3: "AI, tier 3" };
-state.forecasts = {};              // method id -> {status: "working" | "ok" | "failed", result?, error?, start}
+const SHORT_NAME = { keep_z: "keep percentile", ridge_z: "ridge model", z_trend: "recent percentile trend" };
+// the method line under the cards: one method, or the age band's method with z_trend for height (the swing rule)
+const methodName = (r) => r.height_method && r.height_method !== r.method
+  ? `height: ${SHORT_NAME[r.height_method] ?? r.height_method} · weight: ${SHORT_NAME[r.method] ?? r.method}`
+  : SHORT_NAME[r.method] ?? r.method;
+state.forecasts = {};              // method id -> {status: "working" | "ok" | "failed", result?, error?}
 state.hidden = new Set();          // legend items the user switched off
-state.selected = new Set(["rec"]); // methods shown: the recommendation always, others from the research view
-state.research = (() => { try { return localStorage.getItem("tt-research") === "1"; } catch { return false; } })();
 
-function clearForecasts(resetSelection = false) {
+function clearForecasts() {
   state.forecasts = {};
-  if (resetSelection) state.selected = new Set(["rec"]);
-  syncPicker();
   $("#forecast-box").classList.add("hidden");
 }
 
 async function runMethod(m) {
   if (!state.kid || !state.records.length) return;
   const token = {}, kidId = state.kid.id;
-  state.forecasts[m.id] = { status: "working", start: Date.now(), token };
+  state.forecasts[m.id] = { status: "working", token };
   renderForecast();
   let entry;
   try {
-    const r = await api(`/api/children/${kidId}/forecast`, { method: "POST", body: JSON.stringify(m.body) });
-    // a research method that cannot run (an agent without a model, ridge_z without saved weights) comes back as the
-    // baseline with a notice: show the reason, don't plot the baseline under its name
-    entry = m.research && m.id !== "keep_z" && r.method === "keep_z" ? { status: "failed", error: r.notice } : { status: "ok", result: r };
+    entry = { status: "ok", result: await api(`/api/children/${kidId}/forecast`, { method: "POST", body: JSON.stringify(m.body) }) };
   } catch (err) { entry = { status: "failed", error: err.message }; }
-  if (state.forecasts[m.id]?.token !== token) return;   // unticked, child changed, or re-run since
+  if (state.forecasts[m.id]?.token !== token) return;   // child changed, or re-run since
   state.forecasts[m.id] = entry;
   renderForecast(); renderChart();
 }
 
-function refreshForecasts() {   // (re)compute every selected method, e.g. after measurements change
-  METHODS.filter((m) => state.selected.has(m.id)).forEach(runMethod);
+function refreshForecasts() {   // (re)compute the forecast, e.g. after measurements change
+  METHODS.forEach(runMethod);
 }
-
-// dropdown with one checkbox per AI version; ticking runs it and adds its line, unticking removes it
-function buildPicker() {
-  const menu = $("#model-menu");
-  menu.innerHTML = METHODS.filter((m) => m.research).map((m) => `
-    <label class="pick"><input type="checkbox" value="${m.id}"><span class="dot" style="background:${m.color}"></span><span class="pick-label">${m.label}</span><span class="pick-status" data-s="${m.id}"></span></label>`).join("") +
-    `<p class="tools pick-note">${state.llm ? "Each AI version takes from 10 s to a few minutes." : "AI versions need a model: set an API key in .env, or start Ollama."}</p>`;
-  menu.querySelectorAll("input").forEach((box) => {
-    box.disabled = !state.llm && METHODS.find((x) => x.id === box.value).agent;
-    box.onchange = () => {
-      const m = METHODS.find((x) => x.id === box.value);
-      if (box.checked) {
-        state.selected.add(m.id);
-        state.hidden.delete(m.label);
-        runMethod(m);
-      } else {
-        state.selected.delete(m.id);
-        delete state.forecasts[m.id];
-        renderForecast(); renderChart();
-      }
-      syncPicker();
-    };
-  });
-  syncPicker();
-  const tog = $("#research-toggle");
-  tog.checked = state.research;
-  tog.onchange = () => {
-    state.research = tog.checked;
-    try { localStorage.setItem("tt-research", state.research ? "1" : "0"); } catch { /* private mode: not remembered */ }
-    if (!state.research) {   // leaving the research view removes its lines
-      METHODS.filter((m) => m.research).forEach((m) => { state.selected.delete(m.id); delete state.forecasts[m.id]; });
-      renderForecast(); renderChart();
-    }
-    syncPicker();
-  };
-}
-function syncPicker() {
-  $("#model-pick").classList.toggle("hidden", !state.research);
-  document.querySelectorAll("#model-menu input").forEach((b) => { b.checked = state.selected.has(b.value); });
-  syncStatus();
-}
-// Progress next to each ticked method in the dropdown and in a line above the chart, so a running or failed
-// forecast is visible without scrolling down to the forecast cards.
-function syncStatus() {
-  const txt = (f) => !f ? "" : f.status === "working" ? "working…" : f.status === "failed" ? "failed" : "✓";
-  document.querySelectorAll("#model-menu .pick-status").forEach((el) => {
-    const f = state.forecasts[el.dataset.s];
-    el.className = `pick-status ${f?.status ?? ""}`;
-    el.innerHTML = f?.status === "working" ? `working… <span class="elapsed" data-id="${el.dataset.s}"></span>` : txt(f);
-  });
-  const n = METHODS.filter((m) => m.research && state.selected.has(m.id)).length;
-  const running = METHODS.some((m) => m.agent && state.forecasts[m.id]?.status === "working");
-  $("#model-pick summary").textContent = (n ? `Compare methods (${n})` : "Compare methods") + (running ? " · working…" : "");
-  const line = $("#fc-status");
-  const busy = METHODS.filter((m) => state.forecasts[m.id]?.status === "working" && m.agent);
-  const failed = METHODS.filter((m) => state.forecasts[m.id]?.status === "failed");
-  const parts = busy.map((m) => `<span><span class="dot" style="background:${m.color}"></span>${m.label}: working… <span class="elapsed" data-id="${m.id}"></span></span>`)
-    .concat(failed.map((m) => `<span class="failed"><span class="dot" style="background:${m.color}"></span>${m.label}: failed, see the reason under Forecast</span>`));
-  line.innerHTML = parts.join("");
-  line.classList.toggle("hidden", !parts.length);
-  tickElapsed();
-}
-document.addEventListener("click", (e) => {   // close the dropdown when clicking elsewhere
-  const d = $("#model-pick");
-  if (d.open && !d.contains(e.target)) d.open = false;
-});
-function tickElapsed() {   // elapsed time next to each version still working, so a slow model does not look frozen
-  document.querySelectorAll(".elapsed").forEach((el) => {
-    const f = state.forecasts[el.dataset.id];
-    if (f?.start) el.textContent = `${Math.round((Date.now() - f.start) / 1000)} s`;
-  });
-}
-setInterval(tickElapsed, 1000);
-
-const CAT = { short: "short (<P3)", normal: "normal", tall: "tall (>P97)", underweight: "underweight", healthy: "healthy",
-  overweight: "overweight", obese: "obese", unknown: "–" };
 
 function renderForecast() {
-  syncStatus();
   const box = $("#forecast-box");
-  const rows = METHODS.filter((m) => state.forecasts[m.id]);
-  if (!rows.length) { box.classList.add("hidden"); return; }
+  const f = state.forecasts.rec;
+  if (!f) { box.classList.add("hidden"); return; }
   const lastAge = state.records[state.records.length - 1].age_months;
-  const cell = (m, i) => {
-    const f = state.forecasts[m.id];
-    if (f.status === "working") return `<td colspan="2" class="muted">${m.agent ? "AI working…" : "calculating…"} <span class="elapsed" data-id="${m.id}"></span></td>`;
-    if (f.status === "failed") return `<td colspan="2" class="muted">no forecast</td>`;
-    const p = f.result.predictions[i];   // ranges are on the single-method card and the chart, not in this table
-    return `<td class="num"><b style="color:${m.color}">${p.height_cm?.toFixed(1) ?? "–"}</b> cm</td>
-            <td class="num"><b style="color:${m.color}">${p.weight_kg?.toFixed(1) ?? "–"}</b> kg</td>`;
-  };
-  const name = (m) => {
-    const r = state.forecasts[m.id].result;
-    return m.rec && r ? `Recommended<span class="rng">${SHORT_NAME[r.method] ?? r.method}</span>` : m.label;
-  };
-  const solo = rows.length === 1 && rows[0].rec && state.forecasts.rec.status === "ok";   // the parent's default view
-  const soloBody = (i) => {
-    const r = state.forecasts.rec.result, p = r.predictions[i], rr = r.ranges?.[i];
+  const r = f.status === "ok" ? f.result : null;
+  const body = (i) => {
+    if (f.status === "working") return `<p class="muted">calculating…</p>`;
+    if (!r) return `<p class="muted">no forecast</p>`;
+    const p = r.predictions[i], rr = r.ranges?.[i];
     const one = (k, u, lab) => `<div class="one"><span class="one-lab">${lab}</span><b>${p[k]?.toFixed(1) ?? "–"}</b> ${u}${
       rr?.[k] ? `<span class="rng">likely ${rr[k][0].toFixed(1)}–${rr[k][1].toFixed(1)} ${u}</span>` : ""}</div>`;
     return `<div class="one-grid">${one("height_cm", "cm", "Height")}${one("weight_kg", "kg", "Weight")}</div>
-      <div class="pred-method">Recommended · ${SHORT_NAME[r.method] ?? r.method}</div>`;
+      <div class="pred-method">${methodName(r)}</div>`;
   };
   const card = (i) => {
     const age = lastAge + (i ? 12 : 6);
     return `<div class="pred-card"><div class="pred-when">In ${i ? 12 : 6} months</div>
-      <div class="pred-date">${fmtDate(ageToDate(age))} <span>· age ${fmtAge(age)}</span></div>
-      ${solo ? soloBody(i) + "</div>" : ""}${solo ? "" : `<table class="pred-table"><tbody>${rows.map((m) => `<tr><td><span class="dot" style="background:${m.color}"></span>${name(m)}</td>${cell(m, i)}</tr>`).join("")}</tbody></table></div>`}`;
+      <div class="pred-date">${fmtDate(ageToDate(age))} <span>· age ${fmtAge(age)}</span></div>${body(i)}</div>`;
   };
-  const details = rows.filter((m) => {
-    const f = state.forecasts[m.id];
-    return f.status === "failed" || (f.status === "ok" && (m.agent || f.result.notice));
-  })
-    .map((m) => {
-      const f = state.forecasts[m.id], r = f.result;
-      if (f.status === "failed") return `<details open><summary><span class="dot" style="background:${m.color}"></span>${m.label}: failed</summary><p class="notice" data-t="${m.id}"></p></details>`;
-      const tools = r.tool_calls?.length ? `${r.tool_calls.length} tool calls (${[...new Set(r.tool_calls.map((t) => t.name))].join(", ")})` : "no tool calls";
-      const cats = r.predictions.map((p, i) => `${i ? "12" : "6"} mo: height ${CAT[p.height_category] ?? "–"}, BMI ${CAT[p.bmi_category] ?? "–"}`).join(" · ");
-      const pv = r.provenance;
-      const model = pv ? `Model: ${pv.served_model || pv.model}${pv.digest ? ` (ID ${pv.digest})` : ""} on ${pv.provider}, thinking ${pv.thinking} · ` : "";
-      const flags = checkNotes(r);
-      return `<details${flags ? " open" : ""}><summary><span class="dot" style="background:${m.color}"></span>${name(m)}: ${m.agent ? "reasoning" : "note"}${flags ? " · checked by code" : ""}</summary>
-        ${flags}<p class="expl" data-t="${m.id}"></p><p class="tools">${cats}</p>
-        <p class="tools">${m.agent ? `${model}${tools}` : ""}</p></details>`;
-    }).join("");
-  const rec = state.forecasts.rec?.status === "ok" ? state.forecasts.rec.result : null;
-  const ev = rec?.range_evidence;
-  const recInfo = !rec ? "" : `<p class="summary" data-sum="1"></p>
-    <p class="tools">${rec.ranges ? `<b>Likely range:</b> the middle ${rec.coverage ? rec.coverage[1] - rec.coverage[0] : 80}% of the errors this method made on comparable forecasts in the study (up to ${ev?.n ?? "?"} forecasts from ${ev?.children ?? "?"} children). The study children were born around 1928–29 in one city, so the range describes past errors, not a guarantee.` : "<b>No range shown:</b> <span data-note=\"1\"></span>."}
-    ${rec.ranges && rec.range_note ? ` Note: <span data-note="1"></span>.` : ""}
+  const ev = r?.range_evidence;
+  const info = f.status === "failed" ? `<p class="notice" data-err="1"></p>` : !r ? "" : `<p class="summary" data-sum="1"></p>
+    ${r.notice ? `<p class="notice" data-notice="1"></p>` : ""}
+    <p class="tools">${r.ranges ? `<b>Likely range:</b> the middle ${r.coverage ? r.coverage[1] - r.coverage[0] : 80}% of the errors this method made on comparable forecasts in the study (up to ${ev?.n ?? "?"} forecasts from ${ev?.children ?? "?"} children). The study children were born around 1928–29 in one city, so the range describes past errors, not a guarantee.` : "<b>No range shown:</b> <span data-note=\"1\"></span>."}
+    ${r.ranges && r.range_note ? ` Note: <span data-note="1"></span>.` : ""}
     <button class="link" id="how-accurate">How accurate is this?</button></p>`;
   box.innerHTML = `<h2>Forecast</h2>
     <div class="pred-cards">${card(0)}${card(1)}</div>
-    ${recInfo}
-    ${rows.some((m) => m.agent && state.forecasts[m.id].status === "working") ? `<p class="tools">The recommended forecast is instant. The AI versions each need several model calls${
-      state.provider === "gemini" ? "; a free Gemini key allows only a few calls per minute, so they can take a minute or two" :
-      state.provider === "ollama" ? "; a local model answers one call at a time, so they can take a few minutes" : ""}.</p>` : ""}
-    ${state.llm || !rows.some((m) => m.agent) ? "" : `<p class="notice">AI versions cannot run: ${NO_MODEL}.</p>`}
-    ${details}
-    <p class="tools">Click a name in the chart legend to hide or show its line. Forecasts are for information only and do not replace a doctor's assessment.</p>`;
-  box.querySelectorAll("[data-sum]").forEach((el) => { el.textContent = rec.summary || ""; });   // contains the child's name
-  box.querySelectorAll("[data-note]").forEach((el) => { el.textContent = rec.range_note || ""; });
+    ${info}
+    <p class="tools">Forecasts are for information only and do not replace a doctor's assessment.</p>`;
+  box.querySelectorAll("[data-sum]").forEach((el) => { el.textContent = r.summary || ""; });   // contains the child's name
+  box.querySelectorAll("[data-note]").forEach((el) => { el.textContent = r.range_note || ""; });
+  box.querySelectorAll("[data-notice]").forEach((el) => { el.textContent = r.notice; });
+  box.querySelectorAll("[data-err]").forEach((el) => { el.textContent = f.error; });
   const how = $("#how-accurate");
   if (how) how.onclick = () => document.querySelector('.tab[data-view="accuracy"]').click();
-  box.querySelectorAll("[data-t]").forEach((el) => {   // model text goes in as text, never as HTML
-    const f = state.forecasts[el.dataset.t];
-    if (f.status === "failed") el.textContent = f.error;
-    else markClaims(el, f.result.explanation || "(no explanation given)", f.result.explanation_check?.unsupported || []);
-  });
   box.classList.remove("hidden");
-}
-
-// What code changed or doubted in an AI answer (backend/agents/output_checks.py): numbers only, no model text.
-function checkNotes(r) {
-  const notes = [];
-  const bad = r.explanation_check?.unsupported?.length || 0;
-  if (bad) notes.push(`<p class="notice">Code check: ${bad} percentile${bad > 1 ? "s" : ""} in this explanation ${bad > 1 ? "do" : "does"} not match the growth chart (marked below). The forecast numbers above are checked separately; do not rely on the marked parts.</p>`);
-  const ch = r.move_limit?.changes || [];
-  if (ch.length) {
-    const unit = (c) => c.measure === "height" ? "cm" : "kg";
-    const list = ch.map((c) => `${Math.round(c.target_age_months - state.records[state.records.length - 1].age_months)} mo ${c.measure} ${
-      c.original.toFixed(1)} → ${c.capped.toFixed(1)} ${unit(c)}`).join(", ");
-    notes.push(`<p class="notice">Limited: the AI moved this child far off their usual percentile line. In our study such big moves were mostly too big, so the app pulled ${
-      ch.length > 1 ? "these values" : "this value"} back to ${r.move_limit.limit_z} SD from the line: ${list}. The explanation below still describes the AI's original numbers.</p>`);
-  }
-  return notes.join("");
-}
-// Put the model's text into el as text nodes, wrapping each unsupported claim in <mark> (never as HTML).
-function markClaims(el, text, bad) {
-  el.textContent = "";
-  let rest = text;
-  while (rest) {
-    const hits = bad.map((b) => [rest.indexOf(b), b]).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0]);
-    if (!hits.length) { el.append(rest); break; }
-    const [i, b] = hits[0];
-    const end = i + b.length + (rest[i + b.length] === ")" ? 1 : 0);   // the claim's closing bracket too
-    el.append(rest.slice(0, i));
-    const mk = document.createElement("mark");
-    mk.className = "claim-bad"; mk.title = "Does not match the growth chart"; mk.textContent = rest.slice(i, end);
-    el.append(mk);
-    rest = rest.slice(end);
-  }
 }
 
 // ------------------------------------------------------------ accuracy view
@@ -593,7 +441,21 @@ async function renderRecommendation() {
       <td class="num">${rng(b.range.height["12"], "cm")}</td><td class="num">${rng(b.range.weight["6"], "kg")}</td>
       <td class="num">${rng(b.range.weight["12"], "kg")}</td></tr>`;
   }
-  el.innerHTML = html + `</tbody></table></div><h2 style="margin-top:20px">Every method compared</h2>`;
+  html += `</tbody></table></div>`;
+  const sr = r.swing_rule;
+  if (sr) {
+    const t = sr.test_height_mae || {}, d = sr.dev_height_mae || {};
+    const cm = (o, h) => Object.entries(o).map(([m, v]) => `${METHOD_NAME[m] ?? m} ${v[h]?.toFixed(2) ?? "–"}`).join(", ");
+    html += `<h3 style="margin-top:14px">Exception: height of 10–18 year olds whose percentile moved</h3>
+      <p>When the child is ${sr.ages_months[0] / 12}–${sr.ages_months[1] / 12} years old at the last visit and the height
+      percentile moved by at least ${sr.min_swing} points over the last ${sr.lookback_months} months, the height forecast
+      follows the recent trend (${METHOD_NAME[sr.method] ?? sr.method}); weight keeps the age band's method. This rule
+      was chosen after seeing the test results (a subgroup analysis), so it is not a pre-planned result.
+      Height error on the ${sr.test_children} test children it covers: 6 months ${cm(t, "6")} cm; 12 months ${cm(t, "12")} cm.
+      On the ${sr.dev_children} dev children it covers: 6 months ${cm(d, "6")} cm; 12 months ${cm(d, "12")} cm.
+      Its height range: 6 months ${rng(sr.range?.["6"], "cm")}; 12 months ${rng(sr.range?.["12"], "cm")}.</p>`;
+  }
+  el.innerHTML = html + `<h2 style="margin-top:20px">Every method compared</h2>`;
 }
 
 async function renderAccuracy() {
@@ -842,7 +704,6 @@ document.querySelectorAll(".tab").forEach((t) => {
   } catch (err) {
     console.error("could not read /api/status:", err);   // carry on as if no model is available
   }
-  buildPicker();
   let user = null;
   try {
     user = await api("/api/auth/me");
