@@ -9,11 +9,16 @@ Extending: register a new tool with `@chat_tool(spec)` anywhere that is imported
 
 The assistant is written once (`ChatAgent`) and runs on every provider (Anthropic, Gemini, Ollama) through the shared
 `providers.run_tool_loop()`, chosen like the forecast agent (agent.provider()).
+
+A reply (`chat()`): classify the parent's message into intents (chat_intents.py), build the prompt from the base and
+the intents' sections plus the memory summary and the children's facts (chat_prompts.py), then run the tool loop
+with only the tools the intents need. Long conversations are compressed into a summary (chat_memory.py).
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import date
@@ -21,7 +26,9 @@ from typing import Callable
 
 import anthropic
 
+from agents import chat_intents, chat_memory
 from agents.agent import DEFAULT_MODEL, env_flag, provider
+from agents.chat_prompts import system_prompt  # noqa: F401  (re-exported: tests and tools build prompts here)
 from agents.error_codes import bad_arguments, tool_error
 from agents.providers import (GEMINI_RETRIES, AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn,
                        run_tool_loop)
@@ -71,49 +78,6 @@ def run_chat_tool(name: str, args: dict, user) -> tuple[str, bool, dict | None]:
     return json.dumps(out, default=str), False, action
 
 
-SYSTEM_PROMPT = """You are the assistant inside tinyTrend, a web app where parents record their children's height and
-weight and see growth percentiles and forecasts. Today is {today}. {open_child}
-{children}
-
-You can look up and change this account's data only through the tools. Rules:
-- The children listed above are current: use their ids directly. Never invent ids or values; call
-  get_measurements when you need past measurements or record ids.
-- If a request could mean several children, or a needed value (date, sex, birth date) is missing, ask one short
-  question instead of guessing. If there is only one child, or the user means the open child, use it.
-- Resolve relative dates ("today", "yesterday", "last Monday") from today's date and write dates as YYYY-MM-DD.
-- Pass measurements with the unit the user gave (cm, m, in, feet and inches, kg, g, lb, lb and oz, jin); the app
-  converts them. Never convert units yourself.
-- If saving fails because a value jumps from the previous visit, tell the user the app's reason and ask whether the
-  value is right; only after they confirm, save it again with confirm: true.
-- You cannot delete children or measurements; tell the user to use the delete buttons in the app.
-- After a change, confirm in one short sentence what was saved. Percentiles come from the tools (WHO under 2 years,
-  CDC from 2 years); do not compute them yourself.
-- get_forecast returns the app's forecast (the validated method) with its likely range, the same as the forecast card.
-  It is the only forecast: never estimate, adjust or extrapolate future height or weight yourself. Forecasts and percentiles are information, not a diagnosis: suggest a doctor for worries.
-- Reply in the user's language, briefly, in plain text (no Markdown tables)."""
-
-
-def _children_text(children: list[dict] | None) -> str:
-    if children is None:
-        return "Call list_children to see the account's children."
-    if not children:
-        return "This account has no children yet."
-    lines = []
-    for k in children:
-        last = k.get("latest")
-        lm = (f"last measured {last['date']}" + (f", {last['height_cm']} cm" if last.get("height_cm") else "")
-              + (f", {last['weight_kg']} kg" if last.get("weight_kg") else "")) if last else "no measurements"
-        lines.append(f"- id {k['id']}: {k['name']}, {k['sex']}, born {k['birth_date']}, "
-                     f"{k.get('n_measurements', 0)} measurements, {lm}")
-    return "Children on this account:\n" + "\n".join(lines)
-
-
-def system_prompt(open_child: dict | None, children: list[dict] | None = None) -> str:
-    oc = (f"The user currently has child id {open_child['id']} ({open_child['name']}) open in the app."
-          if open_child else "No child is open in the app right now.")
-    return SYSTEM_PROMPT.format(today=date.today().isoformat(), open_child=oc, children=_children_text(children))
-
-
 @dataclass
 class ChatResult:
     reply: str = ""
@@ -122,6 +86,7 @@ class ChatResult:
     served_model: str | None = None
     tool_calls: int = 0
     seconds: float = 0.0
+    intents: list[str] | None = None   # None: the classification failed and the full prompt was used
 
     def memo(self) -> str:
         """The assistant turn as it is sent back in later requests, so the model remembers what it did."""
@@ -143,9 +108,16 @@ class ChatAgent:
     def model(self) -> str:
         return self.backend.model
 
-    def run(self, history: list[dict], user, system: str) -> ChatResult:
+    def classify(self, history: list[dict]) -> list[str] | None:
+        return chat_intents.classify(self.backend, history)
+
+    def summarise(self, summary: str | None, messages: list[dict]) -> str | None:
+        return chat_memory.summarise(self.backend, summary, messages)
+
+    def run(self, history: list[dict], user, system: str, tools: list[dict] | None = None) -> ChatResult:
+        """`tools`: the specs offered (default all; [] for a reply without tools)."""
         res = ChatResult()
-        conv = self.backend.start(system, tool_specs(), history)
+        conv = self.backend.start(system, tool_specs() if tools is None else tools, history)
 
         def handle(turn: Turn):
             if not turn.calls:
@@ -196,12 +168,32 @@ def make_chat():
     return AnthropicChat()
 
 
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
+
+
+def plain_text(text: str) -> str:
+    """The reply as plain text: models still write Markdown and emoji now and then (small models ignore the prompt),
+    and the chat shows text, not HTML."""
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = _EMOJI.sub("", text)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    return re.sub(r"(?m)^#{1,6}\s+", "", text).strip()
+
+
 def chat(history: list[dict], user, open_child: dict | None = None, runner=None,
-         children: list[dict] | None = None) -> ChatResult:
+         children: list[dict] | None = None, memory: str | None = None) -> ChatResult:
+    """One reply. `history`: the recent messages word for word, ending with the parent's new one; `memory`: the
+    summary of older ones; `children`: the account's children with their saved facts."""
     t0 = time.time()
     while history and history[0]["role"] != "user":   # providers need the conversation to start with the user
         history = history[1:]
-    res = (runner or make_chat()).run(history, user, system_prompt(open_child, children))
+    agent = runner or make_chat()
+    intents = agent.classify(history)
+    tools = chat_intents.needs_tools(intents)
+    system = system_prompt(open_child, children, intents, tools, memory)
+    res = agent.run(history, user, system, None if tools else [])
+    res.intents = intents
+    res.reply = plain_text(res.reply)
     if not res.reply and not res.error:
         res.reply = "Done." if res.actions else ""
     res.seconds = round(time.time() - t0, 2)

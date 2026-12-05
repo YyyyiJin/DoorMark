@@ -13,7 +13,7 @@ from starlette.testclient import TestClient
 def _fresh_app(tmp):
     os.environ["TINYTREND_DB"] = os.path.join(tmp, "app.db")
     try:
-        for m in ("app", "web", "web.storage", "web.accounts", "web.api", "web.chat_api"):   # storage reads TINYTREND_DB at import; drop the "web" package too, or "from web import storage" returns the old module
+        for m in ("app", "web", "web.storage", "web.accounts", "web.api", "web.chat_store", "web.chat_api"):   # storage reads TINYTREND_DB at import; drop the "web" package too, or "from web import storage" returns the old module
             sys.modules.pop(m, None)
         return importlib.import_module("app")
     finally:

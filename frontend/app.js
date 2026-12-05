@@ -492,13 +492,14 @@ async function renderAccuracy() {
 
 // ------------------------------------------------------------ chat assistant
 // The server runs the model and its tools; the browser keeps the conversation and sends it with each message.
-const chat = { history: [], busy: false };   // history: {role, content} of finished turns, as sent to the server
+const chat = { busy: false };   // the server keeps the conversation (memory); the page only shows it
 
-function setChatOpen(open) {
+// remember: store the parent's choice (open by default on wide screens until they close it); logging out does not
+function setChatOpen(open, remember = true) {
   $("#chat").classList.toggle("hidden", !open);
   document.body.classList.toggle("chat-open", open);
   $("#chat-btn").classList.toggle("on", open);
-  try { localStorage.setItem("tt_chat_open", open ? "1" : ""); } catch {}
+  if (remember) { try { localStorage.setItem("tt_chat_open", open ? "1" : "0"); } catch {} }
   if (open) { fitTopbar(); $("#chat-text").focus(); }
   if (state.chart) state.chart.resize();
 }
@@ -507,10 +508,24 @@ function fitTopbar() {
 }
 window.addEventListener("resize", fitTopbar);
 
-function resetChat() {
-  chat.history = [];
+function resetChat() {   // empty the panel (on logout, and before showing the saved conversation)
   $("#chat-log").querySelectorAll(".msg").forEach((el) => el.remove());
   $("#chat-empty").classList.remove("hidden");
+}
+async function newChat() {   // the server starts a new conversation and keeps the old one as a summary
+  if (chat.busy) return;
+  resetChat();
+  try { await api("/api/chat/new", { method: "POST" }); } catch {}
+}
+async function loadChatHistory() {   // the conversation since the last "new conversation", after a reload or login
+  resetChat();
+  let r;
+  try { r = await api("/api/chat/history"); } catch { return; }
+  for (const m of r.messages || []) {
+    if (m.role === "user") chatBubble("user").textContent = m.text || "";
+    else renderBotReply(chatBubble("bot"), { reply: m.reply, actions: m.actions || [] });
+  }
+  scrollChat();
 }
 
 function chatBubble(cls) {
@@ -578,13 +593,11 @@ async function sendChat(text) {
   tick();
   const timer = setInterval(tick, 1000);
   scrollChat();
-  const messages = [...chat.history, { role: "user", content: text }];
   try {
     const showing = !$("#view-child").classList.contains("hidden") && state.kid;
     const r = await api("/api/chat", { method: "POST",
-      body: JSON.stringify({ messages, child_id: showing ? state.kid.id : null }) });
+      body: JSON.stringify({ messages: [{ role: "user", content: text }], child_id: showing ? state.kid.id : null }) });
     renderBotReply(pending, r);
-    if (r.reply || r.actions.length) chat.history = [...messages, { role: "assistant", content: r.memo }];
     await afterChat(r.changed_children || []);
   } catch (err) {
     renderBotReply(pending, { error: err.message });
@@ -598,7 +611,7 @@ async function sendChat(text) {
 
 $("#chat-btn").onclick = () => setChatOpen($("#chat").classList.contains("hidden"));
 $("#chat-close").onclick = () => setChatOpen(false);
-$("#chat-new").onclick = resetChat;
+$("#chat-new").onclick = newChat;
 $("#chat-form").onsubmit = (e) => {
   e.preventDefault();
   const ta = $("#chat-text");
@@ -646,7 +659,7 @@ $("#auth-form").onsubmit = async (e) => {
 $("#logout-btn").onclick = async () => {
   await api("/api/auth/logout", { method: "POST" });
   state.kid = null; state.kids = []; state.records = [];
-  resetChat(); setChatOpen(false);
+  resetChat(); setChatOpen(false, false);
   showKid(false);
   setMode(false);
   showAuth(true);
@@ -682,9 +695,12 @@ async function enterApp(username) {
   state.kid = null;
   showKid(false);
   await loadKids();
-  let open = false;
-  try { open = localStorage.getItem("tt_chat_open") === "1"; } catch {}
-  if (open) setChatOpen(true);
+  await loadChatHistory();
+  // open by default beside the page on a wide screen; on a phone the panel covers the page, so it waits for the button
+  let saved = null;
+  try { saved = localStorage.getItem("tt_chat_open"); } catch {}
+  const wide = window.matchMedia("(min-width: 1000px)").matches;
+  if (saved === "1" || (saved !== "0" && wide)) setChatOpen(true, false);
 }
 
 // ------------------------------------------------------------ tabs
