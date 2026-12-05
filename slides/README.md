@@ -18,8 +18,8 @@ Two visual styles of the same deck: pick one for the talk. Same 16 slides, same 
 
 The warm style also corrects one number: on slide 6 (footer) and in its notes, keep-percentile's 12-month height error
 with another child's history is 6.59 cm, the 30-child control subset in Table 3 (`paper/tables.md`), the same children
-as the agent's 6.67 cm on slide 7. The original style says 6.79 cm, an all-children figure written into
-`paper/report.md` that is not in `paper/numbers.json`. It also drops the original slide 10 note's line for the team
+as the agent's 6.67 cm on slide 7. The original style says 6.79 cm, an all-children figure from an early run that
+`paper/numbers.json` no longer holds (the report was corrected in PR #58). It also drops the original slide 10 note's line for the team
 about PR #51.
 
 Suggested speaker split: Yi Jin slides 1-6, JJ slides 7-9, Lujia slides 10-13.

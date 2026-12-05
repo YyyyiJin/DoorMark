@@ -11,7 +11,7 @@ from .loop import Backend, Conversation, ToolCall, Turn
 
 
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
-OLLAMA_MODEL = os.environ.get("TINYTREND_OLLAMA_MODEL", "qwen2.5:7b")
+OLLAMA_MODEL = os.environ.get("TINYTREND_OLLAMA_MODEL", "qwen3:8b")
 
 
 class _Http:

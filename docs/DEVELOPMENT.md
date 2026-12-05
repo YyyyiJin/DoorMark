@@ -55,7 +55,7 @@ cp .env.example .env                                    # then put your API key 
 | `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
 | `TINYTREND_CHAT_THINKING` | `off` | Extended thinking for the chat assistant | `chat.py` |
 | `TINYTREND_CHAT_EFFORT` | `low` | Claude effort for the chat assistant (lower = faster replies) | `chat.AnthropicChat` |
-| `TINYTREND_OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model; must support tool calling | `OllamaBackend` |
+| `TINYTREND_OLLAMA_MODEL` | `qwen3:8b` | Local Ollama model; must support tool calling | `OllamaBackend` |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama address | `OllamaBackend` |
 | `TINYTREND_DB` | `backend/data/app.db` | SQLite file path (the tests point it at a temporary file) | `storage.py` |
 
@@ -71,11 +71,11 @@ provider and prints the full result, which is a quick way to check the key and t
 ### 2.2 Local Ollama (free)
 
 ```bash
-ollama pull qwen2.5:7b            # about 5 GB
+ollama pull qwen3:8b            # about 5 GB
 export TINYTREND_PROVIDER=ollama
 ```
 
-Keep the Ollama app running. Local 7B models are slower and less reliable at tool calling, so report the invalid output
+Keep the Ollama app running. Local 8B models are slower and less reliable at tool calling, so report the invalid output
 rate and the model name next to any result.
 
 ---
