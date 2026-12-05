@@ -1,16 +1,14 @@
 # tinyTrend
 
-An LLM agent that forecasts a child's height and weight 6 and 12 months ahead, with:
+tinyTrend is a web app for tracking children's measurements on WHO/CDC growth charts and forecasting height and weight
+6 and 12 months ahead. Forecast cards use statistical methods and run without an LLM or API key. The optional chat
+assistant uses an LLM for natural-language questions and measurement entry. Its forecast tool returns the same numbers
+as the cards.
 
-* **an app** (web app, also installable on a phone) to enter each child's measurements, switch between children, and see
-  the history and the forecast on WHO/CDC percentile charts, plus a chat assistant that adds measurements and answers
-  questions in plain language;
-* **an evaluation notebook** that measures the agent's accuracy on the Berkeley Growth Study, compares tool tiers
-  against simple baselines, and reports confidence intervals.
+The offline evaluation uses the Berkeley Growth Study to compare LLM tool tiers and statistical baselines. The app
+and evaluation share the growth-chart calculations and baseline implementations.
 
 ![App screenshot](docs/screenshots/app_desktop.png)
-
-The app and the notebook import the same `backend/` modules, so the notebook measures exactly the agent the app runs.
 
 **Research question.** When we give an LLM agent growth-chart calculation tools step by step, how does its error in
 forecasting a child's height and weight 6 and 12 months ahead change, and does it beat the simple
@@ -27,8 +25,8 @@ validated non-AI method (`results/recommendation.json`), shown with its measured
 
 | Child at the last visit | Height | Weight | How it was chosen |
 |---|---|---|---|
-| under 9 years | `keep_z` (stay on the same percentile) | `keep_z` | dev rule fixed before the test run, applied per age band |
-| 9 years and over | `ridge_z` (ridge model on recent percentile changes) | `ridge_z` | same rule; using age bands at all was decided after seeing the test results |
+| under 9 years | `keep_z` (stay on the same percentile) | `keep_z` | method chosen on dev for this band. Serving separate age bands was decided after the test results |
+| 9 years and over | `ridge_z` (ridge model on recent percentile changes) | `ridge_z` | method chosen on dev for this band. Serving separate age bands was decided after the test results |
 | 10-18 years **and** height percentile moved 10+ points in the last 12 months | `z_trend` (recent trend of the last 3 z-scores, damped by half) | `ridge_z` | post hoc, from the test subgroup analysis: test height MAE 0.52 / 1.14 cm at 6 / 12 months vs `keep_z` 1.01 / 1.72 and `ridge_z` 0.64 / 1.62 (29 children); the same direction on the 11 dev children it covers |
 
 The AI agents (tiers 0-3, strategies) remain in the research code and the Accuracy page, not in the app's forecast.
@@ -85,14 +83,41 @@ docs/design/           design documents: high-level, evaluation, product and age
 
 ## Setup
 
+Use Python 3.13, the version used for the reported results. Clone with a GitHub account that has repository access.
+Data preparation needs internet access and verifies the SHA-256 checksums of the downloaded and generated data.
+
 ```bash
-pip install -r requirements.txt
-cd backend && python data_prep.py && cd ..  # downloads and builds the two data files (not committed), checks SHA-256
-cp .env.example .env                     # then put your API key in .env (never commit it; .env is gitignored)
+git clone https://github.com/YyyyiJin/tinytrend.git
+cd tinytrend
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python backend/data_prep.py
 ```
 
-The app and the notebook read `.env` in the repository root. Variables already set in the shell win, so
-`export GEMINI_API_KEY=...` before starting also works. Without any key the baselines still run.
+### Run the app
+
+From the repository root with the virtual environment active:
+
+```bash
+python -m uvicorn app:app --app-dir backend
+```
+
+Open http://localhost:8000, create an account, and select **Load demo data**. Open a demo child to see the growth
+chart and the 6- and 12-month forecast cards. Accounts and measurements persist in the local, gitignored
+`backend/data/app.db`. Passwords are stored as salted scrypt hashes.
+
+To try the app on a phone on the same network, add `--host 0.0.0.0` to the startup command and open the
+computer’s IP address on the phone. Use “Add to Home Screen” to install it as a web app.
+
+### Enable the optional chat assistant
+
+Choose a model provider below and restart the app after configuring it. For a hosted provider, copy
+`.env.example` to `.env` in the repository root if you have no local copy, then add your own key. Shell variables
+take precedence. The local `.env` is gitignored.
+
+Open **✦ Assistant** for a demo child and ask “Show the latest measurements for this child.” Compare the answer
+with the measurement table. You can also ask it to add a measurement and check that it appears in the table.
 
 The agent can use three providers (`TINYTREND_PROVIDER`), with the same prompts, tools, tiers and output validation:
 
@@ -116,21 +141,6 @@ Same prompts, tools, tiers and output validation as the Claude agent; only the m
 running (it listens on localhost:11434; override with `OLLAMA_HOST`). Local 7B models are slower and less reliable at
 tool calling, so report the invalid output rate next to MAE, and name the model in any result.
 
-### Run the app
-
-```bash
-cd backend
-uvicorn app:app --reload
-```
-
-Open http://localhost:8000 and create an account (username and password; passwords are stored as salted scrypt
-hashes in `backend/data/app.db`, which is gitignored). Each account sees only its own children and measurements, and
-they stay saved across log-outs and restarts. Children entered before accounts existed go to the first account created.
-Click "load demo data" to load two children from the Berkeley data, or add your own.
-Open **✦ Assistant** in the top bar to add data or ask questions by chat ("Leo was 102 cm and 16.5 kg today"); it needs
-a model (API key or Ollama). Forecasts need no model or API key. On a phone on the same network,
-start with `--host 0.0.0.0` and open the computer's IP address; "Add to Home Screen" installs it like an app.
-
 ### Run the evaluation
 
 Open `notebooks/evaluation.ipynb` in Jupyter (or
@@ -145,7 +155,7 @@ Configuration is in section 1:
 | `SPLIT` | `"dev"` | iterate on prompts/tools with `dev`; run `test` once for the final numbers |
 | `MAX_CHILDREN` | `10` | cost control; `None` = all children in the split |
 | `TIERS` | `[0, 1, 2, 3]` | tool tiers to run |
-| `REPS` | `1` | repetitions per task (use 3 for the final run) |
+| `REPS` | `1` | repetitions per task (the reported run used 1) |
 | `RUN_LLM_CONTROLS` | `False` | also run the noise / shuffled-history controls with the agent |
 
 The notebook prints the number of agent calls before it runs them. Runs are resumable: re-running a cell skips work
@@ -153,32 +163,54 @@ already saved in `results/<RUN_NAME>/`.
 
 ### Reproduce the final results
 
-The notebook is for exploring. The reported numbers come from this headless path, which runs on any machine with
-Ollama and splits work across machines by child (`--shard i/n`); every command resumes where it stopped.
+To regenerate the main tables and figures from the committed model outputs, run from the repository root after data
+preparation. This path needs no model server or API key.
 
 ```bash
-export TINYTREND_PROVIDER=ollama TINYTREND_OLLAMA_MODEL=qwen3:8b      # ollama list must show ID 500a1f067a9f
-for t in tier0 tier1 tier2 tier3; do                                  # Study A, test split, one file per method
-  python scripts/run_strategies.py --method $t --tasks test --run qwen3-8b_final/parts/main
-done
-python scripts/merge_runs.py --from results/qwen3-8b_final/parts/main --into results/qwen3-8b_final/main.jsonl --tasks test
-python scripts/paper_results.py --run qwen3-8b_final --app-summary results/latest_summary.json   # report + app's Accuracy page
-
-for t in calc0 calc1; do                                              # Study B, test items
-  python scripts/run_strategies.py --method $t --tasks test --run qwen3-8b_final/parts/calc
-done
-python scripts/merge_runs.py --from results/qwen3-8b_final/parts/calc --into results/qwen3-8b_final/calc.jsonl --tasks test
-python scripts/calc_report.py --run qwen3-8b_final                    # Study B table, H3, Figure 5
-python scripts/fill_numbers.py --sheet                                 # every report number slot with its value
-python scripts/build_paper.py                                          # paper/report.pdf, slots filled by code
-
-python scripts/make_recommendation.py                                 # the app's method, swing rule and error ranges
+python scripts/paper_results.py --run qwen3-8b_final
+python scripts/calc_report.py --run qwen3-8b_final
+python scripts/fill_numbers.py --sheet
 ```
 
-The crossing subset, the controls and the strategy run use the same two scripts with `--tasks crossing`,
-`--tasks control --control noise|shuffled` and `--method <strategy>`; the full run plan is in
-[docs/design/evaluation_design.md](docs/design/evaluation_design.md). The baselines and `ridge_z` need no run: the
-report scripts recompute them on the same tasks.
+To build the full research PDF, install Pandoc and Chrome or Chromium, then run
+`python scripts/build_paper.py`. Set `CHROME` to the executable path if the script cannot find it. See
+[paper/README.md](paper/README.md) for the figure sources and subgroup analysis.
+
+To rerun model inference, start Ollama, run `ollama pull qwen3:8b`, and verify that `ollama list` shows model ID
+`500a1f067a9f`. Use a new run directory so the committed results stay available for comparison. The recorded
+configuration uses a 16,384-token context, default model thinking and one repetition per task. The following
+replays the primary forecasts, the exploratory strategy, the controls and the calculator audit.
+
+```bash
+export TINYTREND_PROVIDER=ollama TINYTREND_OLLAMA_MODEL=qwen3:8b
+RUN=qwen3-8b_replay
+
+for t in tier0 tier1 tier2 tier3 pct_retry; do
+  python scripts/run_strategies.py --method "$t" --tasks test --run "$RUN/parts/main"
+done
+for t in tier0 tier2; do
+  python scripts/run_strategies.py --method "$t" --tasks crossing --run "$RUN/parts/crossing"
+done
+for c in noise shuffled; do
+  python scripts/run_strategies.py --method tier2 --tasks control --control "$c" --run "$RUN/parts/$c"
+done
+for t in calc0 calc1; do
+  python scripts/run_strategies.py --method "$t" --tasks test --run "$RUN/parts/calc"
+done
+
+python scripts/merge_runs.py --from "results/$RUN/parts/main" --into "results/$RUN/main.jsonl" --tasks test
+python scripts/merge_runs.py --from "results/$RUN/parts/crossing" --into "results/$RUN/crossing.jsonl" --tasks crossing
+for c in noise shuffled; do
+  python scripts/merge_runs.py --from "results/$RUN/parts/$c" --into "results/$RUN/$c.jsonl" --tasks control
+done
+python scripts/merge_runs.py --from "results/$RUN/parts/calc" --into "results/$RUN/calc.jsonl" --tasks test
+python scripts/paper_results.py --run "$RUN"
+python scripts/calc_report.py --run "$RUN"
+```
+
+Full inference can take many hours. Inference can resume from existing parts and be split by child using
+`--shard i/n`. Fresh model responses can vary. The reporting commands update the generated artifacts under
+`paper/`. See [the evaluation design](docs/design/evaluation_design.md) for the run plan.
 
 ### Growth tools for any AI app (MCP)
 
@@ -212,8 +244,7 @@ whole notebook with it.
   subset: carrying a z-score across the switch alone gives about -1.3 cm bias in height.
 * **Methods.** Baselines `keep_z` (main), `keep_z_mean3`, `z_trend`; agent tiers 0 (no tools), 1 (`compute_zscore`,
   `value_from_zscore`), 2 (+ `get_reference_curve`), 3 (+ `check_growth_flags`). No tool returns a forecast, so the
-  agent's own judgment is what is being measured. Tier 3 is scored by classification accuracy (height and BMI
-  categories of the forecast against the real follow-up), not MAE.
+  agent's own judgment is what is being measured. All four tiers are included in the final forecast MAE comparison.
 * **Metrics.** MAE (cm/kg), z-score MAE, bias, hit rates (≤1/2 cm, ≤0.5/1 kg, |Δz| ≤ 0.25), invalid output rate.
   Paired differences between methods on the same targets, 95% CI by bootstrap over children (1000 resamples).
 * **Controls.** Positive: tools reproduce WHO/CDC medians. Negative: another child's history (error must rise sharply).
