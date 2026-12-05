@@ -16,7 +16,7 @@ AGENTS = ("agent_tier0", "agent_tier1", "agent_tier2")
 def _fake_results():
     """numbers.json and calc_numbers.json as the scripts write them, with an agent row for every slot kind."""
     row = lambda m, meas, h, mae, bias=-0.1: {"method": m, "measure": meas, "horizon_m": h, "MAE": mae, "bias": bias}
-    summary = [row(m, meas, h, 1.0 + i / 10 + (meas == "weight")) for i, m in enumerate(("keep_z",) + AGENTS)
+    summary = [row(m, meas, h, 1.0 + i / 10 + (meas == "weight")) for i, m in enumerate(("keep_z",) + AGENTS + ("z_trend",))
                for meas in ("height", "weight") for h in (6, 12)]
     pair = lambda a, b: {"a": a, "b": b, "measure": "height", "horizon_m": 12, "mean_diff": -0.123, "CI_low": -0.2,
                          "CI_high": 0.05}
@@ -25,7 +25,7 @@ def _fake_results():
     nums = {"summary": summary, "paired": [pair("agent_tier1", "agent_tier0"), pair("agent_tier2", "agent_tier1"),
                                                  pair("strat_pct_retry", "keep_z"), pair("strat_pct_retry", "agent_tier2")],
             "crossing": [row(m, "height", 6, 1.7, -1.4) for m in ("keep_z",) + AGENTS],
-            "noise": [row(m, "height", 12, 1.5) for m in ("keep_z", "agent_tier2")],
+            "noise": [row(m, "height", 12, 1.5) for m in ("keep_z", "z_trend", "agent_tier2")],
             "shuffled": [row(m, "height", 12, 6.2) for m in ("keep_z", "agent_tier2")],
             "primary": {"H1 agent_tier2 - agent_tier0": endpoint, "H2 agent_tier2 - keep_z": endpoint, "note": "x"},
             "validity": {m: {"valid_forecasts": 0.97} for m in AGENTS},
