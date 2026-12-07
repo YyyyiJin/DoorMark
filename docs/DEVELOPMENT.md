@@ -47,8 +47,10 @@ cp .env.example .env                                    # then put your API key 
 | `TINYTREND_PROVIDER` | empty | `anthropic` / `gemini` / `ollama`. If empty: Anthropic if it has a key, else Gemini if it has a key, else Ollama | `agent.provider()` |
 | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | – | Gemini key from https://aistudio.google.com/apikey; the free tier works | `agent.py` |
 | `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini model. If the key cannot use it, an available flash model is picked automatically and a message is printed | `GeminiBackend` |
-| `TINYTREND_GEMINI_RPM` | `8` | Maximum requests in any 60 s window (free keys have a low limit; a paid key can use e.g. 60). Requests go out at once while there is room; in the app 2 slots are kept for chat replies. `<= 0` disables the limit | `RateLimiter` |
+| `TINYTREND_GEMINI_RPM` | `8` | Maximum requests in any 60 s window (free keys have a low limit; a paid key can use e.g. 60). Requests go out at once while there is room. `<= 0` disables the limit | `RateLimiter` |
 | `TINYTREND_GEMINI_RETRIES` | `6` | Retries on HTTP 429/5xx | `GeminiBackend` |
+| `TINYTREND_CHAT_GEMINI_MODEL` | `gemini-flash-lite-latest` | The chat assistant's Gemini model (fast); the chat also uses a 15 s request timeout and one short retry | `agents/chat.py` |
+| `TINYTREND_CHAT_GEMINI_RPM` | `15` | The chat's own limit of requests in any 60 s window, apart from `TINYTREND_GEMINI_RPM` | `agents/chat.py` |
 | `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `agents/providers/gemini_backend.py` |
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
 | `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
