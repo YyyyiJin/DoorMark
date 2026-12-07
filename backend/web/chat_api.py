@@ -172,6 +172,9 @@ def _t_get_forecast(user, args):
         recs = child_records(con, child)
     out["why"] = facts.forecast_why(rec.load_config(), child["name"], child["sex"], recs, r.get("method"),
                                     r.get("height_method"))
+    if not out["ranges"]:   # no measured range here: range_note says why, so do not explain one
+        out["why"].pop("range_meaning", None)
+        out["ranges"] = "NOT AVAILABLE: do not state any range"
     return out
 
 

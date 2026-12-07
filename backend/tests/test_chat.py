@@ -186,3 +186,16 @@ def test_chat_prompt_lists_children_and_thinking_is_off():
         assert f"id {kid['id']}: Emma, female, born 2020-01-01" in first["system"]
         assert "thinking" not in first
 
+
+def test_gemini_chat_is_fast_by_default():
+    """The chat uses its own model, rate limit and short retries, not the evaluation's minutes of back-off."""
+    from agents import chat
+    waits = []
+    b = chat.GeminiChat(client=object()).backend
+    assert b.model == chat.CHAT_GEMINI_MODEL and b.retries == 1 and b.limiter is chat._CHAT_LIMITER
+    real, chat.time.sleep = chat.time.sleep, waits.append
+    try:
+        b.sleep(120)
+    finally:
+        chat.time.sleep = real
+    assert waits == [chat.CHAT_GEMINI_MAX_WAIT_S]

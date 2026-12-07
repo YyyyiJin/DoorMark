@@ -46,7 +46,7 @@ you can do instead. Do not answer the off-topic question, not even partly.""",
   3rd-97th percentile band (WHO under 2 years, CDC from 2 years), the measurement list and the forecast card.
 - Add measurements in the form under the chart (cm and kg), or tell the assistant in any unit (cm, m, inches, feet
   and inches, kg, g, lb, lb and oz, jin) and it saves them. Edit and Delete buttons are on the child page and in the
-  list; the assistant cannot delete.
+  list; the assistant cannot delete. The app has no way to delete an account.
 - The forecast card shows the height and weight expected 6 and 12 months after the last measurement, with a likely
   range; the dashed line on the chart shows it.
 - Accuracy tab: how accurate each forecast method was in the study. Account tab: change username or password.
@@ -68,7 +68,9 @@ percentile is the child's place among 100 children of the same age and sex, not 
 the 97th is typical. Do not add a forecast unless they ask.""",
 
     "forecast_question": """Explaining a forecast (future height or weight, why, how sure): call get_forecast and
-explain from its `why` facts only (say growth "looks typical" only after check_growth), in two to five plain
+answer first with the numbers they asked about (the predicted value and the age or
+months ahead; a likely range only if `ranges` has one, otherwise say no measured range is available and never
+make one up), then explain from its `why` facts only (say growth "looks typical" only after check_growth), in two to five plain
 sentences: where the child is now and how the percentile has moved over the recent visits (percentile_history), why
 the forecast follows that line (method_reason, and height_reason when present), and what the likely range means
 (range_meaning). Quote forecast values and ranges as the tool gives them; do not work out differences or growth

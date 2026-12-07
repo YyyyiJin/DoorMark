@@ -30,12 +30,24 @@ from agents import chat_intents, chat_memory
 from agents.agent import DEFAULT_MODEL, env_flag, provider
 from agents.chat_prompts import system_prompt  # noqa: F401  (re-exported: tests and tools build prompts here)
 from agents.error_codes import bad_arguments, tool_error
-from agents.providers import (GEMINI_RETRIES, AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn,
-                       run_tool_loop)
+from agents.providers import (AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn,
+                       gemini_client, run_tool_loop)
 
 MAX_TURNS = 8
 CHAT_EFFORT = os.environ.get("TINYTREND_CHAT_EFFORT", "low")
 CHAT_THINKING = env_flag("TINYTREND_CHAT_THINKING", False)   # off: replies come much faster
+
+# Chat on Gemini: a fast model, and fail within seconds instead of the evaluation's minutes of retries and back-off.
+CHAT_GEMINI_MODEL = os.environ.get("TINYTREND_CHAT_GEMINI_MODEL", "gemini-flash-lite-latest")
+CHAT_GEMINI_TIMEOUT_S = 15
+CHAT_GEMINI_RETRIES = 1
+CHAT_GEMINI_MAX_WAIT_S = 3
+# Gemini's quotas are per model, so the chat's model gets its own limit, apart from TINYTREND_GEMINI_RPM.
+_CHAT_LIMITER = RateLimiter(float(os.environ.get("TINYTREND_CHAT_GEMINI_RPM", "15")))
+
+
+def _short_sleep(seconds: float) -> None:
+    time.sleep(min(seconds, CHAT_GEMINI_MAX_WAIT_S))
 
 
 class ToolError(Exception):
@@ -145,12 +157,14 @@ class AnthropicChat(ChatAgent):
 
 
 class GeminiChat(ChatAgent):
-    """Shares the forecast agent's Gemini rate limiter, retries and model fallback (GeminiBackend). Chat calls have
-    priority in the shared rate limiter, so a reply does not wait behind running forecasts."""
+    """GeminiBackend with a faster model, its own rate limiter (a reply never waits behind evaluation or forecast
+    calls), a request timeout and short retries, so a parent gets a reply or an error instead of a long wait."""
 
     def __init__(self, client=None, thinking: bool = CHAT_THINKING, model: str | None = None,
-                 limiter: RateLimiter | None = None, retries: int = GEMINI_RETRIES, sleep=time.sleep):
-        super().__init__(GeminiBackend(model=model, client=client, limiter=limiter, retries=retries, sleep=sleep,
+                 limiter: RateLimiter | None = None, retries: int = CHAT_GEMINI_RETRIES, sleep=_short_sleep):
+        super().__init__(GeminiBackend(model=model or CHAT_GEMINI_MODEL,
+                                       client=client or gemini_client(CHAT_GEMINI_TIMEOUT_S),
+                                       limiter=limiter or _CHAT_LIMITER, retries=retries, sleep=sleep,
                                        thinking=thinking, priority=True))
 
 

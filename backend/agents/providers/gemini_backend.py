@@ -93,11 +93,12 @@ def list_gemini_models(client) -> list[str]:
     return out
 
 
-def gemini_client():
+def gemini_client(timeout_s: float | None = None):
     from google import genai
     from google.genai import types
     return genai.Client(api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"),
-                        http_options=types.HttpOptions(api_version=GEMINI_API_VERSION))
+                        http_options=types.HttpOptions(api_version=GEMINI_API_VERSION,
+                                                       timeout=int(timeout_s * 1000) if timeout_s else None))
 
 
 def gemini_thinking_off_options(types, model: str) -> list:
