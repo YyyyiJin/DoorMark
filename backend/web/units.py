@@ -7,6 +7,9 @@ WEIGHT_UNITS = ("kg", "g", "lb", "jin")   # with "lb", `ounces` may hold the oun
 
 
 def height_cm(value: float, unit: str = "cm", feet: float | None = None) -> float:
+    if unit in ("ft", "feet", "foot"):   # said so the model can call again with the right shape
+        raise ValueError("there is no unit 'ft': for 3 ft 1 in send {value: 1, unit: 'in', feet: 3} (3 ft: value 0); "
+                         "call the tool again with that")
     if unit not in HEIGHT_UNITS:
         raise ValueError(f"height unit must be one of {HEIGHT_UNITS}, got {unit!r}")
     if feet and unit != "in":

@@ -28,7 +28,8 @@ import json
 API_ERROR = "api error"                 # the provider answered with an HTTP error (quota, 5xx, bad request)
 CONNECTION_ERROR = "connection error"   # no answer from the provider (network, timeout)
 OLLAMA_ERROR = "ollama error"           # the local Ollama server failed or is not running
-INFRA_CODES = (API_ERROR, CONNECTION_ERROR, OLLAMA_ERROR)
+TOO_SLOW = "too slow"                   # chat: the reply's time limit (chat.CHAT_DEADLINE_S) ran out
+INFRA_CODES = (API_ERROR, CONNECTION_ERROR, OLLAMA_ERROR, TOO_SLOW)
 
 # ---- model codes (invalid output: counted in the invalid output rate)
 INVALID_FORECAST = "invalid forecast"   # submit_forecast was called but failed validation
@@ -72,6 +73,10 @@ _USER_MESSAGES = {
     MAX_TOKENS: "the reply was too long and was cut off",
     NO_ANSWER: "no answer from the model",
     TOO_MANY_TURNS: "the request needed too many steps; try asking for one thing at a time",
+    TOO_SLOW: "the AI model took too long to answer. A local model can be very slow without a GPU: try again, "
+              "ask for one thing at a time, or set a GEMINI_API_KEY in .env for a fast cloud model",
+    OLLAMA_ERROR: "the local AI model (Ollama) did not answer in time or is not running; check that Ollama is "
+                  "running and the model is pulled, or set a GEMINI_API_KEY in .env",
 }
 
 

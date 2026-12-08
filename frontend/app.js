@@ -611,15 +611,20 @@ async function sendChat(text) {
   tick();
   const timer = setInterval(tick, 1000);
   scrollChat();
+  // the server always answers within its time limit (chat.CHAT_DEADLINE_S); this only catches a lost connection
+  const ctl = new AbortController();
+  const abort = setTimeout(() => ctl.abort(), 300000);
   try {
     const showing = !$("#view-child").classList.contains("hidden") && state.kid;
     const r = await api("/api/chat", { method: "POST",
-      body: JSON.stringify({ messages: [{ role: "user", content: text }], child_id: showing ? state.kid.id : null }) });
+      body: JSON.stringify({ messages: [{ role: "user", content: text }], child_id: showing ? state.kid.id : null }),
+      signal: ctl.signal });
     renderBotReply(pending, r);
     await afterChat(r.changed_children || []);
   } catch (err) {
-    renderBotReply(pending, { error: err.message });
+    renderBotReply(pending, { error: err.name === "AbortError" ? "no answer from the server; please try again" : err.message });
   } finally {
+    clearTimeout(abort);
     clearInterval(timer);
     chat.busy = false;
     $("#chat-send").disabled = false;

@@ -29,11 +29,51 @@ import anthropic
 from agents import chat_intents, chat_memory
 from agents.agent import DEFAULT_MODEL, env_flag, provider
 from agents.chat_prompts import system_prompt  # noqa: F401  (re-exported: tests and tools build prompts here)
-from agents.error_codes import bad_arguments, tool_error
+from agents.error_codes import TOO_SLOW, bad_arguments, run_error, tool_error
 from agents.providers import (AnthropicBackend, Backend, GeminiBackend, OllamaBackend, RateLimiter, Turn,
                        gemini_client, run_tool_loop)
 
 MAX_TURNS = 8
+# A reply that says something was saved while no tool ran (small models do this with thinking off) gets one reminder.
+# If it claims it again, the parent is told honestly that nothing was saved (NOT_SAVED), never a false "saved".
+CLAIMS_SAVED = re.compile(r"\b(saved|added|recorded|updated|stored|noted down|will remember|I'll remember|"
+                          r"called the \w+ tool|will (?:now )?(?:save|record|add|store)|tool call)\b", re.I)
+UNSAVED_REMINDER = ("Your reply says something was saved, but you made no tool call, so nothing was saved. If the "
+                    "parent asked to record something, make the tool call now (add_measurement, add_child, "
+                    "update_child, update_measurement or save_child_fact) instead of writing about it. Otherwise "
+                    "answer again without saying anything was saved.")
+# Measurements are saved only with numbers the parent wrote: a small model sometimes copies the last saved
+# measurement from the prompt instead (checked in code, before the tool runs).
+MEASUREMENT_TOOLS = ("add_measurement", "update_measurement")
+PARENT_MESSAGES_CHECKED = 3
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def numbers_in(texts: list[str]) -> list[float]:
+    return [float(n.replace(",", ".")) for t in texts for n in _NUMBER.findall(t or "")]
+
+
+def unwritten_values(args: dict, written: list[float]) -> list[float]:
+    """The numbers of a measurement tool call that the parent did not write (feet, inches, ounces included)."""
+    out = []
+    for key in ("height", "weight"):
+        v = args.get(key)
+        if not isinstance(v, dict):
+            continue
+        for part in ("value", "feet", "ounces"):
+            x = v.get(part)
+            if isinstance(x, (int, float)) and x and not any(abs(float(x) - w) < 1e-6 for w in written):
+                out.append(float(x))
+    return out
+
+
+NOT_SAVED = ("Sorry, I could not save that just now, so nothing was changed. Please try again, or add it in the app "
+             "with the forms on the child's page.")
+# A reply always ends: every model call has a timeout, and a reply stops calling the model after CHAT_DEADLINE_S
+# (the chat panel shows an error instead of "Thinking..." for ever).
+CHAT_DEADLINE_S = float(os.environ.get("TINYTREND_CHAT_DEADLINE_S", "120"))
+CHAT_CALL_TIMEOUT_S = float(os.environ.get("TINYTREND_CHAT_CALL_TIMEOUT_S", "60"))
+CHAT_OLLAMA_MAX_TOKENS = 1024
 CHAT_EFFORT = os.environ.get("TINYTREND_CHAT_EFFORT", "low")
 CHAT_THINKING = env_flag("TINYTREND_CHAT_THINKING", False)   # off: replies come much faster
 
@@ -120,39 +160,71 @@ class ChatAgent:
     def model(self) -> str:
         return self.backend.model
 
+    def careful(self, on: bool) -> None:
+        """Think before this reply (Ollama: thinking on). Used when the reply saves data: without thinking, small
+        local models often describe a tool call instead of making it. Other providers: nothing to change."""
+
     def classify(self, history: list[dict]) -> list[str] | None:
         return chat_intents.classify(self.backend, history)
 
     def summarise(self, summary: str | None, messages: list[dict]) -> str | None:
         return chat_memory.summarise(self.backend, summary, messages)
 
-    def run(self, history: list[dict], user, system: str, tools: list[dict] | None = None) -> ChatResult:
-        """`tools`: the specs offered (default all; [] for a reply without tools)."""
+    def run(self, history: list[dict], user, system: str, tools: list[dict] | None = None,
+            deadline: float | None = None, saving: bool = True) -> ChatResult:
+        """`tools`: the specs offered (default all; [] for a reply without tools). `deadline` (time.time()): no new
+        model call after it; the reply ends with a TOO_SLOW error (changes already made stay, with their cards).
+        `saving`: the parent asked to record something, so a reply that claims a save without a tool call is checked
+        (off for other intents: "her last measurement was recorded in July" is not a claim)."""
         res = ChatResult()
         conv = self.backend.start(system, tool_specs() if tools is None else tools, history)
+        late, reminded = [], []
+        written = numbers_in([m["content"] for m in history if m["role"] == "user"][-PARENT_MESSAGES_CHECKED:])
 
         def handle(turn: Turn):
             if not turn.calls:
+                if saving and conv.tools and not res.tool_calls and CLAIMS_SAVED.search(turn.text or ""):
+                    if not reminded:
+                        reminded.append(True)
+                        return UNSAVED_REMINDER
+                    res.reply = NOT_SAVED   # claimed a save twice without one: never tell the parent it was saved
+                    return None
                 res.reply = turn.text.strip()
+                return None
+            if deadline is not None and time.time() > deadline:
+                late.append(True)
                 return None
             results = []
             for c in turn.calls:
-                text, is_err, action = run_chat_tool(c.name, c.args, user)
+                bad = unwritten_values(c.args or {}, written) if c.name in MEASUREMENT_TOOLS else []
+                if bad:
+                    text, is_err, action = (*tool_error(
+                        f"not saved: {', '.join(f'{x:g}' for x in bad)} is not a number the parent wrote. Use only "
+                        f"the parent's numbers ({', '.join(f'{x:g}' for x in written) or 'none'}), with their unit, "
+                        f"and call the tool again; if a number is missing, ask the parent."), None)
+                else:
+                    text, is_err, action = run_chat_tool(c.name, c.args, user)
                 res.tool_calls += 1
                 if action:
                     res.actions.append(action)
                 results.append((text, is_err))
+            if deadline is not None and time.time() > deadline:   # the tools ran; no time to ask the model again
+                late.append(True)
+                return None
             return results
 
         out = run_tool_loop(self.backend, conv, handle, MAX_TURNS)
         res.served_model, res.error = out.served_model, out.run_error()
+        if late and not res.error:
+            res.error = run_error(TOO_SLOW, f"no reply within {CHAT_DEADLINE_S:.0f} s")
         return res
 
 
 # ---------------------------------------------------------------- one class per provider (constructors only)
 class AnthropicChat(ChatAgent):
     def __init__(self, model: str = DEFAULT_MODEL, client=None, thinking: bool = CHAT_THINKING):
-        super().__init__(AnthropicBackend(client or anthropic.Anthropic(max_retries=4), model, max_tokens=8000,
+        super().__init__(AnthropicBackend(client or anthropic.Anthropic(max_retries=2, timeout=CHAT_CALL_TIMEOUT_S),
+                                          model, max_tokens=8000,
                                           effort=CHAT_EFFORT, thinking=thinking, fallbacks=True))
 
 
@@ -169,8 +241,17 @@ class GeminiChat(ChatAgent):
 
 
 class OllamaChat(ChatAgent):
+    """Thinking off and a short output limit: with thinking on, qwen3 on a laptop without a GPU takes minutes per
+    call, and a reply needs several calls (intent, tools, answer)."""
+
     def __init__(self, model: str | None = None, host: str | None = None, http=None):
-        super().__init__(OllamaBackend(model=model, host=host, http=http))
+        super().__init__(OllamaBackend(model=model, host=host, http=http, timeout=CHAT_CALL_TIMEOUT_S * 2,
+                                       think=CHAT_THINKING, num_predict=CHAT_OLLAMA_MAX_TOKENS))
+
+    def careful(self, on: bool) -> None:
+        if self.backend.think is not None:   # None: the model has no thinking switch
+            self.backend.think = True if on else CHAT_THINKING
+            self.backend.num_predict = CHAT_OLLAMA_MAX_TOKENS * (4 if on else 1)   # room for the thinking
 
 
 def make_chat():
@@ -202,10 +283,17 @@ def chat(history: list[dict], user, open_child: dict | None = None, runner=None,
     while history and history[0]["role"] != "user":   # providers need the conversation to start with the user
         history = history[1:]
     agent = runner or make_chat()
+    deadline = t0 + CHAT_DEADLINE_S
     intents = agent.classify(history)
     tools = chat_intents.needs_tools(intents)
+    saving = intents is None or "record_data" in intents
+    if hasattr(agent, "careful"):
+        agent.careful(saving)
     system = system_prompt(open_child, children, intents, tools, memory)
-    res = agent.run(history, user, system, None if tools else [])
+    if time.time() > deadline:   # the intent call alone used up the time: say so now instead of waiting longer
+        res = ChatResult(error=run_error(TOO_SLOW, f"no reply within {CHAT_DEADLINE_S:.0f} s"))
+    else:
+        res = agent.run(history, user, system, None if tools else [], deadline=deadline, saving=saving)
     res.intents = intents
     res.reply = plain_text(res.reply)
     if not res.reply and not res.error:

@@ -28,6 +28,8 @@ DATA_RULES = """You can look up and change this account's data only through the 
   get_measurements when you need past measurements or record ids.
 - If a request could mean several children, or a needed value (date, sex, birth date) is missing, ask one short
   question instead of guessing. If there is only one child, or the user means the open child, use it.
+- If a tool error says how to call the tool correctly, call it again that way yourself; never show the parent
+  a tool's argument format. Only say something was saved after the tool returned without an error.
 - Percentiles come from the tools (WHO under 2 years, CDC from 2 years); do not compute them yourself.
 - get_forecast returns the app's forecast (the validated method) with its likely range, the same as the forecast card.
   It is the only forecast: never estimate, adjust or extrapolate future height or weight yourself."""

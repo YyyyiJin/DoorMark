@@ -55,7 +55,9 @@ cp .env.example .env                                    # then put your API key 
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
 | `TINYTREND_MODEL` | `claude-opus-5-5` | Claude model | `GrowthAgent` |
 | `TINYTREND_EFFORT` | `medium` | Claude effort (adaptive thinking) | `GrowthAgent` |
-| `TINYTREND_CHAT_THINKING` | `off` | Extended thinking for the chat assistant | `chat.py` |
+| `TINYTREND_CHAT_THINKING` | `off` | Extended thinking for the chat assistant (on Ollama it is turned on anyway for replies that save data) | `chat.py` |
+| `TINYTREND_CHAT_DEADLINE_S` | `120` | Time limit of one chat reply: after it no new model call is made and the panel shows an error instead of "Thinking..." | `chat.chat()` |
+| `TINYTREND_CHAT_CALL_TIMEOUT_S` | `60` | Timeout of one chat model call on Claude (Ollama: twice this, local models are slower) | `chat.AnthropicChat`, `chat.OllamaChat` |
 | `TINYTREND_CHAT_EFFORT` | `low` | Claude effort for the chat assistant (lower = faster replies) | `chat.AnthropicChat` |
 | `TINYTREND_OLLAMA_MODEL` | `qwen3:8b` | Local Ollama model; must support tool calling | `OllamaBackend` |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama address | `OllamaBackend` |
@@ -387,6 +389,17 @@ add children and measurements and ask questions in plain language, e.g. "Leo was
   are put in the system prompt, so the model can save a measurement without looking them up first. Thinking is off
   by default (`TINYTREND_CHAT_THINKING`). With Gemini, chat calls have priority in the shared rate limiter, so a reply
   does not wait behind other model calls.
+- **A reply always ends.** Every chat model call has a timeout, and after `CHAT_DEADLINE_S` (120 s) a reply makes no
+  new model call and returns the error `too slow`, which the panel shows with advice (a local model without a GPU
+  is slow: set a `GEMINI_API_KEY`). The browser also gives up after 5 minutes if the connection is lost.
+  On Ollama the chat turns thinking off and caps the output at 1024 tokens (with thinking on, qwen3 on a laptop
+  without a GPU took minutes per call, and a reply makes several calls), except for replies that save data
+  (`record_data`): there thinking is on, because without it qwen3:8b often describes a tool call instead of making it.
+  A model without a thinking switch is detected (HTTP 400) and called without it.
+- **Saves are checked in code.** A measurement is saved only with numbers the parent wrote in their last 3
+  messages (`unwritten_values()`: a small model sometimes copied the last saved measurement from the prompt). A reply
+  that says something was saved while no tool ran gets one reminder; if it claims it again, the parent is told that
+  nothing was saved (`NOT_SAVED`), never a false "saved".
 - **Loop.** At most `chat.MAX_TURNS = 8` model calls per message, on the same `run_tool_loop()` and backends as the
   forecast agent (`ChatAgent`; `AnthropicChat` / `GeminiChat` / `OllamaChat` only build the backend), so the chat
   shares Gemini's rate limiter, retries and model switching. The system prompt gives today's date (for "today",
@@ -530,6 +543,8 @@ cd backend && python -m pytest -q tests
 - `test_chat.py`: the chat loop on all three providers with scripted fakes (adds a measurement through the real
   API), account isolation and validation of the chat tools, log-in / no-model / bad-request answers of `/api/chat`,
   and that the children are in the prompt with thinking off. The fakes also answer the intent classifier.
+- `test_chat_timeouts.py`: a reply always ends (time limit, Ollama thinking switch and output cap, fallback for a
+  model without thinking), saves checked in code (parent's numbers, false "saved" claims), the feet message.
 - `test_chat_memory.py`: intent parsing and fallback, the prompt and tools per intent (no tools for small talk),
   the server-side memory (per account), compression after `COMPRESS_AT_ROUNDS` rounds with the facts kept in full,
   a failed summary, New conversation, and the child-fact tools' account checks.
