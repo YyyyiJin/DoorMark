@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -9,6 +10,8 @@ import time
 from agents.error_codes import API_ERROR, CONNECTION_ERROR, run_error
 
 from .loop import Backend, Conversation, ToolCall, Turn
+
+log = logging.getLogger(__name__)
 
 
 GEMINI_MODEL = os.environ.get("TINYTREND_GEMINI_MODEL", "gemini-flash-latest")
@@ -18,6 +21,14 @@ GEMINI_RPM = float(os.environ.get("TINYTREND_GEMINI_RPM", "8"))
 GEMINI_RETRIES = int(os.environ.get("TINYTREND_GEMINI_RETRIES", "6"))
 GEMINI_API_VERSION = os.environ.get("TINYTREND_GEMINI_API_VERSION", "v1beta")  # function calling + model aliases
 RETRYABLE_CODES = {429, 500, 502, 503, 504}
+# With fallback models (the chat): these answers move the request to the next model at once, without waiting.
+# Quotas are per model, so another model often still has room after a 429; 404: not available for this key.
+FALLBACK_CODES = {404, 429, 500, 502, 503, 504}
+FALLBACK_COOL_S = 300   # a model that failed is tried last for this long, so the next replies start on a working one
+_cooling: dict[str, float] = {}   # model -> time.monotonic() until which it is tried last
+# Gemini 3 checks the thought signatures of earlier function calls; calls made by another model carry this
+# documented placeholder instead.
+_SKIP_SIGNATURE = b"skip_thought_signature_validator"
 
 
 class RateLimiter:
@@ -55,6 +66,14 @@ class RateLimiter:
 
 _GEMINI_LIMITER = RateLimiter(GEMINI_RPM)     # shared by every Gemini call in the process
 _resolved_gemini_model: dict[str, str] = {}   # requested name -> available model, filled after a 404
+
+
+def _httpx2_transport_errors() -> tuple:
+    try:
+        import httpx2
+    except ImportError:
+        return ()
+    return (httpx2.TransportError,)
 
 
 def _retry_delay(e, attempt: int) -> float:
@@ -114,22 +133,55 @@ class GeminiBackend(Backend):
     """google-genai SDK with automatic function calling off; shared rate limit, 429/5xx retries, a one-time switch
     to an available model on 404, and thinking-off settings tried in turn until the model accepts one.
     thinking=False asks the model not to think (faster; used in the app). The evaluation keeps the default.
-    priority=True: interactive request, may use the rate limiter's reserved slots (the chat)."""
+    priority=True: interactive request, may use the rate limiter's reserved slots (the chat).
+    fallbacks: models to move to when the current one is busy, out of quota, unavailable or too slow (the chat);
+    `tried` lists each model that failed and why."""
 
     def __init__(self, model: str | None = None, client=None, limiter: RateLimiter | None = None,
-                 retries: int = GEMINI_RETRIES, sleep=time.sleep, thinking: bool = True, priority: bool = False):
+                 retries: int = GEMINI_RETRIES, sleep=time.sleep, thinking: bool = True, priority: bool = False,
+                 fallbacks: tuple[str, ...] = (), clock=time.monotonic):
         import httpx
         from google.genai import errors, types
         self.types, self._api_errors = types, errors
-        # APIError: the API answered with an error. httpx.TransportError: no answer (network, timeout); the SDK
-        # sends requests with httpx and does not wrap these, and they are not OSError.
-        self.errors = (errors.APIError, httpx.TransportError, OSError)
+        # APIError: the API answered with an error. TransportError: no answer (network, timeout); the SDK does not
+        # wrap these, and they are not OSError. The SDK sends with httpx2 instead of httpx when it is installed
+        # (it comes with the requirements), and httpx2's errors are not httpx's: uncaught, a timeout was an HTTP 500.
+        self._no_answer = (httpx.TransportError, *_httpx2_transport_errors(), OSError)
+        self.errors = (errors.APIError, *self._no_answer)
         self.limiter = limiter or _GEMINI_LIMITER
-        self.retries, self.sleep, self.priority = retries, sleep, priority
+        self.retries, self.sleep, self.priority, self.clock = retries, sleep, priority, clock
         self.client = client or gemini_client()
         requested = model or os.environ.get("TINYTREND_GEMINI_MODEL", GEMINI_MODEL)
-        self.model = _resolved_gemini_model.get(requested, requested)
-        self._think = [] if thinking else gemini_thinking_off_options(types, self.model)
+        chain = list(dict.fromkeys([requested, *fallbacks]))
+        now = clock()
+        # models that failed recently go last, in their order
+        self.chain = [m for m in chain if _cooling.get(m, 0) <= now] + [m for m in chain if _cooling.get(m, 0) > now]
+        self.tried: list[tuple[str, str]] = []
+        self.thinking = thinking
+        self._use(_resolved_gemini_model.get(self.chain[0], self.chain[0]))
+
+    def _use(self, model: str) -> None:
+        self.model = model
+        self._think = [] if self.thinking else gemini_thinking_off_options(self.types, model)
+
+    def _fall_back(self, conv: Conversation, reason: str) -> bool:
+        """Move to the next fallback model; False when there is none left."""
+        done = {m for m, _ in self.tried}
+        if self.model not in done:   # the last model can fail again later in the same reply
+            self.tried.append((self.model, reason))
+            done.add(self.model)
+        _cooling[self.model] = self.clock() + FALLBACK_COOL_S
+        nxt = next((m for m in self.chain if m not in done), None)
+        log.warning("Gemini model %s failed (%s); %s", self.model, reason,
+                    f"trying {nxt}" if nxt else "no other model left to try")
+        if nxt is None:
+            return False
+        for c in conv.messages:   # the earlier calls' signatures belong to the previous model
+            for p in getattr(c, "parts", None) or []:
+                if getattr(p, "function_call", None) is not None and getattr(p, "thought_signature", None):
+                    p.thought_signature = _SKIP_SIGNATURE
+        self._use(nxt)
+        return True
 
     def declarations(self, tools: list[dict]) -> list:
         T = self.types
@@ -146,21 +198,34 @@ class GeminiBackend(Backend):
         return config
 
     def _generate(self, conv: Conversation):
-        for attempt in range(self.retries + 1):
+        # Each step below ends: fallback models, thinking settings and the 404 switch are finite, and only the
+        # waits count against `retries` (once every fallback model has failed, the error is raised).
+        fallback = len(self.chain) > 1
+        attempt = 0
+        while True:
             self.limiter.wait(priority=self.priority)
             try:
                 return self.client.models.generate_content(model=self.model, contents=conv.messages,
                                                            config=self.config_for(conv.system, conv.tools))
             except self._api_errors.APIError as e:
                 code = getattr(e, "code", None)
-                if code == 404 and self._switch_model():
-                    continue
                 if code == 400 and len(self._think) > 1 and "think" in str(getattr(e, "message", e)).lower():
                     self._think.pop(0)   # this model does not accept that thinking setting: try the next one
                     continue
-                if code not in RETRYABLE_CODES or attempt == self.retries:
+                if fallback:
+                    if code in FALLBACK_CODES and self._fall_back(conv, f"HTTP {code}"):
+                        continue
+                    raise
+                if code == 404 and self._switch_model():
+                    continue
+                if code not in RETRYABLE_CODES or attempt >= self.retries:
                     raise
                 self.sleep(_retry_delay(e, attempt))
+                attempt += 1
+            except self._no_answer as e:
+                if fallback and self._fall_back(conv, "timeout" if "timeout" in type(e).__name__.lower() else "no answer"):
+                    continue
+                raise
 
     def _switch_model(self) -> bool:
         """The configured model does not exist for this key: switch once to an available one."""
@@ -215,6 +280,7 @@ class GeminiBackend(Backend):
         conv.messages.append(T.Content(role="user", parts=[T.Part.from_text(text=text)]))
 
     def describe_error(self, e):
+        tried = f" (models tried: {', '.join(f'{m} {why}' for m, why in self.tried)})" if len(self.tried) > 1 else ""
         if isinstance(e, self._api_errors.APIError):
-            return run_error(API_ERROR, f"HTTP {getattr(e, 'code', '?')}: {getattr(e, 'message', e)}")
-        return run_error(CONNECTION_ERROR, e)
+            return run_error(API_ERROR, f"HTTP {getattr(e, 'code', '?')}: {getattr(e, 'message', e)}{tried}")
+        return run_error(CONNECTION_ERROR, f"{type(e).__name__}: {e}{tried}")

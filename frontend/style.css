@@ -134,6 +134,10 @@ td .rec-actions { display: flex; gap: 2px; }
 .msg.bot .text { margin: 0; }
 .msg.pending { color: var(--muted); font-size: 14px; }
 .msg .err { margin: 6px 0 0; }
+.msg .err-title { font-weight: 600; }
+.msg .err details { margin-top: 4px; font-size: 12px; }
+.msg .err summary { cursor: pointer; }
+.msg .err code { display: block; margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .act { display: flex; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 12px;
   padding: 10px 12px; margin: 0 0 8px; white-space: normal; }
 .act-icon { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;

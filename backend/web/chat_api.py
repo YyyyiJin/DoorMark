@@ -294,7 +294,9 @@ def chat_endpoint(c: ChatIn, background: BackgroundTasks, user=Depends(current_u
     if res.reply or res.actions:   # a failed reply is not remembered: the parent can simply send it again
         chat_store.add_turn(user["id"], text, res.memo(), res.reply, res.actions)
         background.add_task(compress, user["id"])
+    # error: why the reply failed, for the parent; error_detail: the raw error, shown under "Details"
     return {"reply": res.reply, "memo": res.memo(), "actions": res.actions, "error": user_message(res.error),
+            "error_detail": res.error if res.error and user_message(res.error) != res.error else None,
             "changed_children": sorted({a["child_id"] for a in res.actions if a.get("child_id")}),
             "served_model": res.served_model, "intents": res.intents}
 

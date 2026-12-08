@@ -79,6 +79,12 @@ CHAT_THINKING = env_flag("TINYTREND_CHAT_THINKING", False)   # off: replies come
 
 # Chat on Gemini: a fast model, and fail within seconds instead of the evaluation's minutes of retries and back-off.
 CHAT_GEMINI_MODEL = os.environ.get("TINYTREND_CHAT_GEMINI_MODEL", "gemini-flash-lite-latest")
+# Tried in turn when a model is busy (503), out of free quota (429, counted per model), too slow (504) or not
+# available for the key (404); quotas and load are per model. gemini-flash-lite-latest is gemini-3.5-flash-lite
+# (December 2026), so that one is not listed again.
+CHAT_GEMINI_FALLBACKS = tuple(m.strip() for m in os.environ.get(
+    "TINYTREND_CHAT_GEMINI_FALLBACKS", "gemini-3.1-flash-lite,gemini-flash-latest,gemini-3.5-flash").split(",")
+    if m.strip())
 CHAT_GEMINI_TIMEOUT_S = 15
 CHAT_GEMINI_RETRIES = 1
 CHAT_GEMINI_MAX_WAIT_S = 3
@@ -230,14 +236,16 @@ class AnthropicChat(ChatAgent):
 
 class GeminiChat(ChatAgent):
     """GeminiBackend with a faster model, its own rate limiter (a reply never waits behind evaluation or forecast
-    calls), a request timeout and short retries, so a parent gets a reply or an error instead of a long wait."""
+    calls), a request timeout, and other models to move to at once when one fails, so a parent gets a reply or an
+    error instead of a long wait."""
 
     def __init__(self, client=None, thinking: bool = CHAT_THINKING, model: str | None = None,
-                 limiter: RateLimiter | None = None, retries: int = CHAT_GEMINI_RETRIES, sleep=_short_sleep):
+                 limiter: RateLimiter | None = None, retries: int = CHAT_GEMINI_RETRIES, sleep=_short_sleep,
+                 fallbacks: tuple[str, ...] = CHAT_GEMINI_FALLBACKS):
         super().__init__(GeminiBackend(model=model or CHAT_GEMINI_MODEL,
                                        client=client or gemini_client(CHAT_GEMINI_TIMEOUT_S),
                                        limiter=limiter or _CHAT_LIMITER, retries=retries, sleep=sleep,
-                                       thinking=thinking, priority=True))
+                                       thinking=thinking, priority=True, fallbacks=fallbacks))
 
 
 class OllamaChat(ChatAgent):
