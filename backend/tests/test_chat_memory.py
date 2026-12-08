@@ -78,7 +78,7 @@ class FakeAgent:
     def classify(self, history):
         return list(self.intents) if self.intents else None
 
-    def run(self, history, user, system, tools=None):
+    def run(self, history, user, system, tools=None, deadline=None, saving=True):
         self.runs.append({"history": history, "system": system, "tools": tools})
         res = chat.ChatResult(reply=self.reply)
         if self.tool_call:

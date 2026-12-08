@@ -126,8 +126,9 @@ def test_unit_conversions(call, want):
 
 
 @pytest.mark.parametrize("call, says", [
-    (lambda: units.height_cm(100, "ft"), "height unit"),
+    (lambda: units.height_cm(100, "yd"), "height unit"),
     (lambda: units.height_cm(100, "cm", feet=3), "feet can only"),
+    (lambda: units.height_cm(3, "ft"), "no unit .ft."),
     (lambda: units.weight_kg(15, "kg", ounces=2), "ounces can only"),
 ])
 def test_unit_conversion_refuses_mixed_or_unknown_units(call, says):

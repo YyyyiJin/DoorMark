@@ -139,7 +139,9 @@ export TINYTREND_OLLAMA_MODEL=qwen3:8b
 
 Same prompts, tools, tiers and output validation as the Claude agent; only the model changes. Keep the Ollama app
 running (it listens on localhost:11434; override with `OLLAMA_HOST`). Local 8B models are slower and less reliable at
-tool calling, so report the invalid output rate next to MAE, and name the model in any result.
+tool calling, so report the invalid output rate next to MAE, and name the model in any result. For the app's chat
+assistant, a local 8B model without a GPU is slow (a reply can take minutes and then ends with a "too slow" message);
+for a deployed app set a `GEMINI_API_KEY` (free) so the chat uses the fast Gemini model.
 
 ### Run the evaluation
 

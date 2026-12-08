@@ -92,10 +92,14 @@ class OllamaBackend(Backend):
     errors = (OSError, json.JSONDecodeError)   # connection problems and HTTP errors (_Http raises OSError), bad JSON
     forced_answers = True
 
-    def __init__(self, model: str | None = None, host: str | None = None, http=None):
+    def __init__(self, model: str | None = None, host: str | None = None, http=None, timeout: float = 600,
+                 think: bool | None = None, num_predict: int | None = None):
+        """`think`: Ollama's thinking switch for thinking models (qwen3...); None leaves the model's default (on).
+        `num_predict`: at most this many output tokens per call, so a runaway generation ends."""
         self.model = model or os.environ.get("TINYTREND_OLLAMA_MODEL", OLLAMA_MODEL)
         self.host = _ollama_host(host)
-        self.http = http or _Http(timeout=600)
+        self.http = http or _Http(timeout=timeout)
+        self.think, self.num_predict = think, num_predict
 
     def start(self, system, tools, history):
         decls = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
@@ -106,11 +110,18 @@ class OllamaBackend(Backend):
         body = {"model": self.model, "messages": conv.messages, "stream": False, "options": {"num_ctx": 16384}}
         if conv.tools:
             body["tools"] = conv.tools
+        if self.num_predict:
+            body["options"]["num_predict"] = self.num_predict
+        if self.think is not None:
+            body["think"] = self.think
         force = conv.force
         if force:
             conv.messages.append({"role": "user", "content": force.note})
             body = {**{k: v for k, v in body.items() if k != "tools"}, "format": force.schema}
         r = self.http.post(f"{self.host}/api/chat", json=body)
+        if "think" in body and getattr(r, "status_code", 200) == 400 and "think" in str(getattr(r, "_body", "")):
+            self.think = None   # a model without a thinking switch: send without it from now on
+            r = self.http.post(f"{self.host}/api/chat", json={k: v for k, v in body.items() if k != "think"})
         r.raise_for_status()
         data = r.json()
         msg = data.get("message") or {}
