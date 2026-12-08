@@ -23,6 +23,7 @@ Programming errors (an unknown tier or baseline method, a missing data file) are
 from __future__ import annotations
 
 import json
+import re
 
 # ---- infrastructure codes (not the model's fault: not scored, retried)
 API_ERROR = "api error"                 # the provider answered with an HTTP error (quota, 5xx, bad request)
@@ -80,10 +81,55 @@ _USER_MESSAGES = {
 }
 
 
+# What the chat panel shows for an API answer, by HTTP status. The raw error goes along as the details.
+_API_MESSAGES = (
+    ((429,), "the AI service's free quota is used up for now (it allows only so many requests per minute and per "
+             "day). Wait a minute and try again; the daily quota resets at midnight Pacific time"),
+    ((500, 502, 503, 529), "the AI service is overloaded right now. This is on the provider's side, not in this "
+                           "app; try again in a minute"),
+    ((504,), "the AI service took too long to answer; try again in a minute"),
+    ((401, 403), "the API key was rejected; check GEMINI_API_KEY (or ANTHROPIC_API_KEY) in .env"),
+    ((404,), "the AI model is not available for this API key; set another model in .env"),
+)
+_BAD_KEY = re.compile(r"api[ _]key", re.I)
+_WHY = {429: "out of free quota", 500: "busy", 502: "busy", 503: "busy", 504: "too slow", 404: "not available"}
+
+
+def _why(reason: str) -> str:
+    """'HTTP 503' / 'timeout' / 'no answer' (GeminiBackend.tried) -> a few words."""
+    m = re.match(r"HTTP (\d{3})", reason)
+    if m:
+        return _WHY.get(int(m.group(1)), f"error {m.group(1)}")
+    return "too slow" if reason == "timeout" else reason
+
+
 def user_message(err: str | None) -> str | None:
+    """Why a reply failed, in words a parent understands (the raw error is shown as details)."""
     if err is None:
         return None
-    return _USER_MESSAGES.get(error_code(err), err)
+    code = error_code(err)
+    tried = re.search(r"\(models tried: (.+)\)\s*$", err)
+    if tried:   # the chat moved through several models (Gemini) and every one failed
+        reasons = [_why(r.split(" ", 1)[-1]) for r in tried.group(1).split(", ")]
+        if set(reasons) == {_WHY[429]}:
+            return _API_MESSAGES[0][1]
+        counts = ", ".join(f"{reasons.count(r)} {r}" for r in dict.fromkeys(reasons))
+        return (f"none of the {len(reasons)} AI models this app can use answered ({counts}). This is on the "
+                "provider's side, not in this app; try again in a minute")
+    if code == API_ERROR:
+        status = re.search(r"HTTP (\d{3})", err)
+        status = int(status.group(1)) if status else None
+        if status == 400 and _BAD_KEY.search(err):
+            return _API_MESSAGES[3][1]
+        msg = next((m for codes, m in _API_MESSAGES if status in codes), None)
+        if msg:
+            return msg
+        return "the AI service returned an error" + (f" (HTTP {status})" if status else "")
+    if code == CONNECTION_ERROR:
+        if re.search(r"time.?out", err, re.I):
+            return "the AI service did not answer in time; try again in a minute"
+        return "could not reach the AI service; check the internet connection and try again"
+    return _USER_MESSAGES.get(code, err)
 
 
 # ---- tool errors

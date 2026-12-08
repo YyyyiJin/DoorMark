@@ -572,11 +572,18 @@ function renderBotReply(el, r) {   // action cards first (what was changed), the
     p.textContent = r.reply;   // model text goes in as text, never as HTML
     el.appendChild(p);
   }
-  if (r.error) {
-    const p = document.createElement("p");
-    p.className = "err";
-    p.textContent = `Something went wrong: ${r.error}`;
-    el.appendChild(p);
+  if (r.error) {   // why the reply failed; the raw error (status code, models tried) under Details
+    const box = document.createElement("div");
+    box.className = "err";
+    box.innerHTML = `<div class="err-title">Couldn't answer</div><div class="err-why"></div>`;
+    box.querySelector(".err-why").textContent = r.error.charAt(0).toUpperCase() + r.error.slice(1) + ".";
+    if (r.error_detail) {
+      const d = document.createElement("details");
+      d.innerHTML = "<summary>Details</summary><code></code>";
+      d.querySelector("code").textContent = r.error_detail;
+      box.appendChild(d);
+    }
+    el.appendChild(box);
   }
 }
 

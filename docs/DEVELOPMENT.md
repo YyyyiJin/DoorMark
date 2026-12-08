@@ -49,7 +49,8 @@ cp .env.example .env                                    # then put your API key 
 | `TINYTREND_GEMINI_MODEL` | `gemini-flash-latest` | Gemini model. If the key cannot use it, an available flash model is picked automatically and a message is printed | `GeminiBackend` |
 | `TINYTREND_GEMINI_RPM` | `8` | Maximum requests in any 60 s window (free keys have a low limit; a paid key can use e.g. 60). Requests go out at once while there is room. `<= 0` disables the limit | `RateLimiter` |
 | `TINYTREND_GEMINI_RETRIES` | `6` | Retries on HTTP 429/5xx | `GeminiBackend` |
-| `TINYTREND_CHAT_GEMINI_MODEL` | `gemini-flash-lite-latest` | The chat assistant's Gemini model (fast); the chat also uses a 15 s request timeout and one short retry | `agents/chat.py` |
+| `TINYTREND_CHAT_GEMINI_MODEL` | `gemini-flash-lite-latest` | The chat assistant's Gemini model (fast); the chat also uses a 15 s request timeout and moves to the fallback models below when it fails | `agents/chat.py` |
+| `TINYTREND_CHAT_GEMINI_FALLBACKS` | `gemini-3.1-flash-lite,gemini-flash-latest,gemini-3.5-flash` | Comma-separated models the chat moves to at once when a model answers 503 (busy), 429 (free quota, counted per model), 504 or 404, or times out; a failed model is tried last for 5 minutes | `agents/chat.py` |
 | `TINYTREND_CHAT_GEMINI_RPM` | `15` | The chat's own limit of requests in any 60 s window, apart from `TINYTREND_GEMINI_RPM` | `agents/chat.py` |
 | `TINYTREND_GEMINI_API_VERSION` | `v1beta` | google-genai API version (function calling and model aliases need v1beta) | `agents/providers/gemini_backend.py` |
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | – | Claude key | `anthropic.Anthropic()` |
@@ -389,6 +390,12 @@ add children and measurements and ask questions in plain language, e.g. "Leo was
   are put in the system prompt, so the model can save a measurement without looking them up first. Thinking is off
   by default (`TINYTREND_CHAT_THINKING`). With Gemini, chat calls have priority in the shared rate limiter, so a reply
   does not wait behind other model calls.
+- **Gemini fallback models.** On a free key every model is now and then busy (503), out of quota (429) or too
+  slow (504) for minutes at a time. The chat then moves to the next model of `TINYTREND_CHAT_GEMINI_FALLBACKS` at
+  once (no waiting), and starts the next replies on a model that worked. The server log has one line per switch.
+- **A failed reply says why.** The panel shows "Couldn't answer" with the reason in plain words (quota used up,
+  provider overloaded, too slow, API key rejected, model not available, no internet; for the Gemini chat, how many
+  models were tried and why each failed) and the raw error under Details (`error_codes.user_message()`).
 - **A reply always ends.** Every chat model call has a timeout, and after `CHAT_DEADLINE_S` (120 s) a reply makes no
   new model call and returns the error `too slow`, which the panel shows with advice (a local model without a GPU
   is slow: set a `GEMINI_API_KEY`). The browser also gives up after 5 minutes if the connection is lost.
@@ -545,6 +552,9 @@ cd backend && python -m pytest -q tests
   and that the children are in the prompt with thinking off. The fakes also answer the intent classifier.
 - `test_chat_timeouts.py`: a reply always ends (time limit, Ollama thinking switch and output cap, fallback for a
   model without thinking), saves checked in code (parent's numbers, false "saved" claims), the feet message.
+- `test_gemini_fallback.py`: the Gemini chat moves to the next model on 503/429/504/404 and on httpx and httpx2
+  timeouts, tries a failed model last next time, replaces earlier thought signatures after a switch, and the
+  evaluation still waits and retries; the failure reasons the chat panel shows.
 - `test_chat_memory.py`: intent parsing and fallback, the prompt and tools per intent (no tools for small talk),
   the server-side memory (per account), compression after `COMPRESS_AT_ROUNDS` rounds with the facts kept in full,
   a failed summary, New conversation, and the child-fact tools' account checks.
