@@ -14,19 +14,24 @@ Yi Jin · Jie Li · Lujia Yang
 ## Contributions
 
 - **Yi Jin** built the first version of the app (accounts, WHO/CDC charts, forecast cards, chat assistant), the
-  evaluation notebook, the baselines and controls, and the first report draft with its figure script. In December:
-  the subgroup analysis by age and percentile swing (H4), the app rule that serves only validated forecast methods
-  (with z-trend for volatile teenagers), the Accuracy page's error state, and the final slide deck.
+  evaluation notebook, the baselines and controls, the developer guide, and the first report draft with its figure
+  script; made the chat and forecasts faster, with visible progress. In December: the subgroup analysis by age and
+  percentile swing (H4), the app rule that serves only validated forecast methods (with z-trend for volatile
+  teenagers), the Accuracy page's error state, and chatbot testing and tuning: a faster Gemini chat that stays within
+  its answer boundaries and no longer invents forecast ranges.
 - **Lujia Yang** built the shared tool-use loop that every model provider and both studies run on, the error
-  conventions and the module structure (growth, agents, web), and made the code run on Windows. In December: the
-  `pct_forced` strategy and its dev check, the single place that builds the app's recommended forecast, and the chat
-  assistant's forecast explanations, reassurance for parents, intent routing and server-side memory. Reviewed and
-  merged pull requests.
+  conventions and the module structure (growth, agents, web), removed the retrieval experiment, and made the code run
+  on Windows. In December: the `pct_forced` strategy and its dev check, the single place that builds the app's
+  recommended forecast, the chat assistant's forecast explanations, reassurance for parents, intent routing and
+  server-side memory, and chat reliability (no reply hangs, measurements saved through the chat are checked in code,
+  Gemini falls back to other models with a clear error). Reviewed and merged pull requests.
 - **Jie Li** wrote the design documents that fixed the hypotheses before the test run, built the task sets, sharding
   and merge step, and ran every agent run on two Macs (dev pilot, strategy screen, test run). Built Study B (the
-  calculator audit) and turned its traps into app guardrails; added the `ridge_z` baseline, the prompting strategies,
-  the MCP server, the checksummed data retrieval, the recommended forecast with a measured error range, offline tests
-  for the app and evaluation, the raw-results release, and the report numbers generated from it.
+  calculator audit) and turned its traps into app guardrails; added the `ridge_z` baseline, the prompting strategies
+  and the per-age-band method choice, the shuffled-history control for the agent, the agent and move analyses, the
+  MCP server, the checksummed data retrieval, the recommended forecast with a measured error range and the Accuracy
+  page, offline tests for the app and evaluation, the raw-results release, the report numbers generated from it, and
+  this two-page report.
 - **All:** slides, rehearsals, and reviewing each other's pull requests.
 
 ## Problem
