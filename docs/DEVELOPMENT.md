@@ -5,7 +5,7 @@ modules fit together, and what to watch out for when changing them. The architec
 storage, and API-key handling are described in [system_design.md](system_design.md); this guide links there instead of
 repeating it. For the project's purpose and the evaluation design, see the [README](../README.md).
 
-> Every command here was checked with Python 3.13 and the pinned `requirements.txt` (all 21 tests pass in about 15 s).
+> Every command here was checked with Python 3.13 and the pinned `requirements.txt` (all 239 tests pass in about 20 s).
 
 ---
 
