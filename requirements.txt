@@ -2,6 +2,8 @@
 anthropic==2.8.0
 google-genai==3.1.0
 fastapi==0.162.4
+pydantic==2.14.4      # imported directly (request models); also installed by fastapi
+httpx==0.29.0         # imported directly (Gemini backend); also installed by anthropic / google-genai
 uvicorn==0.54.0
 pandas==3.0.5
 numpy==2.5.3

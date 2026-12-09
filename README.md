@@ -79,9 +79,19 @@ scripts/               headless runs (run_strategies.py), merging shards (merge_
                        figures (paper_results.py, calc_report.py), the app's recommendation (make_recommendation.py)
 results/               raw rows of every run behind the report, with a field guide (results/README.md); latest_summary.json and recommendation.json (read by the app)
 docs/design/           design documents: high-level, evaluation, product and agent design, team plan
+analysis/subgroups/    exploratory subgroup analysis by age and percentile swing (H4; Table 6, Figure 6)
+paper/                 the two-page project report (project_report.pdf), the full technical report (report.pdf),
+                       generated numbers, tables and figures
+slides/                final presentation (PDF, PPTX with speaker notes)
 ```
 
 ## Setup
+
+**Dependencies.** Python packages, pinned: [`requirements.txt`](requirements.txt) (FastAPI, uvicorn, pandas, numpy,
+matplotlib, Jupyter, pytest, pyreadr, rcpchgrowth, pypdf, and the Anthropic and Google GenAI SDKs). Outside Python, and
+only for the optional parts: [Ollama](https://ollama.com) with `qwen3:8b` to rerun the agent locally or use the free chat
+model; an Anthropic or Gemini API key for the hosted chat model; Pandoc and Chrome/Chromium to rebuild the report PDFs.
+The app, the tests and reproducing the reported numbers need none of these.
 
 Use Python 3.13, the version used for the reported results. Clone with a GitHub account that has repository access.
 Data preparation needs internet access and verifies the SHA-256 checksums of the downloaded and generated data.
@@ -235,7 +245,7 @@ answer, and bad input (an age past 240 months, an unknown tool) comes back as a 
 cd backend && python -m pytest -q tests
 ```
 
-The tests need no API key: scripted fake clients stand in for Claude, Gemini and Ollama, and `test_notebook.py` executes the
+All 239 tests pass offline in about a minute. The tests need no API key: scripted fake clients stand in for Claude, Gemini and Ollama, and `test_notebook.py` executes the
 whole notebook with it.
 
 ## Evaluation design
@@ -256,7 +266,7 @@ whole notebook with it.
 * **Primary endpoints** (fixed before the test run): height MAE pooled over both horizons on paired valid values;
   H1 = tier 2 minus tier 0, H2 = tier 2 minus `keep_z`, each supported only if its 95% child-bootstrap interval lies
   below zero.
-* **Study B.** 301 test items built in code with an exact LMS answer key: 200 real visits and about 100 trap items
+* **Study B.** 301 test items built in code with an exact LMS answer key: 200 real visits and 101 trap items
   (imperial units, the same value at 23.9 and 24.0 months, ages past 240 months, z = ±3.5). Tiers 0 and 1. H3 =
   silent-failure rate (a wrong answer with no warning), tier 1 minus tier 0. Baselines: always z = 0, and the exact
   formula on the raw input with no unit or range check.

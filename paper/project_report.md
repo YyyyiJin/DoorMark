@@ -63,20 +63,20 @@ fixed before the test run; the positive control (tools reproduce the published t
 - **H1 not supported:** tools made the agent less accurate. Tier 2 minus tier 0, height pooled over both horizons:
   {{primary:H1:height:d}} cm [{{primary:H1:height:lo}}, {{primary:H1:height:hi}}].
 - **H2 not supported:** tier 2 minus keep-percentile: {{primary:H2:height:d}} cm [{{primary:H2:height:lo}},
-  {{primary:H2:height:hi}}]. Every AI tier is about twice as far off as keep-percentile. The agent loses by moving
+  {{primary:H2:height:hi}}]. At 12 months every AI tier is 1.7–1.9 times as far off as keep-percentile. The agent loses by moving
   children off their percentile line: 16 % of tier 2's height forecasts move more than 0.6 SD and carry 64 % of its
   extra error.
 - **H3 supported:** on 301 items, the calculator cut silent percentile errors (wrong, with no warning) from
   {{calc:calc_tier0:silent_failure}} % to {{calc:calc_tier1:silent_failure}} % ({{h3:d}} points [{{h3:lo}}, {{h3:hi}}]).
-- No subgroup favours the agent (0 of 26, exploratory), and the best prompting strategy (the agent outputs only a
-  z-score change and code converts it) still trails keep-percentile by {{pair:strat_pct_retry:keep_z:height:12:d}} cm
+- No subgroup favours the agent (0 of 26, exploratory), and the best prompting strategy (exploratory: the agent outputs
+  only a z-score change and code converts it) still trails keep-percentile by {{pair:strat_pct_retry:keep_z:height:12:d}} cm
   at 12 months.
 
-**The finding, applied.** The app forecasts with code: keep-percentile under 9 years and ridge from 9 years (chosen on
-dev), and z-trend for teenagers whose percentile moved 10+ points in a year (post hoc). The LLM explains.
+**The finding, applied.** The app forecasts with code: keep-percentile under 9 years and ridge from 9 years (each band's
+method chosen on dev; serving separate bands was decided after the test results), and z-trend for teenagers whose percentile moved 10+ points in a year (post hoc). The LLM explains.
 
 **Reproducible.** Fixed seeds, pinned dependencies, data fetched and checksummed by a script, every raw model output
-committed, every number in our reports taken from those files, and 214 offline tests. Full method, tables and
+committed, every number in our reports taken from those files, and 239 offline tests. Full method, tables and
 figures: `paper/report.pdf`.
 
 ## Significance
