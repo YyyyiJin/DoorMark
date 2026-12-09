@@ -76,7 +76,7 @@ fixed before the test run; the positive control (tools reproduce the published t
 dev), and z-trend for teenagers whose percentile moved 10+ points in a year (post hoc). The LLM explains.
 
 **Reproducible.** Fixed seeds, pinned dependencies, data fetched and checksummed by a script, every raw model output
-committed, every number in our reports taken from those files, and 214 offline tests. Full method, tables and
+committed, every number in our reports taken from those files, and 239 offline tests. Full method, tables and
 figures: `paper/report.pdf`.
 
 ## Significance
