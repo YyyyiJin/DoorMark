@@ -110,8 +110,9 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
   and never written to the database, logs or notebook outputs.
 - `TINYTREND_PROVIDER` picks `gemini`, `anthropic` or `ollama`. If it is empty, Anthropic is used when it has a key,
   then Gemini when it has a key, otherwise Ollama (which counts as available only if its server answers).
-- At most `TINYTREND_GEMINI_RPM` Gemini requests go out in any minute (in the app, 2 of them kept for chat replies), and
-  requests are retried on HTTP 429/5xx with the server's suggested delay. The app's only model use is the chat
+- At most `TINYTREND_GEMINI_RPM` Gemini requests go out in any minute for the agent and evaluation, retried on HTTP
+  429/5xx with the server's suggested delay. The chat assistant has its own limit (`TINYTREND_CHAT_GEMINI_RPM`, default
+  15) on its own fast model, a 15 s timeout, and moves to fallback models when one is busy or out of quota. The app's only model use is the chat
   assistant, run without extended thinking for speed (`TINYTREND_CHAT_THINKING`); the evaluation keeps thinking on. In the evaluation, failures caused by the API or server are not scored; they are retried on the next
   run, and a run stops after 5 in a row, keeping finished work.
 
@@ -158,7 +159,7 @@ talk about worries in plain language. It uses the same provider and keys as the 
    worried parent's answer with their feeling, and never diagnoses.
 6. Speed: the account's children are in the system prompt, so saving a measurement takes 3 model calls (intent,
    tool, reply); thinking is
-   off (`TINYTREND_CHAT_THINKING`); with Gemini, chat calls may use the 2 per-minute slots the app keeps free in the
-   shared rate limiter, so chat can proceed when offline evaluations use the other request slots.
+   off (`TINYTREND_CHAT_THINKING`); with Gemini, the chat uses its own rate limiter, so a reply never waits behind an
+   offline evaluation.
 7. New tools (for example retrieval over growth guidelines) are added with the `@chat_tool` decorator; see
    `docs/DEVELOPMENT.md` section 5.7.

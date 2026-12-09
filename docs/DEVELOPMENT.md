@@ -5,21 +5,23 @@ modules fit together, and what to watch out for when changing them. The architec
 storage, and API-key handling are described in [system_design.md](system_design.md); this guide links there instead of
 repeating it. For the project's purpose and the evaluation design, see the [README](../README.md).
 
-> Every command here was checked with Python 3.13 and the pinned `requirements.txt` (all 21 tests pass in about 15 s).
+> Every command here was checked with Python 3.13 and the pinned `requirements.txt` (all 239 tests pass in about a minute).
 
 ---
 
 ## 1. The project in one paragraph
 
-An LLM agent forecasts a child's height and weight 6 and 12 months ahead. It has two entry points that share the same
+tinyTrend forecasts a child's height and weight 6 and 12 months ahead and studies whether an LLM agent with
+growth-chart tools does it better than simple statistical methods. It has two entry points that share the same
 `backend/` code:
 
 - **Web app** (FastAPI + plain JS, installable on a phone): parents enter measurements and see WHO/CDC percentile
-  charts with the forecast.
+  charts with the forecast. The forecast comes from the validated statistical method in
+  `results/recommendation.json`, not from the agent; an optional chat assistant uses an LLM to talk and enter data.
 - **Evaluation notebook** (`notebooks/evaluation.ipynb`): measures the agent's accuracy on the Berkeley Growth Study
   and compares it with simple baselines.
 
-Because both import the same modules, the notebook measures exactly the agent the app runs.
+Both import the same growth calculations and baselines, so the app's forecast is the method the evaluation measured.
 
 ---
 
@@ -37,8 +39,8 @@ cp .env.example .env                                    # then put your API key 
   any dependency.
 - `.env` is in `.gitignore`: **never commit it**. The app and the notebook read `.env` in the repository root;
   variables already exported in the shell win over `.env` (see `load_dotenv()` in `backend/agents/providers/env.py`).
-- You can develop without any key: the app falls back to the keep-percentile baseline, and the tests use fake clients
-  with no network access.
+- You can develop without any key: the app's forecasts never need a model (only the chat assistant does), and the
+  tests use fake clients with no network access.
 
 ### 2.1 Environment variables
 
@@ -87,7 +89,8 @@ rate and the model name next to any result.
 
 ## 3. Running the app
 
-**Start it from inside `backend/`.** `backend/` itself is not a package: its folders `growth/`, `agents/`, `web/`
+**Start it from inside `backend/`** (or from the repository root with `python -m uvicorn app:app --app-dir backend`,
+as in the README). `backend/` itself is not a package: its folders `growth/`, `agents/`, `web/`
 and `evaluation/` are imported from there (`from growth import growth_ref`, `from agents.agent import ...`):
 
 ```bash
@@ -97,7 +100,7 @@ uvicorn app:app --reload
 
 Then open http://localhost:8000.
 
-> Common mistake: running `uvicorn backend.app:app` from the repository root fails with
+> Common mistake: running `uvicorn backend.app:app` (without `--app-dir backend`) from the repository root fails with
 > `ModuleNotFoundError: No module named 'growth_ref'`.
 
 - The first start creates `backend/data/app.db` (gitignored).
@@ -136,7 +139,8 @@ revealed).
 | PUT / DELETE | `/api/children/{cid}` | Update / delete a child (measurements are deleted with it) |
 | GET / POST | `/api/children/{cid}/records` | List / add measurements `{date, height_cm?, weight_kg?}`; returns the full list with age and percentiles |
 | PUT / DELETE | `/api/records/{rid}` | Update / delete a measurement |
-| POST | `/api/children/{cid}/forecast` | Forecast `{method: "agent"\|"keep_z", tier: 0-3}`; targets are the last measurement's age + 6 and + 12 months |
+| POST | `/api/children/{cid}/forecast` | The app's one forecast: body `{}` or `{"method": "recommended"}` (any other method is refused with 422); targets are the last measurement's age + 6 and + 12 months; returns the predictions, the measured range and the explanation |
+| GET | `/api/recommendation` | The served method per age band, the swing rule and the measured ranges (`results/recommendation.json`) |
 | GET | `/api/reference` | Percentile curves `?sex=&measure=height\|weight&start=&end=` (months) |
 | GET | `/api/accuracy` | Contents of `results/latest_summary.json`, for the app's Accuracy page |
 | POST | `/api/demo` | Add the two demo children |
@@ -144,10 +148,9 @@ revealed).
 | GET | `/api/chat/history` | The conversation the chat panel shows (since the last New conversation) |
 | POST | `/api/chat/new` | New conversation: the panel starts empty, the old conversation is kept as a summary |
 
-The forecast response has a `notice` field: when no model is available or the agent's answer is invalid, the server
-returns the `keep_z` baseline and explains why in `notice` ("Showing the keep-percentile baseline instead: ...", with
-the run error passed through `user_message()`). The front end then marks that agent as failed instead of
-drawing a duplicate line.
+The forecast response has a `notice` field: it is null normally; when the configured method cannot be served (for
+example `ridge_z` without saved weights, or no `results/recommendation.json`), the server returns the `keep_z` baseline
+and explains why in `notice` ("Showing the keep-percentile baseline instead: ...").
 
 Validation: a measurement date cannot be before the birth date and age cannot exceed 240 months (20 years, the end of
 the reference tables); height 30-230 cm, weight 0.5-250 kg; a forecast target beyond 240 months returns 422.
@@ -484,7 +487,7 @@ configuration:
 | `SPLIT` | `"dev"` | iterate on prompts/tools with dev; run test once for the final numbers |
 | `MAX_CHILDREN` | `10` | cost control; `None` = all |
 | `TIERS` | `[0, 1, 2, 3]` | tiers to run |
-| `REPS` | `1` | repetitions per task (3 for the final run) |
+| `REPS` | `1` | repetitions per task (the reported run used 1) |
 | `RUN_LLM_CONTROLS` | `False` | also run the noise / shuffled-history controls with the agent |
 | `WORKERS` | anthropic 4, gemini 2, otherwise 1 | parallel calls |
 
@@ -648,8 +651,8 @@ forecast card's method and its measured ranges, from `scripts/make_recommendatio
   `app.db` (or the file `TINYTREND_DB` points to).
 - API keys stay on the machine that runs the server or notebook. They are never sent to the browser and never written
   to the database, logs or notebook outputs.
-- Agent requests are slow (Gemini's free tier is paced at 8 requests per minute, and a forecast may take several
-  turns); the front end shows the elapsed time. The baseline always returns at once.
+- The app's forecast needs no model and returns at once. Chat replies depend on the model: a local 8B model without a
+  GPU is slow, and a reply ends with an error after `TINYTREND_CHAT_DEADLINE_S` seconds.
 - The reference tables cover 0-20 years only. Forecasts are for a course project and are not medical advice.
 
 ---
