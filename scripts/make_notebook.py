@@ -27,9 +27,9 @@ about 6 and 12 months later.
 | `agent_tier0` | LLM agent (`PROVIDER` below), no calculation tools |
 | `agent_tier1` | + `compute_zscore`, `value_from_zscore` |
 | `agent_tier2` | + `get_reference_curve` |
-| `agent_tier3` | + `check_growth_flags` (scored by **classification accuracy**, not MAE) |
+| `agent_tier3` | + `check_growth_flags` (MAE as a secondary result, plus growth-flag classification accuracy) |
 
-The agent code in `backend/` is the same code the app runs. Only the tool list changes between tiers.
+The agent code in `backend/` is shared with the app's chat assistant (the app's forecasts use validated statistical methods, not the agent). Only the tool list changes between tiers.
 
 **Metrics.** MAE (cm, kg), z-score MAE, bias, hit rate, invalid output rate. Paired differences with 95% CIs from a
 bootstrap that resamples children. LLM tiers run `REPS` times; errors are averaged over valid reps per target.
@@ -200,7 +200,7 @@ md("""
 The defaults are a small, cheap **dev** run for checking that everything works.
 
 **For the numbers in the final paper, use:**
-`SPLIT = "test"`, `MAX_CHILDREN = None`, `REPS = 3`, and a new `RUN_NAME` such as `"gemini_final"`.
+`SPLIT = "test"`, `MAX_CHILDREN = None`, `REPS = 1`, and a new `RUN_NAME` (the reported run is `qwen3-8b_final`: `qwen3:8b` through Ollama, one repetition per task, run with `scripts/run_strategies.py` as in the README).
 Run it once, after all prompt and tool changes are done on the dev split (children are split 30/70 by id).
 The paper scripts read `results/<RUN_NAME>/main.jsonl`, `crossing.jsonl`, `noise.jsonl`, `shuffled.jsonl` and
 `main_agent_log.jsonl`. The cell prints how many agent calls the run needs.

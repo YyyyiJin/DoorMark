@@ -38,21 +38,19 @@
 | LLM + z + curves + flags vs LLM + z + curves | -0.08 [-0.25, +0.09] | -0.10 [-0.31, +0.14] | -0.34 [-0.90, +0.08] | -0.27 [-0.75, +0.11] |
 | strategy: pct_retry vs LLM + z + curves | -0.48 [-0.64, -0.33] | -0.81 [-1.00, -0.61] | -0.71 [-1.25, -0.35] | -0.81 [-1.25, -0.47] |
 
-**Table 3.** Controls: 12-month MAE under each condition (height cm / weight kg). Own history: all 102 test children; noisy and other-child histories: the fixed 30-child control subset, all methods on the same children.
+**Table 3.** Controls: 12-month MAE under each condition (height cm / weight kg). Own, noisy and other-child histories: the fixed 30-child control subset, all methods on the same children; crossing: the 100 tasks whose targets cross 24 months.
 
 | Method | Own history | Noisy history | Other child's history | Crossing 24 m: 6-month height bias |
 |---|---|---|---|---|
-| keep-percentile | 1.09 / 1.36 | 1.45 / 1.58 | 6.59 / 8.59 | -1.40 cm (MAE 1.71) |
-| z-trend | 1.19 / 1.39 | 1.79 / 1.59 | 6.89 / 8.68 | -1.12 cm (MAE 1.83) |
-| ridge on z | 1.13 / 1.27 | 1.61 / 1.50 | 6.60 / 8.58 | -0.92 cm (MAE 1.46) |
-| LLM + z + curves | 2.10 / 2.40 | 2.61 / 2.52 | 6.67 / 8.45 | -0.62 cm (MAE 2.32) |
+| keep-percentile | 1.17 / 1.56 | 1.45 / 1.58 | 6.59 / 8.59 | -1.40 cm (MAE 1.71) |
+| z-trend | 1.21 / 1.56 | 1.79 / 1.59 | 6.89 / 8.68 | -1.12 cm (MAE 1.83) |
+| ridge on z | 1.19 / 1.45 | 1.61 / 1.50 | 6.60 / 8.58 | -0.92 cm (MAE 1.46) |
+| LLM + z + curves | 2.17 / 2.52 | 2.61 / 2.52 | 6.67 / 8.45 | -0.62 cm (MAE 2.32) |
 
-**Table 4.** Supplementary: height at 18 years, all cutoffs 2-14 y pooled (102 children, 714 tasks). MAE and paired difference vs keep-percentile, 95% CI by child bootstrap.
+**Table 4.** Supplementary: height at 18 years, all cutoffs 2-14 y pooled (102 children, 714 tasks). MAE and paired difference vs keep-percentile, 95% CI by child bootstrap. Baselines only: the agent was not run on this task set.
 
 | Method | MAE (cm) | Bias (cm) | vs keep-percentile (cm) |
 |---|---|---|---|
 | keep-percentile | 3.24 [2.85, 3.63] | -0.67 | (baseline) |
 | mean-of-3 z | 3.27 [2.89, 3.70] | -0.83 | +0.03 [-0.03, +0.10] |
 | z-trend | 7.86 [7.41, 8.36] | +0.36 | +4.62 [+4.10, +5.11] |
-| LLM, no tools | TBD | TBD | TBD |
-| LLM + z + curves | TBD | TBD | TBD |

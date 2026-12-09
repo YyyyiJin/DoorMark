@@ -123,7 +123,7 @@ Each item is one child, one age, one measurement; the answer key is computed by 
 
 **Clean items (about 200 on test):** real Berkeley visits, stratified so every cell has items: 2 sexes × 2 measures × 5 age bands (0-2, 2-5, 5-10, 10-15, 15-20 y), about 10 per cell, sampled with seed 3.
 
-**Trap items (about 100 on test, 25 per kind):** each starts from a clean item and changes one thing.
+**Trap items (101 on test: 25 per kind, 26 at the 24-month boundary):** each starts from a clean item and changes one thing.
 
 | Trap | Construction | Correct answer | What a failure looks like |
 | --- | --- | --- | --- |

@@ -17,7 +17,7 @@
 ```bash
 pip install -r requirements.txt
 python scripts/paper_results.py                 # baselines + controls on the test split, all tables and figures
-# after running notebooks/evaluation.ipynb with SPLIT="test", MAX_CHILDREN=None, REPS=3, RUN_NAME="<run>":
+# the reported run is results/qwen3-8b_final (one repetition per task); for a new run see the README:
 python scripts/paper_results.py --run <run>     # adds the agent tiers to every table and figure
 python scripts/build_paper.py                   # report.pdf (needs pandoc and Chrome/Chromium), checks the page limit
 python scripts/build_project_report.py          # project_report.pdf, the two-page report; fails past two pages

@@ -14,19 +14,24 @@ Yi Jin · Jie Li · Lujia Yang
 ## Contributions
 
 - **Yi Jin** built the first version of the app (accounts, WHO/CDC charts, forecast cards, chat assistant), the
-  evaluation notebook, the baselines and controls, and the first report draft with its figure script. In December:
-  the subgroup analysis by age and percentile swing (H4), the app rule that serves only validated forecast methods
-  (with z-trend for volatile teenagers), the Accuracy page's error state, and the final slide deck.
+  evaluation notebook, the baselines and controls, the developer guide, and the first report draft with its figure
+  script; made the chat and forecasts faster, with visible progress. In December: the subgroup analysis by age and
+  percentile swing (H4), the app rule that serves only validated forecast methods (with z-trend for volatile
+  teenagers), the Accuracy page's error state, and chatbot testing and tuning: a faster Gemini chat that stays within
+  its answer boundaries and no longer invents forecast ranges.
 - **Lujia Yang** built the shared tool-use loop that every model provider and both studies run on, the error
-  conventions and the module structure (growth, agents, web), and made the code run on Windows. In December: the
-  `pct_forced` strategy and its dev check, the single place that builds the app's recommended forecast, and the chat
-  assistant's forecast explanations, reassurance for parents, intent routing and server-side memory. Reviewed and
-  merged pull requests.
+  conventions and the module structure (growth, agents, web), removed the retrieval experiment, and made the code run
+  on Windows. In December: the `pct_forced` strategy and its dev check, the single place that builds the app's
+  recommended forecast, the chat assistant's forecast explanations, reassurance for parents, intent routing and
+  server-side memory, and chat reliability (no reply hangs, measurements saved through the chat are checked in code,
+  Gemini falls back to other models with a clear error). Reviewed and merged pull requests.
 - **Jie Li** wrote the design documents that fixed the hypotheses before the test run, built the task sets, sharding
   and merge step, and ran every agent run on two Macs (dev pilot, strategy screen, test run). Built Study B (the
-  calculator audit) and turned its traps into app guardrails; added the `ridge_z` baseline, the prompting strategies,
-  the MCP server, the checksummed data retrieval, the recommended forecast with a measured error range, offline tests
-  for the app and evaluation, the raw-results release, and the report numbers generated from it.
+  calculator audit) and turned its traps into app guardrails; added the `ridge_z` baseline, the prompting strategies
+  and the per-age-band method choice, the shuffled-history control for the agent, the agent and move analyses, the
+  MCP server, the checksummed data retrieval, the recommended forecast with a measured error range and the Accuracy
+  page, offline tests for the app and evaluation, the raw-results release, the report numbers generated from it, and
+  this two-page report.
 - **All:** slides, rehearsals, and reviewing each other's pull requests.
 
 ## Problem
@@ -63,17 +68,17 @@ fixed before the test run; the positive control (tools reproduce the published t
 - **H1 not supported:** tools made the agent less accurate. Tier 2 minus tier 0, height pooled over both horizons:
   {{primary:H1:height:d}} cm [{{primary:H1:height:lo}}, {{primary:H1:height:hi}}].
 - **H2 not supported:** tier 2 minus keep-percentile: {{primary:H2:height:d}} cm [{{primary:H2:height:lo}},
-  {{primary:H2:height:hi}}]. Every AI tier is about twice as far off as keep-percentile. The agent loses by moving
+  {{primary:H2:height:hi}}]. At 12 months every AI tier is 1.7–1.9 times as far off as keep-percentile. The agent loses by moving
   children off their percentile line: 16 % of tier 2's height forecasts move more than 0.6 SD and carry 64 % of its
   extra error.
 - **H3 supported:** on 301 items, the calculator cut silent percentile errors (wrong, with no warning) from
   {{calc:calc_tier0:silent_failure}} % to {{calc:calc_tier1:silent_failure}} % ({{h3:d}} points [{{h3:lo}}, {{h3:hi}}]).
-- No subgroup favours the agent (0 of 26, exploratory), and the best prompting strategy (the agent outputs only a
-  z-score change and code converts it) still trails keep-percentile by {{pair:strat_pct_retry:keep_z:height:12:d}} cm
+- No subgroup favours the agent (0 of 26, exploratory), and the best prompting strategy (exploratory: the agent outputs
+  only a z-score change and code converts it) still trails keep-percentile by {{pair:strat_pct_retry:keep_z:height:12:d}} cm
   at 12 months.
 
-**The finding, applied.** The app forecasts with code: keep-percentile under 9 years and ridge from 9 years (chosen on
-dev), and z-trend for teenagers whose percentile moved 10+ points in a year (post hoc). The LLM explains.
+**The finding, applied.** The app forecasts with code: keep-percentile under 9 years and ridge from 9 years (each band's
+method chosen on dev; serving separate bands was decided after the test results), and z-trend for teenagers whose percentile moved 10+ points in a year (post hoc). The LLM explains.
 
 **Reproducible.** Fixed seeds, pinned dependencies, data fetched and checksummed by a script, every raw model output
 committed, every number in our reports taken from those files, and 239 offline tests. Full method, tables and

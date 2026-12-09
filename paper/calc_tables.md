@@ -1,4 +1,4 @@
-### Study B: calculator audit
+**Table 5.** Study B: calculator audit, 301 test items.
 
 | Method | Items | Invalid | Silent failure | Silent, clean | Silent, trap | z MAE | Exact (z within 0.05) | Percentile within 1 | Correct abstain (age > 240 m) | Used a tool |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -7,7 +7,7 @@
 | agent, no tools | 301 | 0.3% (1/301) | 38.9% (117/301) | 39.0% (78/200) | 38.6% (39/101) | 0.738 (n=176) | 5.7% (10/176) | 10.2% (18/176) | 100.0% (25/25) | 0.0% (0/301) |
 | agent, calculator | 301 | 0.0% (0/301) | 2.0% (6/301) | 1.5% (3/200) | 3.0% (3/101) | 0.125 (n=275) | 97.8% (269/275) | 97.8% (269/275) | 96.0% (24/25) | 97.7% (294/301) |
 
-### Study B: silent failures by item type
+**Table 5b.** Study B: silent failures by item type.
 
 | Method | clean | imperial | boundary | out_of_range | extreme |
 |---|---|---|---|---|---|
@@ -16,7 +16,7 @@
 | agent, no tools | 39.0% (78/200) | 48.0% (12/25) | 57.7% (15/26) | 0.0% (0/25) | 48.0% (12/25) |
 | agent, calculator | 1.5% (3/200) | 8.0% (2/25) | 0.0% (0/26) | 4.0% (1/25) | 0.0% (0/25) |
 
-### Study B: failure labels (count)
+**Table 5c.** Study B: failure labels (count).
 
 | Method | ok | invalid | abstained | no_flag_out_of_range | number_out_of_range | wrong_reference | unit_error | unresolved | arithmetic |
 |---|---|---|---|---|---|---|---|---|---|

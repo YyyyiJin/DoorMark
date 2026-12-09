@@ -27,6 +27,7 @@ def _fake_results():
             "crossing": [row(m, "height", 6, 1.7, -1.4) for m in ("keep_z",) + AGENTS],
             "noise": [row(m, "height", 12, 1.5) for m in ("keep_z", "z_trend", "agent_tier2")],
             "shuffled": [row(m, "height", 12, 6.2) for m in ("keep_z", "agent_tier2")],
+            "own": [row(m, "height", 12, 1.2) for m in ("keep_z", "z_trend", "agent_tier2")],
             "primary": {"H1 agent_tier2 - agent_tier0": endpoint, "H2 agent_tier2 - keep_z": endpoint, "note": "x"},
             "validity": {m: {"valid_forecasts": 0.97} for m in AGENTS},
             "tool_usage": [{"method": m, "mean_tool_calls": 3.25} for m in AGENTS]}

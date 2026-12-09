@@ -29,21 +29,21 @@ Nov 29, 2026 · JJ (Jie Li) · Revised after the dev pilot and the strategy scre
 
 ## Course requirements
 
-Most of the method already meets the rubric; the gaps are the agent results, two README items, committed data files, and the talk.
+*Status updated Dec 9, 2026; the rest of this plan is the Nov 29 snapshot.*
 
 | Requirement (from the course document) | Status | Where we stand |
 | --- | --- | --- |
 | One-sentence question with a comparison | Done | H1 and H2 in `paper/report.md` |
 | A control or baseline that could fail | Done | Negative, noise and positive controls; 3 baselines |
-| Results with uncertainty, limitations stated | Partial | All rows have 95% child-bootstrap CIs (Dec 2); the conclusion sentences are still to write |
+| Results with uncertainty, limitations stated | Done | 95% child-bootstrap CIs on every row; conclusions and limitations in `paper/report.pdf` |
 | Fixed seeds, pinned dependencies | Done | Seeds 0/1/2, `requirements.txt` pinned |
-| README: division of work | Missing | Not in the README |
-| README: AI-tool disclosure | Missing | Not in the README; required, and non-disclosure is penalized |
-| One script or notebook per figure | Partial | `scripts/paper_results.py` covers Figures 1-4; Study B needs one |
-| Commit history across the term | Partial | Nov 10-22 so far; JJ's first commits merged in PR #16 (Nov 29) |
-| No data files committed, retrieval script instead | Missing | `berkeley.csv` and `lms_tables.json` are committed; `data_prep.py` can rebuild them |
-| Report: 3 pages, 2-4 figures | Missing | Draft exists; agent numbers missing |
-| Presentation, every member presents | Missing | Not started |
+| README: division of work | Done | README "Division of work" and `paper/project_report.pdf` |
+| README: AI-tool disclosure | Done | README "Use of AI tools" |
+| One script or notebook per figure | Done | Figures 1-4 `scripts/paper_results.py`, Figure 5 `scripts/calc_report.py`, Figure 6 `analysis/subgroups/` (`paper/README.md`) |
+| Commit history across the term | Done | Nov 10-Dec 9, 63+ merged pull requests from all three members |
+| No data files committed, retrieval script instead | Done | `backend/data_prep.py` downloads and checksums both files; neither is committed |
+| Report: 3 pages, 2-4 figures | Done | `paper/report.pdf` (3 pages of main text) and the two-page `paper/project_report.pdf` |
+| Presentation, every member presents | Ready | Slides in `slides/`; each member presents their own component |
 
 ## Workstreams
 

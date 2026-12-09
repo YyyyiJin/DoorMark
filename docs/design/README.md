@@ -1,5 +1,10 @@
 # Design documents (for team review)
 
+> **Historical planning snapshot (Nov 29, 2026), partly updated afterwards.** These documents record what was
+> planned and fixed before the test run. Sections marked "Changed" were updated later; other sections were not.
+> Where they differ from the [README](../README.md) or [paper/](../paper/), the README and paper are current (for
+> example, the app has no Research view and does not forecast with the AI agent).
+
 Snapshot of the design and planning documents, Nov 29, 2026. They are drafts for the team to review: comment on the
 pull request, or edit and push changes on the `docs/design-docs` branch. Read them in this order:
 

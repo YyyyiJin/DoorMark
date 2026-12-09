@@ -118,7 +118,7 @@ def pct(r: dict | None) -> str:
 
 
 def tables(s: dict, h3: dict | None, methods: list[str]) -> str:
-    lines = ["### Study B: calculator audit", "",
+    lines = ["**Table 5.** Study B: calculator audit, 301 test items.", "",
              "| Method | Items | Invalid | Silent failure | Silent, clean | Silent, trap | z MAE | Exact (z within 0.05) "
              "| Percentile within 1 | Correct abstain (age > 240 m) | Used a tool |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -131,12 +131,12 @@ def tables(s: dict, h3: dict | None, methods: list[str]) -> str:
         lines.append(f"| {LABEL[m]} | {r['items']} | {pct(r['invalid'])} | {pct(r['silent_failure'])} | "
                      f"{pct(r['silent_failure_clean'])} | {pct(r['silent_failure_trap'])} | {mae} | {pct(r['exact'])} | "
                      f"{pct(r['pct_within_1'])} | {pct(r['correct_abstain'])} | {pct(r['tool_call_rate'])} |")
-    lines += ["", "### Study B: silent failures by item type", "",
+    lines += ["", "**Table 5b.** Study B: silent failures by item type.", "",
               "| Method | " + " | ".join(("clean", *TRAPS)) + " |", "|---|" + "---|" * (1 + len(TRAPS))]
     for m in methods:
         r = s.get(m)
         lines.append(f"| {LABEL[m]} | " + " | ".join(pct(r["by_trap"][t]) if r else "TBD" for t in ("none", *TRAPS)) + " |")
-    lines += ["", "### Study B: failure labels (count)", "", "| Method | " + " | ".join(LABELS) + " |",
+    lines += ["", "**Table 5c.** Study B: failure labels (count).", "", "| Method | " + " | ".join(LABELS) + " |",
               "|---|" + "---|" * len(LABELS)]
     for m in methods:
         r = s.get(m)

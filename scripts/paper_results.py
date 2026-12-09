@@ -221,6 +221,8 @@ def main():
     sx = M.summary_table(dfx, seed=SEED)
     sn = M.summary_table(dfn, seed=SEED)
     ss = M.summary_table(dfs, seed=SEED)
+    # own history on the control subset, so each control is compared with the same children
+    so = M.summary_table(df[df.child_id.isin(set(dfn.child_id))], seed=SEED)
 
     # ---------- positive control: tools reproduce published medians ----------
     pos = {
@@ -252,6 +254,7 @@ def main():
         "summary": summary.to_dict("records"), "paired": paired.to_dict("records"),
         "classification": cls.to_dict("records"),
         "crossing": sx.to_dict("records"), "noise": sn.to_dict("records"), "shuffled": ss.to_dict("records"),
+        "own": so.to_dict("records"),
         "primary": {"H1 agent_tier2 - agent_tier0": pooled_paired(df, "agent_tier2", "agent_tier0")
                     if {"agent_tier2", "agent_tier0"} <= set(present) else None,
                     f"H2 {H2_TIER} - keep_z": pooled_paired(df, H2_TIER, "keep_z") if H2_TIER in present else None,
@@ -308,8 +311,9 @@ def main():
             r = prow(a, b, meas, h)
             cells.append("TBD" if r is None else f"{r.mean_diff:+.2f} [{r.CI_low:+.2f}, {r.CI_high:+.2f}]")
         lines.append(f"| {lab(a)} vs {lab(b)} | " + " | ".join(cells) + " |")
-    lines += ["", "**Table 3.** Controls: 12-month MAE under each condition (height cm / weight kg). Own history: all 102 test "
-              "children; noisy and other-child histories: the fixed 30-child control subset, all methods on the same children.", "",
+    lines += ["", "**Table 3.** Controls: 12-month MAE under each condition (height cm / weight kg). Own, noisy and other-child "
+              f"histories: the fixed {int(dfn.child_id.nunique())}-child control subset, all methods on the same children; "
+              "crossing: the 100 tasks whose targets cross 24 months.", "",
               "| Method | Own history | Noisy history | Other child's history | Crossing 24 m: 6-month height bias |",
               "|---|---|---|---|---|"]
     for m in ["keep_z", "z_trend", RIDGE, H2_TIER]:
@@ -317,13 +321,17 @@ def main():
             a, b = srow(t, m, "height", 12), srow(t, m, "weight", 12)
             return "TBD" if a is None or b is None else f"{a['MAE']:.2f} / {b['MAE']:.2f}"
         xb = srow(sx, m, "height", 6)  # crossing tasks only have the 6-month horizon (yearly visits 2-8 y)
-        lines.append(f"| {lab(m)} | {two(summary)} | {two(sn)} | {two(ss)} | "
+        lines.append(f"| {lab(m)} | {two(so)} | {two(sn)} | {two(ss)} | "
                      f"{'TBD' if xb is None else f'{xb['bias']:+.2f} cm (MAE {xb['MAE']:.2f})'} |")
     lines += ["", f"**Table 4.** Supplementary: height at 18 years, all cutoffs 2-14 y pooled "
               f"({numbers['adult']['n_children']} children, {len(adult_tasks)} tasks). MAE and paired difference vs "
-              "keep-percentile, 95% CI by child bootstrap.", "",
+              "keep-percentile, 95% CI by child bootstrap."
+              + ("" if any(is_model_method(m) for m in set(sa.method)) else " Baselines only: the agent was not run on this task set."),
+              "",
               "| Method | MAE (cm) | Bias (cm) | vs keep-percentile (cm) |", "|---|---|---|---|"]
     for m in ["keep_z", "keep_z_mean3", "z_trend", "agent_tier0", "agent_tier2"]:
+        if is_model_method(m) and m not in set(sa.method):
+            continue   # the agent was not run on this supplementary task set: leave the row out, not TBD
         r = sa[sa.method == m]
         q = pa[pa.a == m] if len(pa) else pa
         mae = "TBD" if r.empty else f"{r.iloc[0].MAE:.2f} [{r.iloc[0].MAE_CI_low:.2f}, {r.iloc[0].MAE_CI_high:.2f}]"
@@ -404,7 +412,7 @@ def main():
 
     # Figure 4: controls (12-month height MAE)
     fig, ax = plt.subplots(figsize=(7.2, 2.4))
-    cond_tables = [("own history", summary), ("noisy history", sn), ("other child's history", ss)]
+    cond_tables = [("own history", so), ("noisy history", sn), ("other child's history", ss)]
     show = ["keep_z", "z_trend", RIDGE, H2_TIER]
     x = np.arange(len(show))
     for j, (name, t) in enumerate(cond_tables):
