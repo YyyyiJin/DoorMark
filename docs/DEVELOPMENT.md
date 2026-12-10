@@ -26,8 +26,8 @@ Because both import the same modules, the notebook measures exactly the agent th
 ## 2. Setup
 
 ```bash
-git clone https://github.com/yyyyijin/tinytrend
-cd tinytrend
+git clone https://github.com/YyyyiJin/DoorMark
+cd DoorMark
 python3.13 -m venv .venv && source .venv/bin/activate   # a virtual environment is recommended; results were made with 3.13
 pip install -r requirements.txt
 cp .env.example .env                                    # then put your API key in .env

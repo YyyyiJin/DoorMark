@@ -72,12 +72,12 @@ os.environ["TINYTREND_OLLAMA_MODEL"] = OLLAMA_MODEL
 os.environ["TINYTREND_GEMINI_MODEL"] = GEMINI_MODEL
 os.environ["TINYTREND_GEMINI_RPM"] = str(GEMINI_RPM)
 
-REPO_URL = "https://github.com/YyyyiJin/tinytrend"
+REPO_URL = "https://github.com/YyyyiJin/DoorMark"
 IN_COLAB = "google.colab" in sys.modules
 if IN_COLAB:
-    if not Path("tinytrend").exists():
+    if not Path("DoorMark").exists():
         subprocess.run(["git", "clone", "--depth", "1", REPO_URL], check=True)   # private repo: upload a zip instead
-    os.chdir("tinytrend")
+    os.chdir("DoorMark")
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"], check=True)
 
 # API key: read from the environment or the repo's .env file, otherwise ask (Enter = skip, baselines only)
