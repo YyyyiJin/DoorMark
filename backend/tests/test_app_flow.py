@@ -35,7 +35,7 @@ def test_parent_flow_from_signup_to_logout():
         try:
             c = TestClient(_fresh_app(tmp).app)
             # the page and its script load
-            assert c.get("/").status_code == 200 and "tinyTrend" in c.get("/").text
+            assert c.get("/").status_code == 200 and "Door Mark" in c.get("/").text
             assert c.get("/static/app.js").status_code == 200
 
             # sign up; a new account starts empty

@@ -1,4 +1,4 @@
-# tinyTrend system design
+# Door Mark system design
 
 The web app serves forecasts from statistical methods. Its optional chat assistant uses an LLM and calls the same
 forecast endpoint as the browser. The offline experiment runs LLM forecast agents and statistical baselines against

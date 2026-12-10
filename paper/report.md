@@ -1,6 +1,6 @@
 ---
 title: "Do Growth-Chart Tools Make an LLM Agent a Better Pediatric Growth Forecaster?"
-subtitle: "tinyTrend · CSYE 7380 Generative AI · Final Project Report"
+subtitle: "Door Mark · CSYE 7380 Generative AI · Final Project Report"
 author: "Team Wonder Trio: Lujia Yang, Jie Li, Yi Jin"
 date: "December 2026"
 ---

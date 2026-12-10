@@ -1,5 +1,5 @@
 ---
-title: "tinyTrend: do growth-chart tools make an LLM agent a better child growth forecaster?"
+title: "Door Mark: do growth-chart tools make an LLM agent a better child growth forecaster?"
 subtitle: "CSYE 7380 Generative AI, Fall 2026 · Final project report · github.com/YyyyiJin/tinytrend"
 ---
 
@@ -46,7 +46,7 @@ catch: inches or pounds, an age past 20 years, the WHO→CDC switch at 24 months
 
 ## Accomplishments
 
-**A working app.** tinyTrend is an installable web app (FastAPI, SQLite, Chart.js) where parents track several
+**A working app.** Door Mark is an installable web app (FastAPI, SQLite, Chart.js) where parents track several
 children on WHO/CDC growth charts. Each child gets a 6- and 12-month forecast with a "likely" range taken from the
 method's measured test errors. A chat assistant (Claude, Gemini, or a free local model through Ollama) saves
 measurements typed in plain language ("Leo was 140 cm and 38 kg today") and explains the forecast; its forecast tool
