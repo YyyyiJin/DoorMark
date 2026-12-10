@@ -1,4 +1,4 @@
-"""tinyTrend app server (FastAPI + SQLite). Serves the web app in ../frontend.
+"""Door Mark app server (FastAPI + SQLite). Serves the web app in ../frontend.
 
 Run:  cd backend && uvicorn app:app --reload
 Then open http://localhost:8000
@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 storage.init_db()
 agentmod._GEMINI_LIMITER.set_reserve(2)   # keep 2 Gemini calls per minute free for chat replies
 
-app = FastAPI(title="tinyTrend")
+app = FastAPI(title="Door Mark")
 for module in (accounts, api, chat_api):
     app.include_router(module.router)
 

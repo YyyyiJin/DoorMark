@@ -17,7 +17,7 @@ COMPRESS_AT_ROUNDS = 20
 KEEP_ROUNDS = 2            # the latest rounds stay word for word, so the next reply still has the thread
 MAX_SUMMARY_CHARS = 2500
 
-SYSTEM = """You keep the memory of tinyTrend's chat assistant, which helps parents with their children's growth.
+SYSTEM = """You keep the memory of Door Mark's chat assistant, which helps parents with their children's growth.
 Write the updated summary of the conversation with this parent: the earlier summary (if any) merged with the new
 messages. Keep what the assistant will need later: what the parent asked about and for which child, the worries they
 raised and how they were answered, advice given (for example to book a pediatrician visit or to measure again), and

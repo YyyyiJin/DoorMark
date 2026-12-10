@@ -1,4 +1,4 @@
-# tinyTrend Team Plan
+# Door Mark Team Plan
 
 Nov 29, 2026 · JJ (Jie Li) · Revised after the dev pilot and the strategy screen
 

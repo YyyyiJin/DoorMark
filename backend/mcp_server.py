@@ -1,4 +1,4 @@
-"""tinyTrend's growth tools as an MCP server, so any MCP client (Claude Desktop, Claude Code, ...) can use them.
+"""Door Mark's growth tools as an MCP server, so any MCP client (Claude Desktop, Claude Code, ...) can use them.
 
     python backend/mcp_server.py          # speaks MCP over stdio; a client starts it, people don't
 
@@ -26,7 +26,7 @@ from growth import growth_ref as gr  # noqa: E402
 from web import recommendation as rec  # noqa: E402
 from web import units  # noqa: E402
 
-SERVER = {"name": "tinytrend-growth", "version": "1.0.0"}
+SERVER = {"name": "door-mark-growth", "version": "1.0.0"}
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = ("Growth-chart tools for children 0-20 years (WHO under 24 months, CDC from 24 months). Use them for "
                 "every z-score, percentile, unit conversion and forecast instead of computing these yourself. "
@@ -48,7 +48,7 @@ EXTRA = {
     "forecast_growth": {
         "name": "forecast_growth",
         "description": "Forecast a child's height and weight 6 and 12 months after the last measurement, with the "
-                       "method the tinyTrend evaluation recommends and its measured 'likely' range (the middle 80% of "
+                       "method the Door Mark evaluation recommends and its measured 'likely' range (the middle 80% of "
                        "that method's real errors on held-out children), plus a one-paragraph summary.",
         "input_schema": {"type": "object", "properties": {
             "sex": {"type": "string", "enum": ["male", "female"]},
@@ -153,7 +153,7 @@ def main() -> None:
             try:
                 out = handle(msg)
             except Exception as e:   # a bug in a tool must not kill the server; the client sees the error
-                print(f"tinytrend-growth: {type(e).__name__}: {e}", file=sys.stderr)
+                print(f"door-mark-growth: {type(e).__name__}: {e}", file=sys.stderr)
                 out = {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32603, "message": str(e)}}
         if out is not None:
             sys.stdout.write(json.dumps(out) + "\n")

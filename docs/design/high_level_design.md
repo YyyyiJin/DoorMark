@@ -1,4 +1,4 @@
-# tinyTrend High-Level Design
+# Door Mark High-Level Design
 
 Nov 29, 2026 · JJ (Jie Li) · Draft for team review
 
@@ -6,7 +6,7 @@ Nov 29, 2026 · JJ (Jie Li) · Draft for team review
 
 ## Purpose
 
-**tinyTrend is a growth-forecast assistant for parents whose AI behaviour is chosen and checked by its own evaluation.** Every number it shows can point to the evidence behind it.
+**Door Mark is a growth-forecast assistant for parents whose AI behaviour is chosen and checked by its own evaluation.** Every number it shows can point to the evidence behind it.
 
 It answers two questions at once:
 

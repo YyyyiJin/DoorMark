@@ -6,12 +6,14 @@ Two visual styles of the same deck: pick one for the talk. Same 16 slides, same 
 
 | Style | Files |
 |---|---|
-| Original | `tinytrend_final_presentation.pdf`, `tinytrend_final_presentation.pptx` |
-| Warm (cream, terracotta and teal; Fraunces and Nunito fonts) | `tinytrend_final_presentation_warm.pdf`, `warm/index.html` |
+| Original | `door_mark_final_presentation.pdf`, `door_mark_final_presentation.pptx` |
+| Warm (cream, terracotta and teal; Fraunces and Nunito fonts) | `door_mark_final_presentation_warm.pdf`, `warm/index.html` |
 
-- `tinytrend_final_presentation.pdf`: the deck, 13 main slides and 3 appendix slides (likely Q&A, full results table).
-- `tinytrend_final_presentation.pptx`: the same slides as full-slide images with speaker notes (suggested speaker and time per slide). For an editable version, export from the online deck.
-- `tinytrend_final_presentation_warm.pdf`: the warm style, printed from `warm/index.html`.
+- `door_mark_final_presentation.pdf`: the deck, 13 main slides and 3 appendix slides (likely Q&A, full results table).
+- `door_mark_final_presentation.pptx`: the same slides as full-slide images with speaker notes (suggested speaker and time per slide). For an editable version, export from the online deck.
+- `door_mark_final_presentation_warm.pdf`: the warm style, printed from `warm/index.html`.
+- The original style is made of images from the online deck and still shows the old name, tinyTrend, on its title
+  slide and in its app screenshot. The warm style uses the new name.
 - `warm/index.html`: the warm style's source, one 1920×1080 `<section>` per slide, speaker notes in each slide's `<aside>`.
   Open it in a browser (it loads the two fonts from Google Fonts). To re-print the PDF, use Chrome's print to PDF with
   no margins and no headers, or run headless Chrome with `--print-to-pdf`.

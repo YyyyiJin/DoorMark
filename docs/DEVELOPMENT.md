@@ -1,6 +1,6 @@
-# tinyTrend developer guide
+# Door Mark developer guide
 
-This guide is for anyone who continues work on tinyTrend: how to run the project, how the code is organised, how the
+This guide is for anyone who continues work on Door Mark: how to run the project, how the code is organised, how the
 modules fit together, and what to watch out for when changing them. The architecture diagram, accounts and data
 storage, and API-key handling are described in [system_design.md](system_design.md); this guide links there instead of
 repeating it. For the project's purpose and the evaluation design, see the [README](../README.md).
