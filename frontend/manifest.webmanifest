@@ -1,6 +1,6 @@
 {
-  "name": "Door Mark Growth Forecast",
-  "short_name": "Door Mark",
+  "name": "DoorMark Growth Forecast",
+  "short_name": "DoorMark",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f5f4ef",

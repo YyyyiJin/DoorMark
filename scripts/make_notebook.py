@@ -9,7 +9,7 @@ md = lambda s: C.append(nbf.v4.new_markdown_cell(s.strip()))
 code = lambda s: C.append(nbf.v4.new_code_cell(s.strip()))
 
 md("""
-# Door Mark: accuracy evaluation of the growth-forecast agent
+# DoorMark: accuracy evaluation of the growth-forecast agent
 
 **Research question.** When we give an LLM agent growth-chart calculation tools step by step, how does its error in
 forecasting a child's height and weight 6 and 12 months ahead change, and does it beat the simple

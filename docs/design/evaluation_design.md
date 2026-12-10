@@ -1,4 +1,4 @@
-# Door Mark Evaluation Design
+# DoorMark Evaluation Design
 
 Nov 28, 2026 · JJ (Jie Li) · Draft for review by Yi Jin and Lujia
 
@@ -6,7 +6,7 @@ Nov 28, 2026 · JJ (Jie Li) · Draft for review by Yi Jin and Lujia
 
 ## Overview
 
-Door Mark measures one LLM on two tasks: forecasting a child's growth (Study A) and computing a child's percentile (Study B). The studies share the model, the tool loop, the providers and the growth code; they differ in task, prompt, tools, turn limit (12 for Study A, 6 for Study B) and scoring.
+DoorMark measures one LLM on two tasks: forecasting a child's growth (Study A) and computing a child's percentile (Study B). The studies share the model, the tool loop, the providers and the growth code; they differ in task, prompt, tools, turn limit (12 for Study A, 6 for Study B) and scoring.
 
 - **Study A, forecast benchmark (Type 2):** does adding growth-chart tools, one tier at a time, lower the agent's forecast error, and does it beat the keep-percentile rule? The truth is the child's real later visit.
 - **Study B, calculator audit (Type 1):** given one measurement, can the agent return the exact z-score and percentile, with and without the calculator tool, and how often is it confidently wrong? The truth is the LMS formula itself.

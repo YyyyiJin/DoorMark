@@ -1,6 +1,6 @@
-# Door Mark
+# DoorMark
 
-Door Mark (formerly tinyTrend; the repository and the `TINYTREND_*` settings keep the old name) is a web app for tracking children's measurements on WHO/CDC growth charts and forecasting height and weight
+DoorMark (formerly tinyTrend; the repository and the `TINYTREND_*` settings keep the old name) is a web app for tracking children's measurements on WHO/CDC growth charts and forecasting height and weight
 6 and 12 months ahead. Forecast cards use statistical methods and run without an LLM or API key. The optional chat
 assistant uses an LLM for natural-language questions and measurement entry. Its forecast tool returns the same numbers
 as the cards.
@@ -233,7 +233,7 @@ Desktop or Claude Code can use them: z-scores and percentiles, centile curves, g
 `requirements.txt`. Add it to the client's MCP settings, with your own paths:
 
 ```json
-{"mcpServers": {"door-mark": {"command": "<repo>/.venv/bin/python", "args": ["<repo>/backend/mcp_server.py"]}}}
+{"mcpServers": {"doormark": {"command": "<repo>/.venv/bin/python", "args": ["<repo>/backend/mcp_server.py"]}}}
 ```
 
 Checked end to end with the official MCP Python SDK client (`mcp` 2.3.0, protocol 2025-06-18): all six tools list and

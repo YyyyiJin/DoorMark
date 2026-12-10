@@ -1,4 +1,4 @@
-"""Model providers and the one tool-use loop that every LLM agent in Door Mark runs on.
+"""Model providers and the one tool-use loop that every LLM agent in DoorMark runs on.
 
 `run_tool_loop()` is written once. The forecast agent (agent.py) and the chat assistant (chat.py) only say what to do
 with each model turn; a provider backend only knows how to talk to its API:
