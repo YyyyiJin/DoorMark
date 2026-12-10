@@ -160,4 +160,4 @@ The run spec (in the Evaluation Design, "Final test-run spec"), the model and th
 | `docs/DEVELOPMENT.md`, `docs/system_design.md` | Developer guide and architecture |
 | backend/agents/strategies.py, backend/evaluation/task\_sets.py, stat\_baseline.py, scripts/run\_strategies.py, screen\_report.py | Strategies, ridge\_z baseline, task sets, screen runs and report (merged in PR #16) |
 
-Repo: [YyyyiJin/tinytrend](https://github.com/YyyyiJin/tinytrend) (private).
+Repo: [YyyyiJin/tinytrend](https://github.com/YyyyiJin/tinytrend) (public).
