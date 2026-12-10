@@ -1,28 +1,17 @@
 # Final presentation slides
 
-10-minute final presentation for CSYE 7380 (Dec 14).
+10-minute final presentation for CSYE 7380 (Dec 14), Team Wonder Trio.
 
-Two visual styles of the same deck: pick one for the talk. Same 16 slides, same order, same speaker notes.
+- `CSYE7380-DoorMark-final.pptx`: the final deck, 17 main slides and 2 appendix slides, with speaker notes (time per slide, and the
+  speaker where one is named). This is the version we submit and present.
 
-| Style | Files |
+| Slides | Part |
 |---|---|
-| Original | `doormark_final_presentation.pdf`, `doormark_final_presentation.pptx` |
-| Warm (cream, terracotta and teal; Fraunces and Nunito fonts) | `doormark_final_presentation_warm.pdf`, `warm/index.html` |
+| 1-5 | Story and question: the door-frame marks, Mei's chatbot question, why a wrong answer matters, our question |
+| 6-8 | Data, design (tool-tier ablation) and the Study A result |
+| 9-12 | Why the agent lost, subgroups, the fixes we tried first, Study B (calculator audit) |
+| 13-16 | What we built, the live demo (app, then chat), limitations and next steps |
+| 17 | Back to Mei: the takeaway |
+| 18-19 | Appendix: full results table, who did what |
 
-- `doormark_final_presentation.pdf`: the deck, 13 main slides and 3 appendix slides (likely Q&A, full results table).
-- `doormark_final_presentation.pptx`: the same slides as full-slide images with speaker notes (suggested speaker and time per slide). For an editable version, export from the online deck.
-- `doormark_final_presentation_warm.pdf`: the warm style, printed from `warm/index.html`.
-- The original style is made of images from the online deck and still shows the old name, tinyTrend, on its title
-  slide and in its app screenshot. The warm style uses the new name.
-- `warm/index.html`: the warm style's source, one 1920×1080 `<section>` per slide, speaker notes in each slide's `<aside>`.
-  Open it in a browser (it loads the two fonts from Google Fonts). To re-print the PDF, use Chrome's print to PDF with
-  no margins and no headers, or run headless Chrome with `--print-to-pdf`.
-
-The warm style also corrects one number: on slide 6 (footer) and in its notes, keep-percentile's 12-month height error
-with another child's history is 6.59 cm, the 30-child control subset in Table 3 (`paper/tables.md`), the same children
-as the agent's 6.67 cm on slide 7. The original style says 6.79 cm, an all-children figure from an early run that
-`paper/numbers.json` no longer holds (the report was corrected in PR #58). It also drops the original slide 10 note's line for the team
-about PR #51.
-
-Suggested speaker split: Yi Jin slides 1-6, JJ slides 7-9, Lujia slides 10-13.
-Slide 9 (H4 subgroups) comes from PR #52 and slide 10's app forecast rule from PR #51.
+Earlier drafts (the image-only deck and the warm-style HTML deck) were removed; they are in the git history if needed.
