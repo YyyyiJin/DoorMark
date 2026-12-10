@@ -1,6 +1,6 @@
 # DoorMark
 
-DoorMark (formerly tinyTrend; the repository and the `TINYTREND_*` settings keep the old name) is a web app for tracking children's measurements on WHO/CDC growth charts and forecasting height and weight
+DoorMark (formerly tinyTrend; the `TINYTREND_*` settings keep the old name) is a web app for tracking children's measurements on WHO/CDC growth charts and forecasting height and weight
 6 and 12 months ahead. Forecast cards use statistical methods and run without an LLM or API key. The optional chat
 assistant uses an LLM for natural-language questions and measurement entry. Its forecast tool returns the same numbers
 as the cards.
@@ -97,8 +97,8 @@ Use Python 3.13, the version used for the reported results. Clone with a GitHub 
 Data preparation needs internet access and verifies the SHA-256 checksums of the downloaded and generated data.
 
 ```bash
-git clone https://github.com/YyyyiJin/tinytrend.git
-cd tinytrend
+git clone https://github.com/YyyyiJin/DoorMark.git
+cd DoorMark
 python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -156,7 +156,7 @@ for a deployed app set a `GEMINI_API_KEY` (free) so the chat uses the fast Gemin
 ### Run the evaluation
 
 Open `notebooks/evaluation.ipynb` in Jupyter (or
-[Google Colab](https://colab.research.google.com/github/YyyyiJin/tinytrend/blob/main/notebooks/evaluation.ipynb), which
+[Google Colab](https://colab.research.google.com/github/YyyyiJin/DoorMark/blob/main/notebooks/evaluation.ipynb), which
 works when the repository is public) and run all cells. Section 0 picks the provider (`gemini`, `anthropic` or `ollama`) and asks
 for the API key if needed. Cells marked **CHECK** print `PASS` or stop. Section 3b runs the agent on one task, shows each
 tool call next to the hidden truth, and estimates the cost (Claude), or the number of requests and running time (Gemini, Ollama), before the full run.

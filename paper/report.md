@@ -64,7 +64,7 @@ Tiers 1/2 made {{tools:agent_tier1}} / {{tools:agent_tier2}} tool calls per task
 
 **Limitations.** (1) *One historical cohort* (born 1928–29, one city): absolute errors may not transfer; comparisons between methods are what we test. (2) *Sample size*: differences smaller than about {{primary:H2:height:half}} cm cannot be detected; subgroups hold 29–101 children and are compared 26 times uncorrected. Agent results come from one run of one local model; other models may differ. (3) *Memorization*: the data are public; the shuffled-history control checks that the agent reads the history but cannot rule out partial recall. (4) *Noisy truth*: about 0.5–1 cm measurement error. (5) *Not clinical*: explanations to parents were not evaluated.
 
-**Next steps.** Velocity-centile tools, a modern cohort, scoring the explanations. Adult height at 18 y (Table 4, baselines only): keep-percentile errs by **3.24 cm**, z-trend by 7.86 cm. Code: github.com/YyyyiJin/tinytrend.
+**Next steps.** Velocity-centile tools, a modern cohort, scoring the explanations. Adult height at 18 y (Table 4, baselines only): keep-percentile errs by **3.24 cm**, z-trend by 7.86 cm. Code: github.com/YyyyiJin/DoorMark.
 
 ## References
 

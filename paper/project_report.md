@@ -1,6 +1,6 @@
 ---
 title: "DoorMark: do growth-chart tools make an LLM agent a better child growth forecaster?"
-subtitle: "CSYE 7380 Generative AI, Fall 2026 · Final project report · github.com/YyyyiJin/tinytrend"
+subtitle: "CSYE 7380 Generative AI, Fall 2026 · Final project report · github.com/YyyyiJin/DoorMark"
 ---
 
 <!-- The two-page report the course rubric asks for (Title, Team members, Contributions, Problem, Accomplishments,
