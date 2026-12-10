@@ -82,7 +82,7 @@ docs/design/           design documents: high-level, evaluation, product and age
 analysis/subgroups/    exploratory subgroup analysis by age and percentile swing (H4; Table 6, Figure 6)
 paper/                 the two-page project report (project_report.pdf), the full technical report (report.pdf),
                        generated numbers, tables and figures
-slides/                final presentation (PDF, PPTX with speaker notes)
+slides/                final presentation (PPTX with speaker notes)
 ```
 
 ## Setup
