@@ -18,7 +18,7 @@ INTENTS: dict[str, tuple[str, bool]] = {
     "small_talk": ("greetings, thanks, goodbyes, 'are you there', chit-chat with no request", False),
     "off_topic": ("anything not about the parent's children, their family's growth or this app: weather, news, "
                   "homework, coding, recipes", False),
-    "app_help": ("how to use Door Mark: what a page, chart, button or tab does, what the app can do", False),
+    "app_help": ("how to use DoorMark: what a page, chart, button or tab does, what the app can do", False),
     "record_data": ("add or correct a child or a measurement, give a new height or weight, or share a lasting fact "
                     "about a child (parents' heights, premature birth, a diagnosis, a medicine)", True),
     "growth_status": ("a neutral question about a child's measurements or percentiles now or in the past", True),
@@ -40,7 +40,7 @@ _SCHEMA = {"type": "object", "properties": {"intents": {
 SPEC = {"name": "classify_intent", "description": "Report the intents of the parent's last message.",
         "input_schema": _SCHEMA}
 
-SYSTEM = ("You route messages in Door Mark, an app where parents record their children's height and weight and see "
+SYSTEM = ("You route messages in DoorMark, an app where parents record their children's height and weight and see "
           "growth percentiles and forecasts. Classify the parent's LAST message into one or, only if it clearly has "
           "two parts, two of these intents:\n"
           + "\n".join(f"- {n}: {d}" for n, (d, _) in INTENTS.items())

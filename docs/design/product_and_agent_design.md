@@ -1,4 +1,4 @@
-# Door Mark Product and Agent Design
+# DoorMark Product and Agent Design
 
 Nov 29, 2026 · JJ (Jie Li) · Draft for team review
 
