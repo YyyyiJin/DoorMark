@@ -1,6 +1,6 @@
 """Table 6 of the report (paper/subgroup_tables.md) from the subgroup results.
 
-    python analysis/subgroups/report_tables.py [analysis/subgroups/out]
+    python evaluation/analysis/subgroups/report_tables.py [evaluation/analysis/subgroups/out]
 build_paper.py appends paper/subgroup_tables.md after the other tables.
 """
 import sys
@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[2]
-out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "analysis/subgroups/out"
+ROOT = Path(__file__).resolve().parents[3]
+out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "evaluation/analysis/subgroups/out"
 d = pd.read_csv(out / "by_age_vol_test.csv")
 LAB = {"keep_z": "keep-percentile", "z_trend": "z-trend", "ridge_z": "ridge on z", "agent_tier0": "agent tier 0",
        "agent_tier1": "agent tier 1", "agent_tier2": "agent tier 2", "agent_tier3": "agent tier 3",

@@ -1,4 +1,4 @@
-"""The app's recommended forecast, read from results/recommendation.json (written by scripts/make_recommendation.py).
+"""The app's recommended forecast, read from evaluation/results/recommendation.json (written by evaluation/scripts/make_recommendation.py).
 
 The config is the only link between the evaluation and the app. Without it the app recommends keep_z and shows no
 range. A range is attached only when:
@@ -30,7 +30,7 @@ _cache: dict = {}
 
 
 def config_path() -> Path:
-    return Path(os.environ.get("TINYTREND_RECOMMENDATION", ROOT / "results" / "recommendation.json"))
+    return Path(os.environ.get("TINYTREND_RECOMMENDATION", ROOT / "evaluation" / "results" / "recommendation.json"))
 
 
 def load_config() -> dict | None:
@@ -90,7 +90,7 @@ def non_ai_forecast(method: str, sex: str, history: list[dict], targets: list[fl
         if weights is not None:
             return method, ridge.predict(weights, sex, history, targets), None
         notice = ("Showing the keep-percentile baseline instead: no ridge_z weights saved "
-                  "(run scripts/make_recommendation.py).")
+                  "(run evaluation/scripts/make_recommendation.py).")
         return "keep_z", baseline_forecast("keep_z", sex, history, targets), notice
     return "keep_z", baseline_forecast("keep_z", sex, history, targets), None
 
@@ -147,7 +147,7 @@ def ranges(cfg: dict | None, method_used: str, last_age: float, predictions: lis
     if extreme == set(gr.MEASURE_KEY):
         return None, "the latest height and weight " + EXTREME_NOTE.replace("is outside", "are outside"), None
     if not cfg:
-        return None, "no recommendation file yet (run scripts/make_recommendation.py)", None
+        return None, "no recommendation file yet (run evaluation/scripts/make_recommendation.py)", None
     if method_used != recommended_method(cfg, last_age):
         return None, "the recommended method did not produce this forecast", None
     model = cfg.get("model")

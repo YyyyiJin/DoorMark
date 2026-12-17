@@ -1,8 +1,8 @@
 """Compare every method found in one or more results folders on one task set, against keep_z.
 
-    python scripts/screen_report.py --runs strategies ollama_qwen3_pilot --tasks screen
+    python evaluation/scripts/screen_report.py --runs strategies ollama_qwen3_pilot --tasks screen
 
-Reads results/<run>/*.jsonl (agent and strategy rows; baselines and ridge_z are recomputed here so every method is
+Reads evaluation/results/<run>/*.jsonl (agent and strategy rows; baselines and ridge_z are recomputed here so every method is
 compared on exactly the same tasks), and prints one row per method:
   coverage     tasks answered out of the set (a method is only comparable when this is complete)
   valid        share of scored values with a valid answer
@@ -13,7 +13,7 @@ compared on exactly the same tasks), and prints one row per method:
   verdict      worse / better / tie vs keep_z: worse if either interval lies above 0, better if one lies below 0
                and the other does not lie above 0
   s/forecast   mean seconds per forecast, from the agent logs
-Writes the same table to results/<first run>/report_<tasks>.md and .csv.
+Writes the same table to evaluation/results/<first run>/report_<tasks>.md and .csv.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from evaluation import metrics as M  # noqa: E402
@@ -40,7 +40,7 @@ KEY = ["method", "rep", "task_id", "target_age_months", "measure"]
 
 def run_dir(r: str) -> Path:
     p = Path(r)
-    return p if p.is_dir() else ROOT / "results" / r
+    return p if p.is_dir() else ROOT / "evaluation" / "results" / r
 
 
 def load(runs: list[str], task_ids: set[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -110,7 +110,7 @@ def report(runs: list[str], set_name: str) -> pd.DataFrame:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--runs", nargs="+", default=["strategies"], help="results folders (names under results/)")
+    ap.add_argument("--runs", nargs="+", default=["strategies"], help="results folders (names under evaluation/results/)")
     ap.add_argument("--tasks", default="screen", choices=TASK_SETS)
     a = ap.parse_args(argv)
     t = report(a.runs, a.tasks)

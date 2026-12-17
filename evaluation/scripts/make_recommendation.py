@@ -1,12 +1,12 @@
-"""Write results/recommendation.json: the method the app recommends, its error ranges and its ridge weights.
+"""Write evaluation/results/recommendation.json: the method the app recommends, its error ranges and its ridge weights.
 
-    python scripts/make_recommendation.py                         # candidates keep_z and ridge_z (no model needed)
-    python scripts/make_recommendation.py --run qwen3-8b_final --strategy strat_pct   # also an AI method, read from
-                                                                  # results/<run>/ (dev rows in dev.jsonl, test rows in main.jsonl)
+    python evaluation/scripts/make_recommendation.py                         # candidates keep_z and ridge_z (no model needed)
+    python evaluation/scripts/make_recommendation.py --run qwen3-8b_final --strategy strat_pct   # also an AI method, read from
+                                                                  # evaluation/results/<run>/ (dev rows in dev.jsonl, test rows in main.jsonl)
 
 The method is chosen on dev only (evaluation/recommend.py, rule fixed before the test run), within each age band
 (--one-method: one method for all ages, as originally frozen), and the choice with its dev numbers is saved to
-results/selection.json first. Ranges come from each band's chosen method's test errors. keep_z and
+evaluation/results/selection.json first. Ranges come from each band's chosen method's test errors. keep_z and
 ridge_z are deterministic, so their dev and test rows are recomputed here; an AI method's rows are read from its run.
 On top of the age bands the file holds the swing rule (z_trend for the height of 10-18 year olds whose height
 percentile moved by 10+ points in the last 12 months; chosen on test, post hoc; --no-swing-rule leaves it out).
@@ -21,7 +21,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from evaluation import recommend as R  # noqa: E402
@@ -88,11 +88,11 @@ def git_commit() -> str | None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", help="results/<run>/ with dev.jsonl and main.jsonl, for an AI candidate")
+    ap.add_argument("--run", help="evaluation/results/<run>/ with dev.jsonl and main.jsonl, for an AI candidate")
     ap.add_argument("--strategy", help="one AI method that passed the screen, e.g. strat_pct")
     ap.add_argument("--model", default="qwen3:8b", help="model the AI candidate was evaluated with")
     ap.add_argument("--digest", default="500a1f067a9f", help="its model ID (ollama list)")
-    ap.add_argument("--out", default=str(ROOT / "results" / "recommendation.json"))
+    ap.add_argument("--out", default=str(ROOT / "evaluation" / "results" / "recommendation.json"))
     ap.add_argument("--one-method", action="store_true", help="one method for all ages (the originally frozen rule)")
     ap.add_argument("--no-swing-rule", action="store_true",
                     help="leave out the swing rule (z_trend for the height of 10-18 year olds whose percentile moved)")
@@ -103,7 +103,7 @@ def main(argv=None) -> int:
     dev, test = main_tasks("dev"), main_tasks("test")
     dev_rows = {"keep_z": keep_rows(dev), SB.METHOD: SB.run_ridge(dev, dev)}
     if a.strategy:
-        dev_rows[a.strategy] = read_rows(ROOT / "results" / a.run / "dev.jsonl", a.strategy)
+        dev_rows[a.strategy] = read_rows(ROOT / "evaluation" / "results" / a.run / "dev.jsonl", a.strategy)
     selection = R.select_method(dev_rows)
     by_band = None if a.one_method else R.select_by_band(dev_rows)
     out = Path(a.out)
@@ -119,7 +119,7 @@ def main(argv=None) -> int:
             return keep_rows(test)
         if m == SB.METHOD:
             return SB.run_ridge(dev, test)
-        return read_rows(ROOT / "results" / a.run / "main.jsonl", m)
+        return read_rows(ROOT / "evaluation" / "results" / a.run / "main.jsonl", m)
     test_rows = {m: test_rows_of(m) for m in sorted(methods)}
 
     ai = any(m not in R.SIMPLICITY for m in methods)

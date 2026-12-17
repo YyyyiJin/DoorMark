@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "evaluation" / "scripts"))
 import run_queue as queue  # noqa: E402
 
 
@@ -36,7 +36,7 @@ def test_two_machines_partition_every_solo_test_job():
         assert max_jobs[job] + mini_jobs[job] == ["1/5", "2/5", "3/5", "4/5", "5/5"]
 
     assert [command[0] for _, command in maximum[:3]] == [
-        "scripts/gate.py", "scripts/run_strategies.py", "scripts/run_strategies.py",
+        "evaluation/scripts/gate.py", "evaluation/scripts/run_strategies.py", "evaluation/scripts/run_strategies.py",
     ]
     assert [_flag(command, "--tasks") for _, command in maximum[1:3]] == ["dev", "dev"]
     assert all(_flag(command, "--shard") in {"4/5", "5/5"} for _, command in mini)

@@ -16,7 +16,7 @@ def test_forecast_report_reproduces_held_out_baseline_and_exports_app_summary(tm
     paper = tmp_path / "paper"
     summary = tmp_path / "app" / "latest_summary.json"
     subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "paper_results.py"), "--out", str(paper),
+        [sys.executable, str(ROOT / "evaluation" / "scripts" / "paper_results.py"), "--out", str(paper),
          "--app-summary", str(summary)],
         check=True, capture_output=True, text=True, timeout=90,
     )
@@ -55,7 +55,7 @@ def test_calculator_report_rescores_answers_and_exports_paired_h3(tmp_path):
     raw.write_text("".join(json.dumps(answer) + "\n" for answer in answers), encoding="utf-8")
     paper = tmp_path / "paper"
     subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "calc_report.py"), "--file", str(raw),
+        [sys.executable, str(ROOT / "evaluation" / "scripts" / "calc_report.py"), "--file", str(raw),
          "--split", "dev", "--out", str(paper), "--audit", "4"],
         check=True, capture_output=True, text=True, timeout=90,
     )

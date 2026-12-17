@@ -1,10 +1,10 @@
 """Build paper/project_report.pdf, the two-page report the course rubric asks for, from paper/project_report.md.
 
 Numbers are slots ({{mae:keep_z:height:12}}) filled from paper/numbers.json and paper/calc_numbers.json, as in
-scripts/build_paper.py. Needs pandoc and Chrome/Chromium (set CHROME if it is not on the PATH) and pypdf.
+evaluation/scripts/build_paper.py. Needs pandoc and Chrome/Chromium (set CHROME if it is not on the PATH) and pypdf.
 Fails if the PDF is longer than two pages.
 
-    python scripts/build_project_report.py
+    python evaluation/scripts/build_project_report.py
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 P = ROOT / "paper"
 MAX_PAGES = 2
 
@@ -42,7 +42,7 @@ mark { background: #fff3a8; }
 
 
 def main() -> int:
-    sys.path.insert(0, str(ROOT / "scripts"))
+    sys.path.insert(0, str(ROOT / "evaluation" / "scripts"))
     from fill_numbers import fill, load   # {{slots}} -> numbers from the result files
 
     md = (P / "project_report.md").read_text(encoding="utf-8")

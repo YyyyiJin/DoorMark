@@ -5,7 +5,7 @@
  "n_tasks": 791,
  "reps": 1,
  "model": "qwen3:8b (ID 500a1f067a9f)",
- "source": "scripts/paper_results.py",
+ "source": "evaluation/scripts/paper_results.py",
  "summary": [
   {
    "method": "agent_tier0",

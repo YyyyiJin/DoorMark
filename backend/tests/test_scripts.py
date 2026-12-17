@@ -11,17 +11,17 @@ from growth import growth_ref as gr
 from growth.baselines import baseline_forecast
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "evaluation" / "scripts"))
 import agent_analysis  # noqa: E402
 import fill_numbers  # noqa: E402
 import make_recommendation  # noqa: E402
 
 
 def test_the_saved_app_recommendation_is_reproduced_exactly(tmp_path):
-    """results/recommendation.json is what the app serves; rebuilding it from the data must give the same file."""
+    """evaluation/results/recommendation.json is what the app serves; rebuilding it from the data must give the same file."""
     out = tmp_path / "recommendation.json"
     assert make_recommendation.main(["--out", str(out)]) == 0
-    saved = json.loads((ROOT / "results" / "recommendation.json").read_text(encoding="utf-8"))
+    saved = json.loads((ROOT / "evaluation" / "results" / "recommendation.json").read_text(encoding="utf-8"))
     rebuilt = json.loads(out.read_text(encoding="utf-8"))
     # the ridge weights come from a linear solve: their last digits differ between platforms' maths libraries
     w_saved, w_rebuilt = saved["ridge"].pop("weights"), rebuilt["ridge"].pop("weights")
@@ -31,7 +31,7 @@ def test_the_saved_app_recommendation_is_reproduced_exactly(tmp_path):
     assert {k: v for k, v in rebuilt.items() if k not in ("created_utc", "commit")} == \
            {k: v for k, v in saved.items() if k not in ("created_utc", "commit")}
     assert json.loads((tmp_path / "selection.json").read_text(encoding="utf-8")) == \
-           json.loads((ROOT / "results" / "selection.json").read_text(encoding="utf-8"))
+           json.loads((ROOT / "evaluation" / "results" / "selection.json").read_text(encoding="utf-8"))
     assert rebuilt["selected_on"] == "dev" and rebuilt["ranges_from"] == "test"
 
 

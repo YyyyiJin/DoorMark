@@ -1,19 +1,19 @@
 """Run one forecasting method (a tool tier, a strategy, or the ridge baseline) on a named task set.
 
 Examples (from the repository root, with Ollama running):
-    python scripts/run_strategies.py --method anchor --tasks screen --workers 4
-    python scripts/run_strategies.py --method pct_bounded --tasks screen --sc 3
-    python scripts/run_strategies.py --method tier2 --tasks test --shard 2/3 --workers 6
-    python scripts/run_strategies.py --method ridge --tasks screen
-    python scripts/run_strategies.py --method tier2 --tasks control --control noise --run final/parts/noise
-    python scripts/run_strategies.py --method calc1 --tasks test --shard 1/5 --run final/parts/calc   (Study B)
+    python evaluation/scripts/run_strategies.py --method anchor --tasks screen --workers 4
+    python evaluation/scripts/run_strategies.py --method pct_bounded --tasks screen --sc 3
+    python evaluation/scripts/run_strategies.py --method tier2 --tasks test --shard 2/3 --workers 6
+    python evaluation/scripts/run_strategies.py --method ridge --tasks screen
+    python evaluation/scripts/run_strategies.py --method tier2 --tasks control --control noise --run final/parts/noise
+    python evaluation/scripts/run_strategies.py --method calc1 --tasks test --shard 1/5 --run final/parts/calc   (Study B)
 
 Methods: tier0-tier3 (the frozen tool tiers, method names agent_tier0-3), recipe, anchor, pct, pct_bounded
 (method names strat_<name>), ridge (ridge_z; no model), calc0 and calc1 (Study B, the percentile agent at tiers 0
 and 1, method names calc_tier0-1; --tasks dev or test picks the Study B items of that split). --sc N wraps a model method in self-consistency (N answers,
 median), adding _sc<N> to the method name. --suffix tags the method name, e.g. _32b for a bigger model.
 
-Output: results/<run>/<method>[__shard-i-of-n].jsonl plus <same>_agent_log.jsonl and <same>_info.json. One file per
+Output: evaluation/results/<run>/<method>[__shard-i-of-n].jsonl plus <same>_agent_log.jsonl and <same>_info.json. One file per
 method and shard, so several machines can run at once and the files are simply copied together afterwards.
 Resumable: re-running the same command skips finished tasks. Infrastructure errors are retried on the next run.
 """
@@ -27,7 +27,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from agents.agent import current_model, make_agent, provider  # noqa: E402
@@ -86,7 +86,7 @@ def main(argv=None):
     ap.add_argument("--shard", default="1/1", help="i/n: run only shard i of n (split by child)")
     ap.add_argument("--sc", type=int, default=1, help="self-consistency: answers per task (median), default 1")
     ap.add_argument("--suffix", default="", help="added to the method name, e.g. _32b")
-    ap.add_argument("--run", default="strategies", help="results/<run>/ folder")
+    ap.add_argument("--run", default="strategies", help="evaluation/results/<run>/ folder")
     ap.add_argument("--workers", type=int, default=1, help="forecasts in parallel (match OLLAMA_NUM_PARALLEL)")
     ap.add_argument("--control", choices=CONTROLS, help="with --tasks control: perturb the subset (before sharding)")
     a = ap.parse_args(argv)
@@ -103,11 +103,11 @@ def main(argv=None):
         tasks = shard(control_tasks(a.control) if a.control else task_set(a.tasks), i, n)
     name = method_name(a.method, a.sc, a.suffix)
     stem = name + (f"__shard-{i}-of-{n}" if n > 1 else "")
-    out = ROOT / "results" / a.run / f"{stem}.jsonl"
+    out = ROOT / "evaluation" / "results" / a.run / f"{stem}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
     model = "none" if a.method == "ridge" else current_model()
     print(f"{name}: {len(tasks)} {'items' if study_b else 'tasks'} ({a.tasks}, shard {i}/{n}) | provider {provider()} | model {model} | "
-          f"workers {a.workers} -> results/{a.run}/{out.name}", flush=True)
+          f"workers {a.workers} -> evaluation/results/{a.run}/{out.name}", flush=True)
 
     t0 = time.time()
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")

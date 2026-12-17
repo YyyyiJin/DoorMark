@@ -4,13 +4,13 @@ Behind Table 6 and Figure 6 of the report. **Exploratory:** the groups and H4 we
 results were known, so treat the results as hypotheses for new data, not confirmed findings.
 
 Run from the repository root (needs `backend/data/` from `backend/data_prep.py` and the committed run
-`results/qwen3-8b_final/main.jsonl`; no model is called, the baselines are recomputed deterministically):
+`evaluation/results/qwen3-8b_final/main.jsonl`; no model is called, the baselines are recomputed deterministically):
 
 ```bash
-python analysis/subgroups/subgroup_eval.py --out analysis/subgroups/out --test results/qwen3-8b_final/main.jsonl
-python analysis/subgroups/report_tables.py          # paper/subgroup_tables.md (Table 6)
-python analysis/subgroups/plot_subgroup.py analysis/subgroups/out test 10-18y paper/figures/fig6_subgroups_10-18y.png
-python scripts/build_paper.py
+python evaluation/analysis/subgroups/subgroup_eval.py --out evaluation/analysis/subgroups/out --test evaluation/results/qwen3-8b_final/main.jsonl
+python evaluation/analysis/subgroups/report_tables.py          # paper/subgroup_tables.md (Table 6)
+python evaluation/analysis/subgroups/plot_subgroup.py evaluation/analysis/subgroups/out test 10-18y paper/figures/fig6_subgroups_10-18y.png
+python evaluation/scripts/build_paper.py
 ```
 
 * **Task set:** Study A's test tasks (102 children). Dev has no full agent run, so there is no dev version.

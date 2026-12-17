@@ -15,7 +15,7 @@ flowchart LR
     DB[("Accounts, measurements and chat memory: SQLite")]
   end
   subgraph Study["Offline evaluation"]
-    RUN["scripts/run_strategies.py or evaluation notebook"]
+    RUN["evaluation/scripts/run_strategies.py or evaluation notebook"]
     AGENT["LLM forecast agent: agents/agent.py"]
     REPORT["Metrics and report scripts"]
   end
@@ -23,8 +23,8 @@ flowchart LR
   GROWTH["WHO/CDC calculations: growth/"]
   DATA[("Berkeley visits and LMS tables")]
   PROVIDERS["Shared model tool loop: Gemini, Claude, Ollama"]
-  CONFIG["results/recommendation.json"]
-  SUMMARY["results/latest_summary.json"]
+  CONFIG["evaluation/results/recommendation.json"]
+  SUMMARY["evaluation/results/latest_summary.json"]
   MCP["External MCP clients: backend/mcp_server.py"]
 
   UI --> API
@@ -64,7 +64,7 @@ flowchart LR
 | Growth tools | `backend/agents/tools.py` | Tool schemas for the agent, grouped into tiers 0-3 for the ablation, and `run_tool()`, which rejects tools outside the agent's tier. No tool returns a forecast. |
 | Growth maths | `backend/growth/growth_ref.py` | The only z-score implementation: LMS maths on WHO 2006 (0-24 months) and CDC 2000 (24-240 months) tables from `backend/data/lms_tables.json`. Both the tools and the baselines call it. |
 | Baselines | `backend/growth/baselines.py` | `keep_z` (stay on the same percentile) and two variants. The app chooses among `keep_z`, `ridge_z` and `z_trend` through `web/recommendation.py`. Without the recommendation file, it uses `keep_z`. |
-| Evaluation | `backend/evaluation/`, `notebooks/evaluation.ipynb` | Hidden-future tasks on the Berkeley Growth Study (`backend/data/berkeley.csv`), resumable runs, metrics with child-level bootstrap CIs. Writes `results/<run>/` and `results/latest_summary.json`, which the app's Accuracy page shows. The app's "load demo data" button also reads two children through `evaluation/tasks.py`. |
+| Evaluation | `backend/evaluation/`, `evaluation/evaluation.ipynb` | Hidden-future tasks on the Berkeley Growth Study (`backend/data/berkeley.csv`), resumable runs, metrics with child-level bootstrap CIs. Writes `evaluation/results/<run>/` and `evaluation/results/latest_summary.json`, which the app's Accuracy page shows. The app's "load demo data" button also reads two children through `evaluation/tasks.py`. |
 
 ## Accounts and data storage
 
@@ -118,8 +118,8 @@ public deployment, add HTTPS (and the cookie's `Secure` flag), log-in rate limit
 
 ## Forecast request flow
 
-The app serves **one statistical forecast** using the policy in `results/recommendation.json` (written by
-`scripts/make_recommendation.py` from the study's results). No AI tier or strategy beat keep-percentile on the
+The app serves **one statistical forecast** using the policy in `evaluation/results/recommendation.json` (written by
+`evaluation/scripts/make_recommendation.py` from the study's results). No AI tier or strategy beat keep-percentile on the
 held-out test children, so the app never runs the AI agent for a forecast; the agents stay in the research code and
 their results are shown only on the Accuracy page.
 

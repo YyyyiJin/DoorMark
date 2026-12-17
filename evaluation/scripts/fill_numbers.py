@@ -1,12 +1,12 @@
 """Fills the report's number slots from the result files, so no number is typed by hand.
 
-paper/report.md holds slots like {{mae:agent_tier2:height:12}}. scripts/build_paper.py fills them from
-paper/numbers.json (scripts/paper_results.py) and paper/calc_numbers.json (scripts/calc_report.py); a slot whose
+paper/report.md holds slots like {{mae:agent_tier2:height:12}}. evaluation/scripts/build_paper.py fills them from
+paper/numbers.json (evaluation/scripts/paper_results.py) and paper/calc_numbers.json (evaluation/scripts/calc_report.py); a slot whose
 number is not there yet becomes a highlighted [[TBD: slot]]. Sentences that need judgment (which "CHOOSE ONE" option
 the numbers support) stay [[TBD ...]] for a person to write.
 
-    python scripts/fill_numbers.py            # every slot in the report with its value, or "missing"
-    python scripts/fill_numbers.py --sheet    # also write paper/numbers_sheet.md (for the slides and the app text)
+    python evaluation/scripts/fill_numbers.py            # every slot in the report with its value, or "missing"
+    python evaluation/scripts/fill_numbers.py --sheet    # also write paper/numbers_sheet.md (for the slides and the app text)
 
 Slots (method = keep_z, agent_tier0, ...; measure = height | weight; h = 6 | 12):
     mae:<method>:<measure>:<h>              MAE (cm or kg), test split
@@ -29,7 +29,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 P = ROOT / "paper"
 SLOT = re.compile(r"\{\{([A-Za-z0-9_:|]+)\}\}")
 MINUS = "−"
@@ -133,7 +133,7 @@ def main(argv=None) -> int:
           f"{len(re.findall(r'\[\[(?:TBD|CHOOSE)', md))} sentences still need a person ([[TBD ...]] / [[CHOOSE ONE ...]])")
     if a.sheet:
         (P / "numbers_sheet.md").write_text(
-            "# Report numbers (from scripts/fill_numbers.py; do not edit by hand)\n\n| Slot | Value |\n|---|---|\n"
+            "# Report numbers (from evaluation/scripts/fill_numbers.py; do not edit by hand)\n\n| Slot | Value |\n|---|---|\n"
             + "".join(f"| `{s}` | {v if v is not None else 'missing'} |\n" for s, v in rows), encoding="utf-8")
         print(f"wrote {P / 'numbers_sheet.md'}")
     return 0

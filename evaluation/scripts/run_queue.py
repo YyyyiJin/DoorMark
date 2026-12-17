@@ -1,17 +1,17 @@
 """Run every remaining planned model run in priority order on this machine; resumable, safe to start twice.
 
-    python scripts/run_queue.py --machine solo           # one machine: dev checks first, then every test run whole
-    python scripts/run_queue.py --machine max            # two machines: M1 Max does the dev checks and shards 1-3
-    python scripts/run_queue.py --machine mini           #               Mac mini does shards 4-5
-    python scripts/run_queue.py --machine max --dry-run  # print the steps only
-    python scripts/run_queue.py --machine max --with-strategy pct_retry   # also the strategy on test (a team decision)
+    python evaluation/scripts/run_queue.py --machine solo           # one machine: dev checks first, then every test run whole
+    python evaluation/scripts/run_queue.py --machine max            # two machines: M1 Max does the dev checks and shards 1-3
+    python evaluation/scripts/run_queue.py --machine mini           #               Mac mini does shards 4-5
+    python evaluation/scripts/run_queue.py --machine max --dry-run  # print the steps only
+    python evaluation/scripts/run_queue.py --machine max --with-strategy pct_retry   # also the strategy on test (a team decision)
 
 The order follows the Team Plan's priorities (Must: crossing subset and Study B; Should: the strategy screen and a
 strategy on test; Could: the controls), and the run plan in the Evaluation Design. Steps on the test split are split
 by child with the same shards as the main test run (M1 Max 1-3 of 5, Mac mini 4-5), so the two machines finish
 together and their files merge without overlap; the small dev steps run on the M1 Max only.
 
-Every step calls scripts/run_strategies.py (or scripts/gate.py), which skips finished work, so the queue can be
+Every step calls evaluation/scripts/run_strategies.py (or evaluation/scripts/gate.py), which skips finished work, so the queue can be
 stopped and started again at any time. Before anything runs, the Ollama model must have the evaluated model ID.
 After both machines finish, copy the parts into one folder and merge them (the last lines printed say how).
 """
@@ -24,7 +24,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 MODEL, MODEL_ID = "qwen3:8b", "500a1f067a9f"
@@ -38,11 +38,11 @@ FINAL = "qwen3-8b_final/parts"
 def steps(machine: str, strategy: str | None) -> list[tuple[str, list[str]]]:
     """(label, command) in order. Commands are argument lists for this Python interpreter."""
     m = MACHINES[machine]
-    rs, w = ["scripts/run_strategies.py"], ["--workers", str(m["workers"])]
+    rs, w = ["evaluation/scripts/run_strategies.py"], ["--workers", str(m["workers"])]
     out: list[tuple[str, list[str]]] = []
     if m["dev"]:
         out.append(("Should: pct_retry on the 24-task dev screen, checked by the gate against pct",
-                    ["scripts/gate.py", "--method", "pct_retry", "--baseline", "results/gate/pct.json", *w]))
+                    ["evaluation/scripts/gate.py", "--method", "pct_retry", "--baseline", "evaluation/results/gate/pct.json", *w]))
         for t in ("calc0", "calc1"):
             out.append((f"Must: Study B dev items, {t} (checks the prompt and the scorer before test)",
                         [*rs, "--method", t, "--tasks", "dev", "--run", "qwen3-8b_dev/calc", *w]))
@@ -105,8 +105,8 @@ def main(argv=None) -> int:
             # the gate exits 1 when a check fails: that is a result, not a crash; anything else is retried next time
             failed.append(f"{k}. {label} (exit {r.returncode})")
     print("\nQUEUE DONE" + ("" if not failed else " with problems:\n  " + "\n  ".join(failed)))
-    print("Next, once both machines are done: copy the other machine's results/qwen3-8b_final/parts/ folders here,\n"
-          "then merge each folder with scripts/merge_runs.py (--tasks crossing / test / control), as in the README.")
+    print("Next, once both machines are done: copy the other machine's evaluation/results/qwen3-8b_final/parts/ folders here,\n"
+          "then merge each folder with evaluation/scripts/merge_runs.py (--tasks crossing / test / control), as in the README.")
     return 0
 
 

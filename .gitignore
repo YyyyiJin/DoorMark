@@ -4,11 +4,11 @@ __pycache__/
 .coverage.*
 .ipynb_checkpoints/
 backend/data/app.db
-results/*/*.jsonl
-# raw rows of the runs behind the report are committed (results/README.md); per-shard parts stay local
-!results/qwen3-8b_final/*.jsonl
-!results/ollama_qwen3_pilot/*.jsonl
-results/*/parts/
+evaluation/results/*/*.jsonl
+# raw rows of the runs behind the report are committed (evaluation/results/README.md); per-shard parts stay local
+!evaluation/results/qwen3-8b_final/*.jsonl
+!evaluation/results/ollama_qwen3_pilot/*.jsonl
+evaluation/results/*/parts/
 .env
 paper/_work/
 paper/report.html

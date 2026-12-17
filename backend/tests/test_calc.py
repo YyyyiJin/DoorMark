@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "evaluation" / "scripts"))
 
 from agents.error_codes import INVALID_PERCENTILE, NO_SUBMIT_PERCENTILE, OLLAMA_ERROR, error_code, run_error  # noqa: E402
 from agents.percentile_agent import CalcResult, PercentileAgent, format_calc_prompt, validate_answer  # noqa: E402

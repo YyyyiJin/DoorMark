@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "evaluation" / "scripts"))
 
 from evaluation.task_sets import control_children, control_tasks, shard, task_set  # noqa: E402
 

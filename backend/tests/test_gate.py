@@ -1,8 +1,8 @@
-"""The validation gate's checks (scripts/gate.py), on synthetic screen results."""
+"""The validation gate's checks (evaluation/scripts/gate.py), on synthetic screen results."""
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "evaluation" / "scripts"))
 import gate  # noqa: E402
 from evaluation.task_sets import task_set  # noqa: E402
 

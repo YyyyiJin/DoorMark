@@ -4,6 +4,7 @@ parallel = true
 patch = subprocess
 source_dirs =
     backend
-    scripts
+    evaluation/scripts
+    evaluation/analysis
 omit =
     */tests/*

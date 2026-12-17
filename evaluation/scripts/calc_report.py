@@ -1,8 +1,8 @@
 """Study B (calculator audit) report: the table, the H3 endpoint, Figure 5 and the label-audit sample.
 
 Usage (from the repo root):
-    python scripts/calc_report.py --run qwen3-8b_final                      # results/<run>/calc.jsonl, test items
-    python scripts/calc_report.py --file results/x/calc.jsonl --split dev --out /tmp/calc_dev --audit 20
+    python evaluation/scripts/calc_report.py --run qwen3-8b_final                      # evaluation/results/<run>/calc.jsonl, test items
+    python evaluation/scripts/calc_report.py --file evaluation/results/x/calc.jsonl --split dev --out /tmp/calc_dev --audit 20
 
 The two baselines (calc_zero: always z = 0; calc_naive: the exact formula on the raw input, no unit conversion or
 range check) are recomputed here on the same items. Agent rows (calc_tier0, calc_tier1) are read from the file.
@@ -23,7 +23,7 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 import matplotlib  # noqa: E402
@@ -175,13 +175,13 @@ def figure(df: pd.DataFrame, methods: list[str], path: Path) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", help="results/<run>/calc.jsonl")
+    ap.add_argument("--run", help="evaluation/results/<run>/calc.jsonl")
     ap.add_argument("--file", help="a Study B result file (instead of --run)")
     ap.add_argument("--split", default="test", choices=("dev", "test"))
     ap.add_argument("--out", default=str(ROOT / "paper"), help="output folder (default paper/)")
     ap.add_argument("--audit", type=int, default=0, help="write N random labelled agent answers to calc_audit.csv")
     a = ap.parse_args(argv)
-    path = Path(a.file) if a.file else (ROOT / "results" / a.run / "calc.jsonl" if a.run else None)
+    path = Path(a.file) if a.file else (ROOT / "evaluation" / "results" / a.run / "calc.jsonl" if a.run else None)
     out = Path(a.out)
     df = load(path, a.split)
     methods = [*CALC_BASELINES, *AGENTS]

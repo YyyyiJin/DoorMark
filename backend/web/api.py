@@ -192,7 +192,7 @@ OUT_OF_RANGE = "A measurement is outside the supported forecast range. Check the
 
 @router.post("/api/children/{cid}/forecast")
 def forecast(cid: int, f: ForecastIn, user=Depends(current_user)):
-    """One forecast at +6 and +12 months with the recommended method (results/recommendation.json: the age band's
+    """One forecast at +6 and +12 months with the recommended method (evaluation/results/recommendation.json: the age band's
     method, plus the swing rule for height; keep_z without the file), its measured error range, a template explanation and the evidence. This is the app's only forecast: the AI
     tiers and the other study methods are not served (see web/recommendation.py)."""
     with closing(db()) as con:
@@ -239,7 +239,7 @@ def recommendation():
 
 @router.get("/api/accuracy")
 def accuracy():
-    p = ROOT / "results" / "latest_summary.json"
+    p = ROOT / "evaluation" / "results" / "latest_summary.json"
     if not p.exists():
         return {"available": False}
     return {"available": True, **json.loads(p.read_text(encoding="utf-8"))}

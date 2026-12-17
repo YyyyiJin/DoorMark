@@ -9,14 +9,14 @@
        percentile for the measure the sentence names (any measure when it names none), within the same tolerances;
        a range ("50th-97th percentile") must contain one of them.
    A claim no reading supports is "unsupported". The check is lenient (any age, any matching measure), so it misses
-   some wrong claims but rarely flags a right one. scripts/agent_analysis.py measures how often this happens; the
+   some wrong claims but rarely flags a right one. evaluation/scripts/agent_analysis.py measures how often this happens; the
    app marks such claims in the text a parent reads.
 
 2. Move limit. `limit_moves` pulls a forecast that moves the child more than MOVE_LIMIT_Z off their current
    percentile line (keep_z's forecast) back to that limit, in z, converted to cm/kg by the growth formula. On the dev
    pilot the agent moved children about 3x too far, and capping at 0.5 lowered every tier's error without making it
    beat keep_z. The test run agrees: per unit of the agent's move the child really moved 0.09-0.19 (tier 2: 0.11),
-   and on its big moves the agent got the direction right only 59-66% of the time (paper/extra/test).
+   and on its big moves the agent got the direction right only 59-66% of the time (evaluation/analysis/agent/test).
    App only: the study's agent tiers are never capped.
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ from growth import growth_ref as gr
 from growth.baselines import baseline_forecast
 
 TOL_POINT, TOL_SIDE = 5.0, 2.0
-MOVE_LIMIT_Z = 0.5   # = BIG_Z in scripts/agent_analysis.py, fixed before any test answer was analysed
+MOVE_LIMIT_Z = 0.5   # = BIG_Z in evaluation/scripts/agent_analysis.py, fixed before any test answer was analysed
 
 _SIDE = r"above|below|over|under|exceeds?|exceeding|greater than|higher than|more than|less than|lower than|beneath"
 PCT = r"(\d{1,2}(?:\.\d+)?)(?:st|nd|rd|th)?\s*(?:percentile|centile)"

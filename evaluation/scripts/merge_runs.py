@@ -1,9 +1,9 @@
 """Merge per-method and per-shard result files into the files paper_results.py reads, with checks.
 
-    python scripts/merge_runs.py --from results/final/parts/main --into results/final/main.jsonl --tasks test
-    python scripts/merge_runs.py --from results/final/parts/crossing --into results/final/crossing.jsonl --tasks crossing
-    python scripts/merge_runs.py --from results/final/parts/noise --into results/final/noise.jsonl --tasks control
-    python scripts/merge_runs.py --from results/final/parts/calc --into results/final/calc.jsonl --tasks test
+    python evaluation/scripts/merge_runs.py --from evaluation/results/final/parts/main --into evaluation/results/final/main.jsonl --tasks test
+    python evaluation/scripts/merge_runs.py --from evaluation/results/final/parts/crossing --into evaluation/results/final/crossing.jsonl --tasks crossing
+    python evaluation/scripts/merge_runs.py --from evaluation/results/final/parts/noise --into evaluation/results/final/noise.jsonl --tasks control
+    python evaluation/scripts/merge_runs.py --from evaluation/results/final/parts/calc --into evaluation/results/final/calc.jsonl --tasks test
 
 Study B files (methods calc_tier0-1, one row per item) are keyed by item instead of task: with --tasks dev or test,
 coverage is checked against the Study B items of that split.
@@ -29,7 +29,7 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from agents.error_codes import is_infra_error  # noqa: E402
@@ -189,7 +189,7 @@ def merge(sources: list[str], into: Path, tasks: str | None, allow_partial: bool
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--from", dest="sources", nargs="+", required=True, help="folders or files to merge")
-    ap.add_argument("--into", required=True, help="output prediction file, e.g. results/final/main.jsonl")
+    ap.add_argument("--into", required=True, help="output prediction file, e.g. evaluation/results/final/main.jsonl")
     ap.add_argument("--tasks", choices=TASK_SETS, help="task set every method must cover")
     ap.add_argument("--allow-partial", action="store_true", help="report missing tasks instead of failing")
     ap.add_argument("--force", action="store_true", help="replace existing output files")
