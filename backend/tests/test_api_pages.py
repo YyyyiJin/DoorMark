@@ -42,8 +42,8 @@ def test_accuracy_page_reads_the_saved_summary(app, tmp_path, monkeypatch):
     api, c = app
     monkeypatch.setattr(api, "ROOT", tmp_path)
     assert c.get("/api/accuracy").json() == {"available": False}
-    (tmp_path / "results").mkdir()
-    (tmp_path / "results" / "latest_summary.json").write_text(json.dumps({"split": "test", "n_children": 102}), encoding="utf-8")
+    (tmp_path / "evaluation" / "results").mkdir(parents=True)
+    (tmp_path / "evaluation" / "results" / "latest_summary.json").write_text(json.dumps({"split": "test", "n_children": 102}), encoding="utf-8")
     assert c.get("/api/accuracy").json() == {"available": True, "split": "test", "n_children": 102}
 
 

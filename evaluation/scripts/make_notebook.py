@@ -1,4 +1,4 @@
-"""Generate notebooks/evaluation.ipynb (kept as a script so the notebook is reproducible and diff-able)."""
+"""Generate evaluation/evaluation.ipynb (kept as a script so the notebook is reproducible and diff-able)."""
 from pathlib import Path
 
 import nbformat as nbf
@@ -81,7 +81,7 @@ if IN_COLAB:
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"], check=True)
 
 # API key: read from the environment or the repo's .env file, otherwise ask (Enter = skip, baselines only)
-sys.path.insert(0, str((Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()) / "backend"))
+sys.path.insert(0, str((Path.cwd().parent if Path.cwd().name == "evaluation" else Path.cwd()) / "backend"))
 from agents import agent as _agent   # loads .env
 KEY_VAR = {"anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}.get(PROVIDER)
 if KEY_VAR and not (_agent._has_anthropic_key() if PROVIDER == "anthropic" else _agent._has_gemini_key()):
@@ -98,7 +98,7 @@ print("provider:", PROVIDER)
 code("""
 import os, sys, json
 from pathlib import Path
-ROOT = Path.cwd().resolve().parent if Path.cwd().name == "notebooks" else Path.cwd().resolve()
+ROOT = Path.cwd().resolve().parent if Path.cwd().name == "evaluation" else Path.cwd().resolve()
 sys.path.insert(0, str(ROOT / "backend"))
 
 import numpy as np, pandas as pd, matplotlib.pyplot as plt
@@ -200,9 +200,9 @@ md("""
 The defaults are a small, cheap **dev** run for checking that everything works.
 
 **For the numbers in the final paper, use:**
-`SPLIT = "test"`, `MAX_CHILDREN = None`, `REPS = 1`, and a new `RUN_NAME` (the reported run is `qwen3-8b_final`: `qwen3:8b` through Ollama, one repetition per task, run with `scripts/run_strategies.py` as in the README).
+`SPLIT = "test"`, `MAX_CHILDREN = None`, `REPS = 1`, and a new `RUN_NAME` (the reported run is `qwen3-8b_final`: `qwen3:8b` through Ollama, one repetition per task, run with `evaluation/scripts/run_strategies.py` as in the README).
 Run it once, after all prompt and tool changes are done on the dev split (children are split 30/70 by id).
-The paper scripts read `results/<RUN_NAME>/main.jsonl`, `crossing.jsonl`, `noise.jsonl`, `shuffled.jsonl` and
+The paper scripts read `evaluation/results/<RUN_NAME>/main.jsonl`, `crossing.jsonl`, `noise.jsonl`, `shuffled.jsonl` and
 `main_agent_log.jsonl`. The cell prints how many agent calls the run needs.
 """)
 
@@ -216,7 +216,7 @@ WORKERS      = {"anthropic": 4, "gemini": 2}.get(PROVIDER, 1)   # parallel calls
 RUN_LLM      = has_credentials()   # Claude/Gemini: API key set; Ollama: server reachable
 RUN_LLM_CONTROLS = False      # also run the noise / shuffled-history controls with the agent (more calls)
 
-OUT = ROOT / "results" / RUN_NAME
+OUT = ROOT / "evaluation" / "results" / RUN_NAME
 OUT.mkdir(parents=True, exist_ok=True)
 FIG = OUT / "figures"; FIG.mkdir(exist_ok=True)
 print("provider:", provider(), "| model:", current_model(), "| effort:", DEFAULT_EFFORT if provider() == "anthropic" else "-",
@@ -516,8 +516,8 @@ export = {
     "paired": paired.replace({np.nan: None}).to_dict(orient="records"),
     "classification": cls.replace({np.nan: None}).to_dict(orient="records"),
 }
-(ROOT / "results" / "latest_summary.json").write_text(json.dumps(export, indent=1, default=float))
-print("wrote", ROOT / "results" / "latest_summary.json")
+(ROOT / "evaluation" / "results" / "latest_summary.json").write_text(json.dumps(export, indent=1, default=float))
+print("wrote", ROOT / "evaluation" / "results" / "latest_summary.json")
 """)
 
 md("""
@@ -532,7 +532,7 @@ md("""
 
 nb["cells"] = C
 nb["metadata"]["kernelspec"] = {"name": "python3", "display_name": "Python 3", "language": "python"}
-out = Path(__file__).resolve().parents[1] / "notebooks" / "evaluation.ipynb"
+out = Path(__file__).resolve().parents[1] / "evaluation.ipynb"
 out.parent.mkdir(exist_ok=True)
 nbf.write(nb, out)
 print("wrote", out)

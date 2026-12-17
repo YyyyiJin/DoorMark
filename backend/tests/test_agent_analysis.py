@@ -1,8 +1,8 @@
-"""The explanation checker in scripts/agent_analysis.py: right claims pass, wrong ones are caught."""
+"""The explanation checker in evaluation/scripts/agent_analysis.py: right claims pass, wrong ones are caught."""
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "evaluation" / "scripts"))
 from agent_analysis import check_explanation  # noqa: E402
 from evaluation.tasks import Task  # noqa: E402
 from growth import growth_ref as gr  # noqa: E402

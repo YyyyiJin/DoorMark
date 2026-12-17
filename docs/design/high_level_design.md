@@ -107,7 +107,7 @@ Read top to bottom: research (Study A, Study B, the dev task set) picks the meth
 | Tier 2 | 1.77 | 1.63 | 2.5 | 77/77 |
 | Tier 3 | 2.17 | 1.68 | 1.6 | 77/77 |
 
-Mean absolute error over 250 target values; a ridge regression on recent z-scores (ridge\_z, fitted on dev children, leave-one-child-out) scores 1.27 cm and 1.09 kg, the best weight error of any method. Height, tier minus keep\_z with a 95% child-bootstrap range: tier 0 +0.64 cm \[+0.29, +0.99\], tier 1 +1.07 \[+0.38, +1.93\], tier 2 +0.55 \[-0.02, +1.01\], tier 3 +0.95 \[+0.33, +1.62\] (from scripts/screen\_report.py --runs ollama\_qwen3\_pilot --tasks pilot, 1,000 child resamples, seed 0).
+Mean absolute error over 250 target values; a ridge regression on recent z-scores (ridge\_z, fitted on dev children, leave-one-child-out) scores 1.27 cm and 1.09 kg, the best weight error of any method. Height, tier minus keep\_z with a 95% child-bootstrap range: tier 0 +0.64 cm \[+0.29, +0.99\], tier 1 +1.07 \[+0.38, +1.93\], tier 2 +0.55 \[-0.02, +1.01\], tier 3 +0.95 \[+0.33, +1.62\] (from evaluation/scripts/screen\_report.py --runs ollama\_qwen3\_pilot --tasks pilot, 1,000 child resamples, seed 0).
 
 What the design takes from it:
 

@@ -1,7 +1,7 @@
 # Raw results
 
 Every forecast and answer the LLM gave in this project, as it was recorded, with the true value it was scored
-against. The report's numbers come from these files: `scripts/paper_results.py` and `scripts/calc_report.py`
+against. The report's numbers come from these files: `evaluation/scripts/paper_results.py` and `evaluation/scripts/calc_report.py`
 recompute them exactly (checked by `backend/tests/test_raw_results.py`). All runs used `qwen3:8b` (model ID
 `500a1f067a9f`) through Ollama 0.40.19, thinking on, 16k context, one run per task (`rep` is always 0).
 
@@ -15,8 +15,8 @@ The measurements (`true`, Study B's `value`) are from the Berkeley Growth Study,
 | `qwen3-8b_final/` | **The test run behind the report**: tiers 0-3 and `pct_retry` (Study A), the controls, Study B | test, 102 children | 13 MB |
 | `ollama_qwen3_pilot/` | Dev pilot: baselines and tiers 0-3; tier 2 was chosen here | dev, 10 children, 77 tasks | 1 MB |
 | `qwen3-8b_dev/screen/` | Strategy screen, round 1: `recipe`, `anchor`, `pct_bounded` (8 tasks), `pct` (24 tasks) | dev | small |
-| `qwen3-8b_dev/gate/` | `pct_retry` and `pct_neutral` on the 24-task screen (`scripts/gate.py`) | dev | small |
-| `qwen3-8b_dev/stage2/` | Second dev check (`scripts/dev_check.py`): `pct_retry` on all 264 dev tasks, `pct_neutral` on the 187 tasks of the 24 non-pilot children | dev | 1 MB |
+| `qwen3-8b_dev/gate/` | `pct_retry` and `pct_neutral` on the 24-task screen (`evaluation/scripts/gate.py`) | dev | small |
+| `qwen3-8b_dev/stage2/` | Second dev check (`evaluation/scripts/dev_check.py`): `pct_retry` on all 264 dev tasks, `pct_neutral` on the 187 tasks of the 24 non-pilot children | dev | 1 MB |
 | `qwen3-8b_dev/calc/` | Study B on 112 dev items, tiers 0-1 | dev | small |
 | `gate/`, `*.json` at this level | Summaries computed from the files above (gate baselines, dev checks, the app's method choice) | – | small |
 | `gemini_run1/` | Summary tables from an early Gemini run (Nov 11), before the Ollama setup; no raw rows | 10 children | small |
@@ -44,8 +44,8 @@ Plain JSON lines, so any tool reads them:
 
 ```python
 import pandas as pd
-main = pd.read_json("results/qwen3-8b_final/main.jsonl", lines=True)
-log = pd.read_json("results/qwen3-8b_final/main_agent_log.jsonl", lines=True)
+main = pd.read_json("evaluation/results/qwen3-8b_final/main.jsonl", lines=True)
+log = pd.read_json("evaluation/results/qwen3-8b_final/main_agent_log.jsonl", lines=True)
 both = main.merge(log, on=["method", "rep", "task_id"], suffixes=("", "_log"))
 ```
 
@@ -54,17 +54,17 @@ With the repo's code (run from the repo root, after `cd backend && python data_p
 ```python
 import sys; sys.path[:0] = ["backend", "scripts"]
 from evaluation import metrics as M
-df = M.load_predictions("results/qwen3-8b_final/main.jsonl")   # adds err, abs_err, abs_z_err and a target key
+df = M.load_predictions("evaluation/results/qwen3-8b_final/main.jsonl")   # adds err, abs_err, abs_z_err and a target key
 pt = M.per_target(df)                                           # valid values only, one row per method and target
 pt[pt.horizon == 12].groupby(["method", "measure"]).abs_err.mean()
 
 from pathlib import Path
 import calc_report
-calc = calc_report.load(Path("results/qwen3-8b_final/calc.jsonl"), "test")   # rescored; adds the two baselines
+calc = calc_report.load(Path("evaluation/results/qwen3-8b_final/calc.jsonl"), "test")   # rescored; adds the two baselines
 ```
 
-Reproduce every table and figure: `python scripts/paper_results.py --run qwen3-8b_final` and
-`python scripts/calc_report.py --run qwen3-8b_final`.
+Reproduce every table and figure: `python evaluation/scripts/paper_results.py --run qwen3-8b_final` and
+`python evaluation/scripts/calc_report.py --run qwen3-8b_final`.
 
 ## Forecast files (Study A): `main`, `crossing`, `noise`, `shuffled`, the pilot, the dev runs
 

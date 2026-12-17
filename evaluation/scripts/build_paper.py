@@ -1,6 +1,6 @@
 """Build paper/report.pdf from paper/report.md (+ paper/tables.md, paper/figures/).
 
-Needs pandoc and Playwright (Chromium). Run scripts/paper_results.py first.
+Needs pandoc and Playwright (Chromium). Run evaluation/scripts/paper_results.py first.
 Prints the number of pages of main text (before References), which the course limits to 3.
 """
 import os
@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 P = ROOT / "paper"
 
 CSS = """
@@ -39,14 +39,14 @@ code { font-size: 9pt; }
 def main():
     md = (P / "report.md").read_text(encoding="utf-8")
     md = re.sub(r"<!--.*?-->", "", md, flags=re.S)
-    tables = (P / "tables.md").read_text(encoding="utf-8") if (P / "tables.md").exists() else "(run scripts/paper_results.py)"
+    tables = (P / "tables.md").read_text(encoding="utf-8") if (P / "tables.md").exists() else "(run evaluation/scripts/paper_results.py)"
     tables = re.sub(r"<!--.*?-->", "", tables, flags=re.S)
-    if (P / "calc_tables.md").exists():   # Study B, from scripts/calc_report.py
+    if (P / "calc_tables.md").exists():   # Study B, from evaluation/scripts/calc_report.py
         tables += "\n\n" + (P / "calc_tables.md").read_text(encoding="utf-8")
-    if (P / "subgroup_tables.md").exists():   # exploratory subgroups, from analysis/subgroups/report_tables.py
+    if (P / "subgroup_tables.md").exists():   # exploratory subgroups, from evaluation/analysis/subgroups/report_tables.py
         tables += "\n\n" + (P / "subgroup_tables.md").read_text(encoding="utf-8")
     md = md.replace("TABLES_PLACEHOLDER", tables)
-    sys.path.insert(0, str(ROOT / "scripts"))
+    sys.path.insert(0, str(ROOT / "evaluation" / "scripts"))
     from fill_numbers import fill, load   # {{slots}} -> numbers from the result files
     md, missing = fill(md, *load(P))
     if missing:

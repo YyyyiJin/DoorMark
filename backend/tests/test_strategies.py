@@ -148,14 +148,14 @@ def test_ridge_is_leave_one_child_out_on_dev():
 
 def test_run_script_names_and_files(monkeypatch):
     root = Path(__file__).resolve().parents[2]
-    sys.path.insert(0, str(root / "scripts"))
+    sys.path.insert(0, str(root / "evaluation" / "scripts"))
     import run_strategies as rs
     assert rs.method_name("tier2", 1, "") == "agent_tier2"
     assert rs.method_name("pct_bounded", 3, "_32b") == "strat_pct_bounded_sc3_32b"
     with tempfile.TemporaryDirectory() as d:
         monkeypatch.setattr(rs, "ROOT", Path(d))
         rs.main(["--method", "ridge", "--tasks", "screen", "--run", "t"])
-        assert (Path(d) / "results/t/ridge_z.jsonl").exists() and (Path(d) / "results/t/ridge_z_info.json").exists()
+        assert (Path(d) / "evaluation/results/t/ridge_z.jsonl").exists() and (Path(d) / "evaluation/results/t/ridge_z_info.json").exists()
 
 
 def test_pct_retry_fixes_a_malformed_answer_once():

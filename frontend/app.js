@@ -333,7 +333,7 @@ async function renderChart() {
 }
 
 // ------------------------------------------------------------ forecast
-// The app shows one forecast: the method results/recommendation.json names for the child's age (keep percentile
+// The app shows one forecast: the method evaluation/results/recommendation.json names for the child's age (keep percentile
 // under 9 y, ridge from 9 y; z_trend for height at 10-18 y when the height percentile moved 10+ points in a year;
 // keep percentile without the file), with its measured error range. The AI agents and the other study methods are
 // research results only (Accuracy page); the app never serves them as a forecast.
@@ -416,7 +416,7 @@ const METHOD_NAME = { keep_z: "Keep percentile (baseline)", keep_z_mean3: "Mean 
   ridge_z: "Ridge on percentile trend",
   agent_tier0: "Agent · no tools", agent_tier1: "Agent · tier 1", agent_tier2: "Agent · tier 2", agent_tier3: "Agent · tier 3" };
 
-// The recommended method, why it was chosen and its measured error ranges (results/recommendation.json).
+// The recommended method, why it was chosen and its measured error ranges (evaluation/results/recommendation.json).
 const BAND_NAME = (b) => b[0] === 0 ? "under 2 years" : b[1] >= 240 ? `${b[0] / 12} years and over` : `${b[0] / 12}–${b[1] / 12} years`;
 async function renderRecommendation() {
   const el = $("#acc-rec");
@@ -480,7 +480,7 @@ async function renderAccuracy() {
 }
 
 function renderAccuracyTables(el, d) {
-  if (!d.available) { el.innerHTML = `<p class="muted">No results yet. Run scripts/paper_results.py --app-summary results/latest_summary.json.</p>`; return; }
+  if (!d.available) { el.innerHTML = `<p class="muted">No results yet. Run evaluation/scripts/paper_results.py --app-summary evaluation/results/latest_summary.json.</p>`; return; }
   const rows = d.summary;
   // colour by the paired comparison against keep_z (child-bootstrap CI of the error difference)
   const verdict = Object.fromEntries((d.paired || []).filter((p) => p.b === "keep_z")

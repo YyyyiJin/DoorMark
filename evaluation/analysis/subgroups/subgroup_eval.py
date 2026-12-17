@@ -4,7 +4,7 @@ Reads the existing Study A per-forecast outputs (no model is rerun). Baselines a
 code on exactly the Study A task set (main_tasks(split)); AI rows come from the run's main.jsonl.
 
     # from the repository root; needs backend/data/berkeley.csv + lms_tables.json
-    python analysis/subgroups/subgroup_eval.py --out OUTDIR [--test results/qwen3-8b_final/main.jsonl] [--dev <dev agent jsonl>]
+    python evaluation/analysis/subgroups/subgroup_eval.py --out OUTDIR [--test evaluation/results/qwen3-8b_final/main.jsonl] [--dev <dev agent jsonl>]
 
 Volatility = max - min percentile (0-100) of that measure over the visible visits in [cutoff - 12 mo, cutoff]
 (>= 2 visits). Bins of 5 points (by_vol5_unmerged_*.csv keeps them all); adjacent bins are merged (from the top down) inside each age band x measure until
@@ -19,8 +19,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ROOT = Path.cwd()
-sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "backend")]
+ROOT = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(ROOT / "evaluation" / "scripts"), str(ROOT / "backend")]
 import paper_results as P  # noqa: E402
 from evaluation.task_sets import main_tasks  # noqa: E402
 from growth import growth_ref as gr  # noqa: E402

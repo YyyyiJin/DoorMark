@@ -1,7 +1,7 @@
 """ridge_z forecasts from saved weights: the prediction half of the ridge baseline (no data, no fitting).
 
 The app, the MCP server and the evaluation all predict with these functions. Fitting the weights is evaluation work
-and lives in evaluation/stat_baseline.py; the app reads weights fitted there from results/recommendation.json.
+and lives in evaluation/stat_baseline.py; the app reads weights fitted there from evaluation/results/recommendation.json.
 
 Per measure, the model predicts the change in z from the last visit to the target from: z drift over the last 3
 visits, z slope per year times the years ahead, years ahead, age at the last visit, and a puberty-window flag.

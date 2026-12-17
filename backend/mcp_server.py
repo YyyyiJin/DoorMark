@@ -8,7 +8,7 @@ or unit conversion itself (Study B's lesson):
   compute_zscore, value_from_zscore, get_reference_curve, check_growth_flags   the agent's tools (agents/tools.py)
   convert_units      a value in in / ft+in / m / lb / lb+oz / g / jin to cm or kg (web/units.py)
   forecast_growth    the app's recommended forecast at +6 and +12 months with its measured "likely" range and a
-                     plain-language summary (results/recommendation.json, as on the forecast card)
+                     plain-language summary (evaluation/results/recommendation.json, as on the forecast card)
 
 No SDK: newline-delimited JSON-RPC 2.0 on stdin/stdout (MCP's stdio transport) with initialize, ping, tools/list and
 tools/call. Logs go to stderr, never stdout.

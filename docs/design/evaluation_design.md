@@ -42,7 +42,7 @@ The goal is defensible answers to H1-H3 with uncertainty, reproducible from the 
 The original proposal asked whether an agent can compute CDC/WHO percentiles correctly; the built project asks whether it can forecast growth. This design keeps the built project and restores the proposal's core question at a small scale.
 
 - **Built so far (Nov 10-22):** LMS engine checked against `rcpchgrowth`; forecast agent on one shared tool loop for Claude, Gemini and Ollama; tool tiers 0-3; Berkeley task builder with a 30/70 dev/test split; three baselines; metrics with child-level bootstrap; report draft with real baseline and control numbers; web app and chat; 22 offline tests.
-- **Test run (Nov 29-Dec 2):** tiers 0-3 on all 102 test children (791 tasks each), the crossing and noise controls, and Study B (301 items) are done; the numbers are in `paper/numbers.json` and `paper/calc_numbers.json` and fill the report's slots (`scripts/fill_numbers.py`). The shuffled control finished on Dec 2 (the agent degrades like the baselines). `pct_retry` ran on test on Dec 2-3 but failed the second dev check, which ran late (+0.17 cm vs keep\_z on the 24 non-pilot dev children, limit 0.1; `results/gate/pct_retry_dev_check.json`), so its test result is reported as exploratory. Its upward moves from 9 y came from the prompt's puberty sentence: `pct_neutral` (the same strategy without it) passed both dev checks on Dec 3 by matching keep\_z (2 of 606 values moved; `results/gate/pct_neutral_dev_check.json`) and was not run on test. The dev pilot (tiers 0-3, 10 children) and the strategy screen ran on Nov 29.
+- **Test run (Nov 29-Dec 2):** tiers 0-3 on all 102 test children (791 tasks each), the crossing and noise controls, and Study B (301 items) are done; the numbers are in `paper/numbers.json` and `paper/calc_numbers.json` and fill the report's slots (`evaluation/scripts/fill_numbers.py`). The shuffled control finished on Dec 2 (the agent degrades like the baselines). `pct_retry` ran on test on Dec 2-3 but failed the second dev check, which ran late (+0.17 cm vs keep\_z on the 24 non-pilot dev children, limit 0.1; `evaluation/results/gate/pct_retry_dev_check.json`), so its test result is reported as exploratory. Its upward moves from 9 y came from the prompt's puberty sentence: `pct_neutral` (the same strategy without it) passed both dev checks on Dec 3 by matching keep\_z (2 of 606 values moved; `evaluation/results/gate/pct_neutral_dev_check.json`) and was not run on test. The dev pilot (tiers 0-3, 10 children) and the strategy screen ran on Nov 29.
 - **From the original proposal, dropped:** NHANES, the 2022 CDC extended BMI trap, web retrieval of the formula, messy-input stress tests, silent-failure rate, sensitivity probes. Study B brings back the messy inputs and the silent-failure rate.
 - **Course frame:** Ram's taxonomy sorts projects by where the ground truth comes from. Study A is Type 2 (an incumbent method: keep-percentile). Study B is Type 1 (an exact answer: the LMS formula).
 
@@ -199,11 +199,11 @@ Every agent run in both studies uses one model and one setting, recorded in the 
 
 **Model (proposed default):** `qwen3:8b` through Ollama, thinking on (Ollama's default for qwen3), `num_ctx` 16384, as the backend already sends. A dev trial gave 10 of 10 valid forecasts with thinking on; with thinking off, 2 of 5 tool runs failed. The alternative is MiniMax-M3 through its Anthropic-compatible endpoint (untested). Whichever is chosen replaces "Claude" in the report's Method section.
 
-**Recorded per run** (`results/<run>/run_config.json`, new): provider, model name and digest, Ollama version, thinking, `num_ctx`, reps, split, child list, git commit, start and end time. Two machines may share a run only if the model digest matches.
+**Recorded per run** (`evaluation/results/<run>/run_config.json`, new): provider, model name and digest, Ollama version, thinking, `num_ctx`, reps, split, child list, git commit, start and end time. Two machines may share a run only if the model digest matches.
 
 **Final test-run spec (one manifest for the whole team; approve before launch).** The Team Plan and the report follow this table; any change is made here first.
 
-| Run | Split and children | Methods | Reps | Files in `results/<run>/` |
+| Run | Split and children | Methods | Reps | Files in `evaluation/results/<run>/` |
 | --- | --- | --- | --- | --- |
 | `ollama_qwen3_pilot` (done Nov 29) | dev, 10 children, 77 tasks | baselines; tiers 0-3 | 1 | `main.jsonl`, `main_agent_log.jsonl` |
 | `kit` strategy screen (dev) | dev, quick 8 / screen 24 / pilot 77 tasks | strategies (`strat_*`), `ridge_z` | 1 | one file per method |
@@ -217,20 +217,20 @@ Every agent run in both studies uses one model and one setting, recorded in the 
 
 | Run | Command (one per method; hosts split with `--shard i/5`) | Then |
 | --- | --- | --- |
-| primary | `scripts/run_strategies.py --method tier0` (and `tier1`, `tier2`, `tier3`) `--tasks test --run qwen3-8b_final/parts/main --shard i/5` | `scripts/merge_runs.py --from results/qwen3-8b_final/parts/main --into results/qwen3-8b_final/main.jsonl --tasks test` |
+| primary | `evaluation/scripts/run_strategies.py --method tier0` (and `tier1`, `tier2`, `tier3`) `--tasks test --run qwen3-8b_final/parts/main --shard i/5` | `evaluation/scripts/merge_runs.py --from evaluation/results/qwen3-8b_final/parts/main --into evaluation/results/qwen3-8b_final/main.jsonl --tasks test` |
 | crossing | `--method tier0` and `--method tier2`, `--tasks crossing --run qwen3-8b_final/parts/crossing` | merge into `crossing.jsonl` with `--tasks crossing` |
 | strategy | `--method <strategy locked on dev> --tasks test --run qwen3-8b_final/parts/main` | merged with the primary files |
 | controls | `--method tier2 --tasks control --control noise` (and `shuffled`) `--run qwen3-8b_final/parts/noise` | merge into `noise.jsonl` / `shuffled.jsonl` with `--tasks control` |
-| report | `scripts/paper_results.py --run qwen3-8b_final` | - |
+| report | `evaluation/scripts/paper_results.py --run qwen3-8b_final` | - |
 | Study B | built with Study B (`runner.run_calc()`), same file and shard rules | `calc.jsonl` |
 
 The baselines and `ridge_z` need no run: `paper_results.py` recomputes them on the same tasks. Hosts: the M1 Max takes shards 1-3 and the Mac mini shards 4-5, matching their measured rates (about 37 and 24 forecasts an hour); rebalance after the first 50 forecasts if one falls behind. Control tasks are built once from the fixed subset before sharding, so their perturbations and shuffled donors are reproducible from the seeds. The report's "Claude, 3 reps" line and the README's reproduce steps change to this path. This whole path was dry-run on the dev pilot and screen files on Nov 29.
 
 **Seeds:** split hash (fixed), Study B items 3, control subset 4, bootstrap 0, noise 1, shuffle 2. Model sampling is not seeded; repetitions measure that variance.
 
-**Primary endpoints, fixed before the test run.** One primary measure: **height MAE**, pooled over both horizons, on values where both methods gave a valid answer. **H1:** tier 2 minus tier 0 (do the tools help). **H2:** tier 2 minus keep\_z; tier 2 is named now, from its lowest pilot height error among the tiers, so the test run never picks the tier. Each hypothesis is supported only if its height interval lies below zero; they are two separate questions, so no adjustment is made between them. Weight and every other tier, horizon and strategy contrast are secondary, with intervals labelled descriptive; no non-inferiority claim is made. Each contrast reports its child and target counts, plus the all-task error with keep\_z filled in for failed forecasts as a sensitivity analysis on one common population. With one rep the intervals cover which children were sampled, not how a second generation would differ; if time allows, tier 2 is rerun once on the 24-task dev screen to measure that, with the model digest and sampling settings logged. `scripts/paper_results.py` computes both endpoints and all three validity measures.
+**Primary endpoints, fixed before the test run.** One primary measure: **height MAE**, pooled over both horizons, on values where both methods gave a valid answer. **H1:** tier 2 minus tier 0 (do the tools help). **H2:** tier 2 minus keep\_z; tier 2 is named now, from its lowest pilot height error among the tiers, so the test run never picks the tier. Each hypothesis is supported only if its height interval lies below zero; they are two separate questions, so no adjustment is made between them. Weight and every other tier, horizon and strategy contrast are secondary, with intervals labelled descriptive; no non-inferiority claim is made. Each contrast reports its child and target counts, plus the all-task error with keep\_z filled in for failed forecasts as a sensitivity analysis on one common population. With one rep the intervals cover which children were sampled, not how a second generation would differ; if time allows, tier 2 is rerun once on the 24-task dev screen to measure that, with the model digest and sampling settings logged. `evaluation/scripts/paper_results.py` computes both endpoints and all three validity measures.
 
-**Splitting work across machines:** split by child with `--shard i/n` in `scripts/run_strategies.py`, so one child's tasks stay on one machine. Every method and shard writes its own file. Before analysis the files are merged into the ones `paper_results.py` reads, after checking that each method, rep, task, target and measure key appears once and that every planned task is covered. Two machines may share a run only if the model digest matches.
+**Splitting work across machines:** split by child with `--shard i/n` in `evaluation/scripts/run_strategies.py`, so one child's tasks stay on one machine. Every method and shard writes its own file. Before analysis the files are merged into the ones `paper_results.py` reads, after checking that each method, rep, task, target and measure key appears once and that every planned task is covered. Two machines may share a run only if the model digest matches.
 
 ## Data flow from runs to report
 
@@ -295,7 +295,7 @@ Study B is additive: new modules beside the existing ones, two small changes to 
 | `backend/evaluation/calc_items.py` | `CalcItem` dataclass; `build_calc_items(seed=3)` for clean and trap items with their answer key |
 | `backend/agents/percentile_agent.py` | `PercentileAgent` on `run_tool_loop()`, its system prompt, user format and validation; `make_percentile_agent(tier)` using the same provider choice as `make_agent()` |
 | `backend/evaluation/calc_scoring.py` | `score_calc(item, answer)`: `z_err`, band, flagged, failure label; the two Study B baselines (always z = 0, naive code) |
-| `scripts/run_strategies.py` | Exists (Nov 29): headless runs on any machine with --method, --tasks, --shard and --control; Study B adds its methods here. Originally planned flags: `--run`, `--study A/B`, `--file`, `--split`, `--tiers`, `--reps`, `--children`; writes `run_config.json` |
+| `evaluation/scripts/run_strategies.py` | Exists (Nov 29): headless runs on any machine with --method, --tasks, --shard and --control; Study B adds its methods here. Originally planned flags: `--run`, `--study A/B`, `--file`, `--split`, `--tiers`, `--reps`, `--children`; writes `run_config.json` |
 | `backend/tests/test_calc.py` | Items are deterministic; keys match `growth_ref`; each trap is built as specified; scorer labels each failure kind; a fake client at tier 1 scores exact; baselines behave as expected |
 
 **Changed**
@@ -305,7 +305,7 @@ Study B is additive: new modules beside the existing ones, two small changes to 
 | `backend/agents/tools.py` | Add the strict `submit_percentile` spec next to `submit_forecast` |
 | `backend/agents/error_codes.py` | Add a new invalid-output code for Study B; never rename existing codes |
 | `backend/evaluation/runner.py` | Add `run_calc()` with the same resume and infrastructure-error rules as `run_agent()` |
-| `scripts/paper_results.py` | Match each file to its own children; add the Study B table and figure |
+| `evaluation/scripts/paper_results.py` | Match each file to its own children; add the Study B table and figure |
 | `paper/report.md`, `README.md` | Model and settings line, Study B paragraph, reproduce steps for both studies |
 
 All offline tests must still pass, and Study A's committed baseline numbers must regenerate unchanged.

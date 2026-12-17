@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_notebook_runs_with_fake_agent():
-    nb = nbformat.read(ROOT / "notebooks" / "evaluation.ipynb", 4)
+    nb = nbformat.read(ROOT / "evaluation" / "evaluation.ipynb", 4)
     i = next(k for k, c in enumerate(nb.cells) if "from agents.agent import" in c.source)
     nb.cells.insert(i + 1, nbformat.v4.new_code_cell(
         'import os, sys\n'
@@ -28,12 +28,12 @@ def test_notebook_runs_with_fake_agent():
                     .replace('RUN_LLM_CONTROLS = False', 'RUN_LLM_CONTROLS = True')
                     .replace("MAX_CHILDREN = 10 ", "MAX_CHILDREN = 6 "))
     assert replaced == 1, "RUN_NAME line changed; update this test so it never writes to a real run folder"
-    summary = ROOT / "results" / "latest_summary.json"
+    summary = ROOT / "evaluation" / "results" / "latest_summary.json"
     saved = summary.read_bytes() if summary.exists() else None
     try:
         NotebookClient(nb, timeout=600, kernel_name="python3",
-                       resources={"metadata": {"path": str(ROOT / "notebooks")}}).execute()
+                       resources={"metadata": {"path": str(ROOT / "evaluation")}}).execute()
     finally:
-        shutil.rmtree(ROOT / "results" / "pytest_fake", ignore_errors=True)
+        shutil.rmtree(ROOT / "evaluation" / "results" / "pytest_fake", ignore_errors=True)
         if saved is not None:
             summary.write_bytes(saved)

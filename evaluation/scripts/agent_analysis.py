@@ -1,7 +1,7 @@
 """Three offline analyses of the forecast agent's saved answers (no model calls).
 
-    python scripts/agent_analysis.py --from results/ollama_qwen3_pilot              # the dev pilot
-    python scripts/agent_analysis.py --from results/qwen3-8b_final/main.jsonl --out paper/extra/test
+    python evaluation/scripts/agent_analysis.py --from evaluation/results/ollama_qwen3_pilot              # the dev pilot
+    python evaluation/scripts/agent_analysis.py --from evaluation/results/qwen3-8b_final/main.jsonl --out evaluation/analysis/agent/test
 
 1. Explanations vs numbers (the checker lives in backend/agents/output_checks.py, shared with the app). The agent writes a short explanation for parents, often with percentiles ("147.5 cm (69th
    percentile)", "near the 50th percentile for weight"). Each percentile claim is checked by code:
@@ -17,7 +17,7 @@
    moves (> BIG_Z) and their error against keep_z: does the agent have skill at predicting change, or only adds noise?
 3. Cost per tier, from the agent logs: turns, tool calls, tokens and seconds per forecast, beside height MAE.
 
-Writes <out>/agent_analysis.md, agent_analysis.json and fig_moves.png (default paper/extra/, outside the report).
+Writes <out>/agent_analysis.md, agent_analysis.json and fig_moves.png (default evaluation/analysis/agent/, outside the report).
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 import matplotlib  # noqa: E402
@@ -73,7 +73,7 @@ def load(sources: list[str]) -> tuple[list[dict], list[dict]]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--from", dest="sources", nargs="+", required=True, help="run folders or prediction files")
-    ap.add_argument("--out", default=str(ROOT / "paper" / "extra"))
+    ap.add_argument("--out", default=str(ROOT / "evaluation" / "analysis" / "agent"))
     a = ap.parse_args(argv)
     rows, logs = load(a.sources)
     rows = [r for r in rows if r.get("rep", 0) == 0]

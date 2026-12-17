@@ -1,11 +1,11 @@
 """Validation gate: a changed AI method must not be worse than the method it replaces, on the 24-task dev screen.
 
-    python scripts/gate.py --method pct_retry --baseline results/gate/pct.json            # run the screen, then check
-    python scripts/gate.py --method pct_retry --baseline results/gate/pct.json --no-run   # check saved results only
-    python scripts/gate.py --method pct --write-baseline results/gate/pct.json --no-run   # store the accepted numbers
+    python evaluation/scripts/gate.py --method pct_retry --baseline evaluation/results/gate/pct.json            # run the screen, then check
+    python evaluation/scripts/gate.py --method pct_retry --baseline evaluation/results/gate/pct.json --no-run   # check saved results only
+    python evaluation/scripts/gate.py --method pct --write-baseline evaluation/results/gate/pct.json --no-run   # store the accepted numbers
 
-Runs scripts/run_strategies.py on --tasks screen (dev only, so the gate never touches the test set; about 40 minutes
-for one method on one Mac) into results/<run>/, then checks:
+Runs evaluation/scripts/run_strategies.py on --tasks screen (dev only, so the gate never touches the test set; about 40 minutes
+for one method on one Mac) into evaluation/results/<run>/, then checks:
 
   valid answers   at most MAX_INVALID of the 24 forecasts invalid
   big moves       at most BIG_SHARE of the paired valid values more than 0.5 z away from the keep_z forecast
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from evaluation.runner import score_rows  # noqa: E402
@@ -119,8 +119,8 @@ def table(rows: list[tuple[str, str, str, bool]], method: str) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--method", required=True, help="tier0-3 or a strategy name (as in run_strategies.py)")
-    ap.add_argument("--run", default="gate", help="results/<run>/ for the screen results")
-    ap.add_argument("--baseline", help="numbers of the method being replaced (results/gate/<name>.json)")
+    ap.add_argument("--run", default="gate", help="evaluation/results/<run>/ for the screen results")
+    ap.add_argument("--baseline", help="numbers of the method being replaced (evaluation/results/gate/<name>.json)")
     ap.add_argument("--write-baseline", help="store this method's numbers here instead of checking")
     ap.add_argument("--no-run", action="store_true", help="score saved results; do not call the model")
     ap.add_argument("--workers", type=int, default=1)
@@ -128,11 +128,11 @@ def main(argv=None) -> int:
     if not (a.baseline or a.write_baseline):
         ap.error("give --baseline to check, or --write-baseline to store numbers")
     if not a.no_run:
-        subprocess.run([sys.executable, str(ROOT / "scripts" / "run_strategies.py"), "--method", a.method, "--tasks", TASKS,
+        subprocess.run([sys.executable, str(ROOT / "evaluation" / "scripts" / "run_strategies.py"), "--method", a.method, "--tasks", TASKS,
                         "--run", a.run, "--workers", str(a.workers)], check=True)
     tasks = task_set(TASKS)
     name = method_name(a.method)
-    run_dir = Path(a.run) if Path(a.run).is_dir() else ROOT / "results" / a.run
+    run_dir = Path(a.run) if Path(a.run).is_dir() else ROOT / "evaluation" / "results" / a.run
     new = numbers(*read(run_dir, name), keep_rows(tasks), {t.task_id for t in tasks})
     if a.write_baseline:
         if new["tasks"] != new["of"]:

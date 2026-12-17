@@ -1,4 +1,4 @@
-# Report numbers (from scripts/fill_numbers.py; do not edit by hand)
+# Report numbers (from evaluation/scripts/fill_numbers.py; do not edit by hand)
 
 | Slot | Value |
 |---|---|

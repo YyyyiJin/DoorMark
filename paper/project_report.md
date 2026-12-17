@@ -4,7 +4,7 @@ subtitle: "CSYE 7380 Generative AI, Fall 2026 · Final project report · github.
 ---
 
 <!-- The two-page report the course rubric asks for (Title, Team members, Contributions, Problem, Accomplishments,
-Significance, Next steps). Numbers are slots filled from the result files by scripts/build_project_report.py.
+Significance, Next steps). Numbers are slots filled from the result files by evaluation/scripts/build_project_report.py.
 The full method, tables and figures are in report.md / report.pdf. -->
 
 ## Team members

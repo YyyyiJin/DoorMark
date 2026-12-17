@@ -1,6 +1,6 @@
 # Study B label check (dev)
 
-`study_b_label_audit.csv`: 20 random labelled answers from the Study B **dev** run (`scripts/calc_report.py --split dev
+`study_b_label_audit.csv`: 20 random labelled answers from the Study B **dev** run (`evaluation/scripts/calc_report.py --split dev
 --audit 20`, seed 0). A team member who did not write the scorer reads each row and fills `reviewer_agrees` (Y/N) and,
 for N, `reviewer_note`: is the `label` right for this answer, given the true z (`true_z`) and reference?
 

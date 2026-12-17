@@ -1,4 +1,4 @@
-"""scripts/fill_numbers.py: every slot in the report resolves from the result files, or stays a visible TBD."""
+"""evaluation/scripts/fill_numbers.py: every slot in the report resolves from the result files, or stays a visible TBD."""
 import json
 import re
 import sys
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "evaluation" / "scripts"))
 from fill_numbers import SLOT, fill, load, resolve  # noqa: E402
 
 AGENTS = ("agent_tier0", "agent_tier1", "agent_tier2")
@@ -79,7 +79,7 @@ def test_build_strips_comments_before_filling():
 
 def test_dev_check_rule(monkeypatch, tmp_path):
     """The second dev check passes at or under +0.1 cm (height, keep_z filled in) and needs every task answered."""
-    sys.path.insert(0, str(ROOT / "scripts"))
+    sys.path.insert(0, str(ROOT / "evaluation" / "scripts"))
     import dev_check
     import pandas as pd
     tasks = [type("T", (), {"child_id": c, "task_id": c})() for c in ("c1", "c2")]

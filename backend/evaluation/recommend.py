@@ -39,7 +39,7 @@ def percentile_swing(sex: str, history: list[dict], measure: str, last_age: floa
                      lookback: float = SWING_RULE["lookback_months"]) -> float | None:
     """max - min percentile (0-100) of `measure` over the visits in [last_age - lookback, last_age] (at least 2);
     None with fewer visits or when the window crosses the 24-month WHO/CDC switch (a switch makes a false swing).
-    Same definition as the subgroup analysis (analysis/subgroup_ai_vs_keepz/subgroup_eval.py)."""
+    Same definition as the subgroup analysis (evaluation/analysis/subgroups/subgroup_eval.py)."""
     key = gr.MEASURE_KEY[measure]
     zs = [(a, z) for a, z in gr.z_series(sex, [r for r in history if r.get(key)], measure)
           if a >= last_age - lookback - 0.3]
